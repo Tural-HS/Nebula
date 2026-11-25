@@ -50,6 +50,10 @@ type api struct {
 	absenceLimiter *ratelimit.Limiter
 	// tokenDenials audits refused service token requests (servicetokens_api.go).
 	tokenDenials *tokenDenials
+	// accounts and accountLimiter: Keycloak accounts for invitations
+	// (invitation_account_api.go); accounts nil: disabled.
+	accounts       AccountProvisioner
+	accountLimiter *ratelimit.Limiter
 }
 
 type ctxKey int

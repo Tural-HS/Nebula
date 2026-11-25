@@ -32,6 +32,7 @@ import (
 	"github.com/Tural-HS/Nebula/internal/database"
 	"github.com/Tural-HS/Nebula/internal/engine"
 	"github.com/Tural-HS/Nebula/internal/evidence"
+	"github.com/Tural-HS/Nebula/internal/kcadmin"
 	"github.com/Tural-HS/Nebula/internal/mail"
 	"github.com/Tural-HS/Nebula/internal/mailroute"
 	"github.com/Tural-HS/Nebula/internal/observability"
@@ -279,6 +280,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	accounts, err := accountProvisioner(cfg.Keycloak)
+	if err != nil {
+		return err
+	}
 	api := newHTTPServer(cfg.HTTPAddr, server.NewAPIHandler(server.Deps{
 		Mail:      mailroute.Router{Instance: sender, Store: rt.store, Policy: mailPolicy(cfg)},
 		Logger:    logger,
@@ -296,6 +301,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		TrustedProxies: cfg.TrustedProxies,
 		Attachments:    attachmentDeps(cfg.Attachments, rt.blobs),
 		EvidenceSigner: rt.signer,
+		Accounts:       accounts,
 	}), cfg.RequestTimeout)
 	admin := newHTTPServer(cfg.AdminAddr, server.NewAdminHandler(metrics), 10*time.Second)
 
@@ -336,4 +342,18 @@ func newHTTPServer(addr string, h http.Handler, requestTimeout time.Duration) *h
 		MaxHeaderBytes:    1 << 20,
 		BaseContext:       func(net.Listener) context.Context { return context.Background() },
 	}
+}
+
+// accountProvisioner returns the Keycloak client that creates accounts for
+// invitations (ADR-0046), or nil (a nil interface) when it is not configured.
+func accountProvisioner(k config.Keycloak) (server.AccountProvisioner, error) {
+	if !k.Enabled() {
+		return nil, nil
+	}
+	c, err := kcadmin.New(kcadmin.Config{BaseURL: k.AdminURL, Realm: k.Realm, ClientID: k.ClientID,
+		ClientSecret: k.ClientSecret, LoginClientID: k.LoginClientID})
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }

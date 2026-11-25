@@ -57,7 +57,22 @@ type Config struct {
 	// packages (ADR-0029). Empty: exports are disabled (production) or signed
 	// with a throwaway key (development).
 	EvidenceSigningKey string
+	// Keycloak creates accounts for invited people (ADR-0046); zero: disabled.
+	Keycloak Keycloak
 }
+
+// Keycloak configures account provisioning through the admin REST API of the
+// realm in NEBULA_OIDC_ISSUER. Empty AdminURL disables it.
+type Keycloak struct {
+	AdminURL      string // base URL reachable from Nebula (e.g. http://keycloak:8080)
+	Realm         string // taken from the issuer; never "master"
+	ClientID      string // confidential client with a service account
+	ClientSecret  string
+	LoginClientID string // web client for the "back to application" link
+}
+
+// Enabled reports whether account provisioning is configured.
+func (k Keycloak) Enabled() bool { return k.AdminURL != "" }
 
 // SMTP configures outgoing email. Empty Host disables email.
 type SMTP struct {
@@ -227,6 +242,11 @@ func Load(rawGetenv func(string) string) (Config, error) {
 		if b, err := base64.StdEncoding.DecodeString(k); err != nil || len(b) != 32 {
 			errs = append(errs, errors.New("NEBULA_EVIDENCE_SIGNING_KEY must be 32 bytes, base64 encoded (openssl rand -base64 32)"))
 		}
+	}
+
+	cfg.Keycloak, err = loadKeycloak(get, getenv, cfg.OIDCIssuer, cfg.Env)
+	if err != nil {
+		errs = append(errs, err)
 	}
 
 	cfg.ShutdownTimeout = parseDuration(get("NEBULA_SHUTDOWN_TIMEOUT", "25s"), "NEBULA_SHUTDOWN_TIMEOUT", &errs)

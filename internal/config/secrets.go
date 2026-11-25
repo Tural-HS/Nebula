@@ -25,6 +25,7 @@ var SecretKeys = []string{
 	"NEBULA_ATTACHMENTS_S3_ACCESS_KEY",
 	"NEBULA_ATTACHMENTS_S3_SECRET_KEY",
 	"NEBULA_EVIDENCE_SIGNING_KEY",
+	"NEBULA_KEYCLOAK_PROVISIONER_SECRET",
 }
 
 // maxSecretFileSize bounds what a *_FILE may contain: secrets are short, and a

@@ -27,6 +27,15 @@
   "maxDeltaTimeSeconds": 43200,
   "minimumQuickLoginWaitSeconds": 60,
   "quickLoginCheckMilliSeconds": 1000,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "keycloak@localhost.test",
+    "fromDisplayName": "Nebula Dev (Keycloak)",
+    "ssl": "false",
+    "starttls": "false",
+    "auth": "false"
+  },
   "clients": [
     {
       "clientId": "nebula-cli",
@@ -73,6 +82,8 @@
       "clientId": "nebula-web",
       "name": "Nebula Web (dev)",
       "enabled": true,
+      "rootUrl": "http://localhost:5173",
+      "baseUrl": "/",
       "protocol": "openid-connect",
       "publicClient": true,
       "standardFlowEnabled": true,
@@ -114,9 +125,46 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "nebula-provisioner",
+      "name": "Nebula account provisioning",
+      "description": "ADR-0046: service account only. Creates Keycloak accounts for people invited in Nebula and sends the set-password email. Holds realm-management manage-users + view-users and nothing else.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "nebula-provisioner-dev-only",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "use.refresh.tokens": "false",
+        "client_credentials.use_refresh_token": "false",
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": ["basic", "kc-admin-api"],
+      "optionalClientScopes": []
     }
   ],
+  "clientScopeMappings": {
+    "realm-management": [{ "client": "nebula-provisioner", "roles": ["manage-users", "view-users"] }]
+  },
   "users": [
+    {
+      "username": "service-account-nebula-provisioner",
+      "enabled": true,
+      "serviceAccountClientId": "nebula-provisioner",
+      "realmRoles": [],
+      "clientRoles": { "realm-management": ["manage-users", "view-users"] }
+    },
     {
       "username": "alice",
       "email": "alice@example.com",

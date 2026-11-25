@@ -22,7 +22,7 @@ done
 required=(postgres_superuser_password nebula_db_password nebula_app_db_password keycloak_db_password
 	monitoring_db_password pgbackrest_cipher_pass pgbackrest_s3_key pgbackrest_s3_key_secret
 	remote_write_password nebula_encryption_key nebula_evidence_signing_key)
-optional=(nebula_encryption_keys_old nebula_smtp_password)
+optional=(nebula_encryption_keys_old nebula_smtp_password nebula_keycloak_provisioner_secret)
 for s in "${required[@]}" "${optional[@]}"; do
 	f="$SECRETS_DIR/$s"
 	if [[ ! -f $f ]]; then bad "missing secret $f (run scripts/gen-secrets.sh)"; continue; fi
@@ -41,6 +41,10 @@ if [[ -e $SECRETS_DIR/nebula.env ]]; then
 	log "WARN: $SECRETS_DIR/nebula.env is obsolete (ADR-0018): move SMTP settings to .env and delete it"
 fi
 [[ ${NEBULA_SMTP_TLS:-starttls} =~ ^(starttls|tls)$ ]] || bad "NEBULA_SMTP_TLS must be starttls or tls in production"
+# Keycloak accounts for invitations (ADR-0046): the URL and the client secret come together.
+if [[ -n ${NEBULA_KEYCLOAK_ADMIN_URL:-} && ! -s $SECRETS_DIR/nebula_keycloak_provisioner_secret ]]; then
+	bad "NEBULA_KEYCLOAK_ADMIN_URL is set but $SECRETS_DIR/nebula_keycloak_provisioner_secret is empty (README section 3)"
+fi
 
 [[ "$(compose_files | head -n 1)" == "$DEPLOY_DIR/compose.yaml" ]] || bad "COMPOSE_FILE must start with compose.yaml"
 

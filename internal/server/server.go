@@ -54,6 +54,9 @@ type Deps struct {
 	// instance sender and the policy for workspace servers. Store defaults
 	// to the Store above.
 	Mail mailroute.Router
+	// Accounts creates Keycloak accounts for invitations (ADR-0046); nil
+	// disables it.
+	Accounts AccountProvisioner
 }
 
 // NewAPIHandler returns the public HTTP handler.
@@ -100,7 +103,8 @@ func NewAPIHandler(d Deps) http.Handler {
 			(&api{store: d.Store, logger: d.Logger, webhookOpts: d.Webhooks, publicURL: d.PublicURL,
 				attach: d.Attachments, uploadLimiter: newUploadLimiter(d.Attachments.UploadsPerMinute),
 				evidence: newEvidenceExports(d.EvidenceSigner), version: d.Version,
-				mail: mailRouter(d), emailTestLimiter: newEmailTestLimiter(), exports: newItemExports(d.ExportMaxRows), reportsLimiter: newReportsLimiter(), absenceLimiter: newAbsenceLimiter(), tokenDenials: denials}).routes(r)
+				mail: mailRouter(d), emailTestLimiter: newEmailTestLimiter(), exports: newItemExports(d.ExportMaxRows), reportsLimiter: newReportsLimiter(), absenceLimiter: newAbsenceLimiter(), tokenDenials: denials,
+				accounts: d.Accounts, accountLimiter: newAccountLimiter()}).routes(r)
 		})
 	})
 

@@ -120,6 +120,7 @@ services:
       - nebula_encryption_keys_old
       - nebula_smtp_password
       - nebula_evidence_signing_key
+      - nebula_keycloak_provisioner_secret
     environment:
       NEBULA_DATABASE_URL: postgres://nebula_app@postgres:5432/nebula?sslmode=disable
       NEBULA_DATABASE_PASSWORD_FILE: /run/secrets/nebula_app_db_password
@@ -127,6 +128,10 @@ services:
       NEBULA_ENCRYPTION_KEYS_OLD_FILE: /run/secrets/nebula_encryption_keys_old # empty unless rotating
       NEBULA_SMTP_PASSWORD_FILE: /run/secrets/nebula_smtp_password             # empty: no SMTP auth
       NEBULA_EVIDENCE_SIGNING_KEY_FILE: /run/secrets/nebula_evidence_signing_key # ADR-0029
+      # Keycloak accounts for invitations (ADR-0046). Empty URL: disabled. The admin API is reached
+      # over the compose network only (Caddy blocks /admin publicly); README section 3.
+      NEBULA_KEYCLOAK_ADMIN_URL: ${NEBULA_KEYCLOAK_ADMIN_URL:-}
+      NEBULA_KEYCLOAK_PROVISIONER_SECRET_FILE: /run/secrets/nebula_keycloak_provisioner_secret # empty: disabled
       # Outgoing mail (STARTTLS or TLS; "none" is refused in production). Empty host disables email.
       NEBULA_SMTP_HOST: ${NEBULA_SMTP_HOST:-}
       NEBULA_SMTP_PORT: ${NEBULA_SMTP_PORT:-587}
@@ -419,6 +424,8 @@ secrets:
     file: ${NEBULA_SECRETS_DIR:-/etc/nebula/secrets}/nebula_smtp_password
   nebula_evidence_signing_key:
     file: ${NEBULA_SECRETS_DIR:-/etc/nebula/secrets}/nebula_evidence_signing_key
+  nebula_keycloak_provisioner_secret:
+    file: ${NEBULA_SECRETS_DIR:-/etc/nebula/secrets}/nebula_keycloak_provisioner_secret
   keycloak_db_password:
     file: ${NEBULA_SECRETS_DIR:-/etc/nebula/secrets}/keycloak_db_password
   monitoring_db_password:

@@ -95,6 +95,9 @@ put nebula_encryption_keys_old "$(legacy NEBULA_ENCRYPTION_KEYS_OLD)"
 put nebula_evidence_signing_key "$(openssl rand -base64 32)"
 # SMTP password; empty = no SMTP authentication. Host, user and sender are in .env.
 put nebula_smtp_password "$(legacy NEBULA_SMTP_PASSWORD)"
+# Secret of the Keycloak client nebula-provisioner (ADR-0046); empty = account creation disabled.
+# Keycloak generates it; copy it here from the admin console (README section 3).
+put nebula_keycloak_provisioner_secret ""
 
 if ((${#created[@]})); then
 	log "created: ${created[*]}"
