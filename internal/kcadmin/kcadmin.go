@@ -43,6 +43,13 @@ var Actions = []string{"UPDATE_PASSWORD", "CONFIGURE_TOTP"}
 // would need SMTP again.
 var EmailActions = []string{"VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"}
 
+// ProvisionedAttribute marks an account Nebula created (value "true"). It is
+// set in the same request that creates the account, so a retry recognises
+// Nebula's account even when recording its ID failed or the 201 was never
+// read. The realm's user profile must declare it (admin view/edit only), or
+// Keycloak silently drops it.
+const ProvisionedAttribute = "nebula_provisioned"
+
 // LinkLifespan is how long the set-password link in Keycloak's email works.
 const LinkLifespan = 72 * time.Hour
 
@@ -52,9 +59,12 @@ const (
 	tokenLeeway    = 30 * time.Second
 )
 
-// Statuses of an account attempt, stored on the invitation.
+// Statuses of an account attempt. Existing and EmailSent are internal: they
+// go to the operator log only, and admins see both as one status (see
+// package server), so a workspace admin cannot use invitations to learn
+// which addresses have an account.
 const (
-	StatusExisting    = "existing"     // an account exists; nothing in Keycloak was changed
+	StatusExisting    = "existing"     // someone's account exists; nothing in Keycloak was changed
 	StatusEmailSent   = "email_sent"   // Nebula's account; Keycloak sent the set-password email
 	StatusEmailFailed = "email_failed" // Nebula's account; Keycloak could not send the email (SMTP)
 	StatusFailed      = "failed"       // nothing was created (Keycloak unreachable, refused, conflict)
@@ -79,8 +89,10 @@ type Config struct {
 	Timeout       time.Duration // per request; default 10s
 }
 
-// Client is safe for concurrent use. Account operations are serialized so two
-// admins retrying at once cannot create two users for one address.
+// Client is safe for concurrent use. Account operations for one address are
+// serialized (a per-email lock that honours the context) so two admins
+// retrying at once cannot create two users for it; different addresses do
+// not wait for each other.
 type Client struct {
 	cfg   Config
 	http  *http.Client
@@ -88,7 +100,7 @@ type Client struct {
 	admin string // <base>/admin/realms/<realm>
 	token string // <base>/realms/<realm>/protocol/openid-connect/token
 
-	mu       sync.Mutex // serializes Provision
+	locks    emailLocks // serializes Provision per address
 	tokMu    sync.Mutex
 	access   string
 	tokenExp time.Time
@@ -124,6 +136,48 @@ func New(cfg Config) (*Client, error) {
 		token: root + "/realms/" + realm + "/protocol/openid-connect/token",
 		now:   time.Now,
 	}, nil
+}
+
+// emailLocks is a set of per-key locks. Waiting for one ends with the
+// context, so a slow Keycloak call never queues requests beyond their
+// deadline. A key's lock is a one-slot channel, dropped when its last
+// holder or waiter is done.
+type emailLocks struct {
+	mu   sync.Mutex
+	held map[string]*keyLock
+}
+
+type keyLock struct {
+	ch   chan struct{}
+	refs int
+}
+
+func (l *emailLocks) lock(ctx context.Context, key string) (unlock func(), err error) {
+	l.mu.Lock()
+	if l.held == nil {
+		l.held = map[string]*keyLock{}
+	}
+	k, ok := l.held[key]
+	if !ok {
+		k = &keyLock{ch: make(chan struct{}, 1)}
+		l.held[key] = k
+	}
+	k.refs++
+	l.mu.Unlock()
+	release := func() {
+		l.mu.Lock()
+		if k.refs--; k.refs == 0 {
+			delete(l.held, key)
+		}
+		l.mu.Unlock()
+	}
+	select {
+	case k.ch <- struct{}{}:
+		return func() { <-k.ch; release() }, nil
+	case <-ctx.Done():
+		release()
+		return nil, ctx.Err()
+	}
 }
 
 // Error is a failed Keycloak call. It never contains a response body, a
@@ -240,43 +294,54 @@ func drain(res *http.Response) {
 }
 
 type user struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	Email    string `json:"email"`
+	ID         string              `json:"id"`
+	Username   string              `json:"username"`
+	Email      string              `json:"email"`
+	Enabled    bool                `json:"enabled"`
+	Attributes map[string][]string `json:"attributes"`
 }
 
-// findByEmail returns the ID of the account with exactly this email, or "".
-func (c *Client) findByEmail(ctx context.Context, email string) (string, error) {
-	q := url.Values{"email": {email}, "exact": {"true"}, "briefRepresentation": {"true"}, "max": {"5"}}
+// provisioned reports whether Nebula created the account (ProvisionedAttribute).
+func (u user) provisioned() bool {
+	v := u.Attributes[ProvisionedAttribute]
+	return len(v) == 1 && v[0] == "true"
+}
+
+// findByEmail returns the account with exactly this email; ID "" if none.
+// The full representation carries the attributes (ProvisionedAttribute).
+func (c *Client) findByEmail(ctx context.Context, email string) (user, error) {
+	q := url.Values{"email": {email}, "exact": {"true"}, "briefRepresentation": {"false"}, "max": {"5"}}
 	res, err := c.call(ctx, "find user", http.MethodGet, c.admin+"/users?"+q.Encode(), nil)
 	if err != nil {
-		return "", err
+		return user{}, err
 	}
 	defer drain(res)
 	if res.StatusCode != http.StatusOK {
-		return "", &Error{Op: "find user", Status: res.StatusCode, Code: codeFor(res.StatusCode)}
+		return user{}, &Error{Op: "find user", Status: res.StatusCode, Code: codeFor(res.StatusCode)}
 	}
 	var users []user
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&users); err != nil {
-		return "", &Error{Op: "find user", Status: res.StatusCode, Code: CodeError, err: err}
+		return user{}, &Error{Op: "find user", Status: res.StatusCode, Code: CodeError, err: err}
 	}
 	for _, u := range users {
 		if strings.EqualFold(u.Email, email) {
 			if _, err := uuid.Parse(u.ID); err != nil {
-				return "", &Error{Op: "find user", Status: res.StatusCode, Code: CodeError}
+				return user{}, &Error{Op: "find user", Status: res.StatusCode, Code: CodeError}
 			}
-			return u.ID, nil
+			return u, nil
 		}
 	}
-	return "", nil
+	return user{}, nil
 }
 
 func (c *Client) userURL(id, suffix string) string {
 	return c.admin + "/users/" + url.PathEscape(id) + suffix
 }
 
-// hasPassword reports whether the account has a password credential.
-func (c *Client) hasPassword(ctx context.Context, id string) (bool, error) {
+// hasCredentials reports whether the account has any credential (password,
+// OTP, passkey): once it has one, its owner has set it up and Nebula leaves
+// it alone.
+func (c *Client) hasCredentials(ctx context.Context, id string) (bool, error) {
 	res, err := c.call(ctx, "credentials", http.MethodGet, c.userURL(id, "/credentials"), nil)
 	if err != nil {
 		return false, err
@@ -291,21 +356,17 @@ func (c *Client) hasPassword(ctx context.Context, id string) (bool, error) {
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&creds); err != nil {
 		return false, &Error{Op: "credentials", Status: res.StatusCode, Code: CodeError, err: err}
 	}
-	for _, cr := range creds {
-		if cr.Type == "password" {
-			return true, nil
-		}
-	}
-	return false, nil
+	return len(creds) > 0, nil
 }
 
 // create makes an account without credentials (nobody can sign in until the
-// emailed actions are done) and returns its ID. A taken username or email is
-// an Error with CodeConflict.
+// emailed actions are done), tagged with ProvisionedAttribute, and returns
+// its ID. A taken username or email is an Error with CodeConflict.
 func (c *Client) create(ctx context.Context, email string) (string, error) {
 	body := map[string]any{
 		"username": email, "email": email, "enabled": true, "emailVerified": false,
 		"requiredActions": Actions,
+		"attributes":      map[string][]string{ProvisionedAttribute: {"true"}},
 	}
 	res, err := c.call(ctx, "create user", http.MethodPost, c.admin+"/users", body)
 	if err != nil {
@@ -358,41 +419,56 @@ type Result struct {
 
 // Provision makes sure email has an account (ADR-0046):
 //
-//   - an account with this email exists and is not ownedID (or already has a
-//     password): StatusExisting, nothing is changed;
-//   - ownedID (created by Nebula earlier) still has no password: the
-//     set-password email is sent again;
-//   - no account: it is created, onCreated records its ID (so a retry knows
-//     Nebula owns it), then the email is sent.
+//   - an account with this email exists that Nebula does not own, or that
+//     already has a credential or is disabled: StatusExisting, nothing is
+//     changed;
+//   - Nebula owns it (ownedID, recorded earlier, or tagged with
+//     ProvisionedAttribute) and it has no credential yet: onOwned records it
+//     if it was not recorded, and the set-password email is sent again. The
+//     tag covers a create whose ID was never recorded (database error,
+//     timeout before the 201 was read);
+//   - no account: it is created with the tag, onOwned records its ID, then
+//     the email is sent.
 //
-// onCreated failing stops before the email, so an unrecorded account never
-// receives a link. Provision never returns an error: failures are a Result.
-func (c *Client) Provision(ctx context.Context, email, ownedID string, onCreated func(id string) error) Result {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	id, err := c.findByEmail(ctx, email)
+// onOwned failing stops before the email; a retry finds the tag. Provision
+// never returns an error: failures are a Result.
+func (c *Client) Provision(ctx context.Context, email, ownedID string, onOwned func(id string) error) Result {
+	unlock, err := c.locks.lock(ctx, strings.ToLower(email))
 	if err != nil {
 		return failed(err)
 	}
-	created := false
+	defer unlock()
+
+	u, err := c.findByEmail(ctx, email)
+	if err != nil {
+		return failed(err)
+	}
+	id, created := u.ID, false
 	switch {
-	case id != "" && id != ownedID:
-		return Result{Status: StatusExisting}
-	case id != "": // ours: resend only while it has no password
-		has, err := c.hasPassword(ctx, id)
+	case id != "" && id != ownedID && !u.provisioned():
+		return Result{Status: StatusExisting} // someone else's account: never touched
+	case id != "": // ours: resend only while nobody has set it up
+		if !u.Enabled {
+			return Result{Status: StatusExisting} // disabled by an operator: leave it
+		}
+		has, err := c.hasCredentials(ctx, id)
 		if err != nil {
 			return failed(err)
 		}
 		if has {
-			return Result{Status: StatusExisting, UserID: id}
+			return Result{Status: StatusExisting}
+		}
+		if id != ownedID {
+			if err := onOwned(id); err != nil {
+				return Result{Status: StatusFailed, Code: CodeError, Err: err}
+			}
 		}
 	default:
 		id, err = c.create(ctx, email)
 		var ke *Error
 		if errors.As(err, &ke) && ke.Code == CodeConflict {
 			// Created concurrently (console, another replica) or a username clash.
-			if other, ferr := c.findByEmail(ctx, email); ferr == nil && other != "" {
+			if other, ferr := c.findByEmail(ctx, email); ferr == nil && other.ID != "" {
 				return Result{Status: StatusExisting}
 			}
 			return failed(err)
@@ -401,7 +477,7 @@ func (c *Client) Provision(ctx context.Context, email, ownedID string, onCreated
 			return failed(err)
 		}
 		created = true
-		if err := onCreated(id); err != nil {
+		if err := onOwned(id); err != nil {
 			return Result{Status: StatusFailed, Created: true, Code: CodeError, Err: err}
 		}
 	}

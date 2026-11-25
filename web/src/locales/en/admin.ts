@@ -81,10 +81,9 @@ export const ta = {
   account: {
     create: "Create a sign-in account if they have none",
     createHint: "Nebula creates a Keycloak account and the person gets a link to set a password and two-step verification (OTP), valid for 72 hours. An existing account is never changed.",
-    status: { existing: "Has an account", email_sent: "Password link sent", email_failed: "Password link not sent", failed: "No account created" },
+    status: { account_ensured: "Sign-in account ready", email_failed: "Password link not sent", failed: "No account created" },
     resend: "Send account email",
-    sent: "Invitation and password link sent",
-    existing: "This person already has an account — only the invitation was sent",
+    sent: "Invitation sent. If they had no account, they also got a link to set a password.",
     errors: {
       idp_email_failed: "The account was created, but Keycloak could not send the password email. Ask the server operator to set up the realm's SMTP in Keycloak (Realm settings → Email → Test connection), then click “Send account email”.",
       idp_unavailable: "Keycloak is unreachable. The invitation was sent; click “Send account email” again later.",

@@ -61,6 +61,9 @@ services:
       # nebula-provisioner client in deploy/keycloak/nebula-realm.json.
       NEBULA_KEYCLOAK_ADMIN_URL: http://keycloak:8080
       NEBULA_KEYCLOAK_PROVISIONER_SECRET: nebula-provisioner-dev-only
+      # Opt-in per workspace (any signed-in user can create one); e2e-accounts
+      # is the workspace of web/e2e/invite-account.spec.ts.
+      NEBULA_KEYCLOAK_PROVISION_WORKSPACES: e2e-accounts
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"

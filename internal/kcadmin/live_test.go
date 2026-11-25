@@ -44,6 +44,13 @@ func TestLiveDevKeycloak(t *testing.T) {
 	if r := c.Provision(t.Context(), email, owned, func(string) error { t.Fatal("recreated"); return nil }); r.Status != kcadmin.StatusEmailSent || r.Created {
 		t.Fatalf("retry: %+v", r)
 	}
+	// Retry that never learned the ID (failed record): the realm kept the
+	// nebula_provisioned tag (declared in the user profile), so it is
+	// recognised and adopted.
+	var adopted string
+	if r := c.Provision(t.Context(), email, "", func(id string) error { adopted = id; return nil }); r.Status != kcadmin.StatusEmailSent || adopted != owned {
+		t.Fatalf("retry without ID: %+v (adopted %q)", r, adopted)
+	}
 	// Seed user alice: existing, untouched.
 	if r := c.Provision(t.Context(), "alice@example.com", "", func(string) error { t.Fatal("created alice"); return nil }); r.Status != kcadmin.StatusExisting {
 		t.Fatalf("alice: %+v", r)

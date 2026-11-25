@@ -69,10 +69,16 @@ type Keycloak struct {
 	ClientID      string // confidential client with a service account
 	ClientSecret  string
 	LoginClientID string // web client for the "back to application" link
+	// Workspaces are the slugs of the workspaces whose admins may create
+	// accounts (NEBULA_KEYCLOAK_PROVISION_WORKSPACES). Creating a workspace
+	// is open to every signed-in user, so the operator opts workspaces in;
+	// empty: the feature is off everywhere.
+	Workspaces []string
 }
 
-// Enabled reports whether account provisioning is configured.
-func (k Keycloak) Enabled() bool { return k.AdminURL != "" }
+// Enabled reports whether account provisioning is configured and opted in
+// for at least one workspace.
+func (k Keycloak) Enabled() bool { return k.AdminURL != "" && len(k.Workspaces) > 0 }
 
 // SMTP configures outgoing email. Empty Host disables email.
 type SMTP struct {

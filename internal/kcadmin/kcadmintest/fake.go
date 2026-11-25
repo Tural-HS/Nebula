@@ -27,7 +27,9 @@ type User struct {
 	ID              string
 	Username, Email string
 	Password        bool
+	Disabled        bool
 	RequiredActions []string
+	Attributes      map[string][]string
 }
 
 // Server is a fake Keycloak. Set SMTPBroken to make execute-actions-email
@@ -43,7 +45,10 @@ type Server struct {
 	ClientIDs  []string
 	SMTPBroken bool
 	TokenCalls int
-	tokens     map[string]bool
+	// AfterCreate, when set, runs after a user is stored and before the 201
+	// is written (without the server lock), e.g. to stall past a deadline.
+	AfterCreate func()
+	tokens      map[string]bool
 }
 
 // New starts a fake Keycloak; it stops with the test.
@@ -62,6 +67,19 @@ func (s *Server) Add(email string, password bool) *User {
 	u := &User{ID: uuid.NewString(), Username: strings.ToLower(email), Email: strings.ToLower(email), Password: password}
 	s.Users[u.ID] = u
 	return u
+}
+
+// Provisioned reports whether u carries Nebula's tag.
+func (u *User) Provisioned() bool {
+	v := u.Attributes["nebula_provisioned"]
+	return len(v) == 1 && v[0] == "true"
+}
+
+// SetPassword gives the account a password (its owner finished the link).
+func (s *Server) SetPassword(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Users[id].Password = true
 }
 
 // ByEmail returns the account with this email, or nil.
@@ -102,7 +120,16 @@ func (s *Server) Mutations() []string {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	after := s.handle(w, r)
+	s.mu.Unlock()
+	if after != nil {
+		after()
+	}
+}
+
+// handle serves one request under s.mu. A returned func runs after the lock
+// is released (AfterCreate), then the response is complete.
+func (s *Server) handle(w http.ResponseWriter, r *http.Request) func() {
 	s.Requests = append(s.Requests, r.Method+" "+r.URL.Path)
 	admin := "/admin/realms/" + Realm
 	switch {
@@ -114,50 +141,66 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if !ok || id != ClientID || secret != Secret || r.FormValue("grant_type") != "client_credentials" {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
-			return
+			return nil
 		}
 		tok := uuid.NewString()
 		s.tokens[tok] = true
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": tok, "expires_in": 300, "token_type": "Bearer"})
-		return
+		return nil
 	case !strings.HasPrefix(r.URL.Path, admin+"/"):
 		w.WriteHeader(http.StatusNotFound)
-		return
+		return nil
 	}
 	if !s.tokens[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
 		w.WriteHeader(http.StatusUnauthorized)
-		return
+		return nil
 	}
 	rest := strings.Split(strings.TrimPrefix(r.URL.Path, admin+"/"), "/")
 	switch {
 	case r.Method == http.MethodGet && len(rest) == 1 && rest[0] == "users":
 		out := []map[string]any{}
 		if u := s.byEmail(r.URL.Query().Get("email")); u != nil && r.URL.Query().Get("exact") == "true" {
-			out = append(out, map[string]any{"id": u.ID, "username": u.Username, "email": u.Email})
+			rep := map[string]any{"id": u.ID, "username": u.Username, "email": u.Email, "enabled": !u.Disabled}
+			// Like Keycloak: attributes only in the full representation.
+			if r.URL.Query().Get("briefRepresentation") == "false" && len(u.Attributes) > 0 {
+				rep["attributes"] = u.Attributes
+			}
+			out = append(out, rep)
 		}
 		writeJSON(w, http.StatusOK, out)
 	case r.Method == http.MethodPost && len(rest) == 1 && rest[0] == "users":
 		var body struct {
-			Username        string   `json:"username"`
-			Email           string   `json:"email"`
-			RequiredActions []string `json:"requiredActions"`
+			Username        string              `json:"username"`
+			Email           string              `json:"email"`
+			RequiredActions []string            `json:"requiredActions"`
+			Attributes      map[string][]string `json:"attributes"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		for _, u := range s.Users {
 			if strings.EqualFold(u.Username, body.Username) || strings.EqualFold(u.Email, body.Email) {
 				writeJSON(w, http.StatusConflict, map[string]any{"errorMessage": "User exists with same username"})
-				return
+				return nil
 			}
 		}
-		u := &User{ID: uuid.NewString(), Username: body.Username, Email: body.Email, RequiredActions: body.RequiredActions}
+		u := &User{ID: uuid.NewString(), Username: body.Username, Email: body.Email, RequiredActions: body.RequiredActions,
+			Attributes: body.Attributes}
 		s.Users[u.ID] = u
-		w.Header().Set("Location", "http://keycloak.internal.test"+admin+"/users/"+u.ID)
+		loc := "http://keycloak.internal.test" + admin + "/users/" + u.ID
+		if s.AfterCreate != nil {
+			hook := s.AfterCreate
+			return func() {
+				hook()
+				w.Header().Set("Location", loc)
+				w.WriteHeader(http.StatusCreated)
+			}
+		}
+		w.Header().Set("Location", loc)
 		w.WriteHeader(http.StatusCreated)
 	case len(rest) == 3 && rest[0] == "users" && r.Method == http.MethodGet && rest[2] == "credentials":
 		u := s.Users[rest[1]]
 		if u == nil {
 			w.WriteHeader(http.StatusNotFound)
-			return
+			return nil
 		}
 		creds := []map[string]any{}
 		if u.Password {
@@ -168,11 +211,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		u := s.Users[rest[1]]
 		if u == nil {
 			w.WriteHeader(http.StatusNotFound)
-			return
+			return nil
 		}
 		if s.SMTPBroken {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"errorMessage": "Failed to send execute actions email: secret smtp detail"})
-			return
+			return nil
 		}
 		var actions []string
 		_ = json.NewDecoder(r.Body).Decode(&actions)
@@ -184,6 +227,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

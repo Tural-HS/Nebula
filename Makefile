@@ -77,6 +77,7 @@ run: migrate idp-up ## Run the API locally (Postgres + Keycloak + Mailpit in Doc
 	NEBULA_ATTACHMENTS_DIR=.data/attachments \
 	NEBULA_SMTP_HOST=localhost NEBULA_SMTP_PORT=1025 NEBULA_SMTP_TLS=none NEBULA_SMTP_FROM='Nebula Dev <nebula@localhost.test>' \
 	NEBULA_KEYCLOAK_ADMIN_URL=http://localhost:8081 NEBULA_KEYCLOAK_PROVISIONER_SECRET=nebula-provisioner-dev-only \
+	NEBULA_KEYCLOAK_PROVISION_WORKSPACES=e2e-accounts \
 	go run ./cmd/nebula serve
 
 .PHONY: up

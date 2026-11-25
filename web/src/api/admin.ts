@@ -73,8 +73,10 @@ export interface Webhook {
   created_at: string;
 }
 
-/** Outcome of the last Keycloak account attempt for an invitation (ADR-0046). */
-export type AccountStatus = "existing" | "email_sent" | "email_failed" | "failed";
+/** Outcome of the last Keycloak account attempt for an invitation (ADR-0046).
+ *  account_ensured: the address has an account (it had one, or Nebula created
+ *  it and Keycloak sent the link); the server does not say which. */
+export type AccountStatus = "account_ensured" | "email_failed" | "failed";
 export type AccountErrorCode = "idp_email_failed" | "idp_unavailable" | "idp_unauthorized" | "idp_conflict" | "idp_error";
 
 export interface AccountResult {

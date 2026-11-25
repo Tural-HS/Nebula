@@ -79,10 +79,9 @@ export const ta = {
   account: {
     create: "Hesabı yoxdursa, giriş hesabı yarat",
     createHint: "Nebula Keycloak-da hesab yaradır, şəxsə parol və iki addımlı doğrulama (OTP) qurmaq üçün link gedir (72 saat). Artıq hesabı varsa, hesab dəyişdirilmir.",
-    status: { existing: "Hesabı var", email_sent: "Parol linki göndərilib", email_failed: "Parol linki göndərilmədi", failed: "Hesab yaradılmadı" },
+    status: { account_ensured: "Giriş hesabı hazırdır", email_failed: "Parol linki göndərilmədi", failed: "Hesab yaradılmadı" },
     resend: "Hesab məktubunu göndər",
-    sent: "Dəvət və parol linki göndərildi",
-    existing: "Bu şəxsin artıq hesabı var — yalnız dəvət göndərildi",
+    sent: "Dəvət göndərildi. Hesabı yox idisə, parol təyini linki də göndərildi.",
     errors: {
       idp_email_failed: "Hesab yaradıldı, amma Keycloak parol məktubunu göndərə bilmədi. Server operatoru Keycloak-da realm SMTP-sini qursun (Realm settings → Email → Test connection), sonra «Hesab məktubunu göndər» basın.",
       idp_unavailable: "Keycloak əlçatan deyil. Dəvət göndərildi; bir az sonra «Hesab məktubunu göndər» basın.",

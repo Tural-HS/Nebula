@@ -15,14 +15,23 @@ import (
 
 const invitationAccountAction = "invitation.account_provisioned"
 
+// Account statuses as stored and shown to workspace admins. Whether the
+// address already had an account is deliberately not among them (it would
+// let any workspace owner probe the realm): AccountEnsured covers both, and
+// only the operator log tells them apart.
+const (
+	AccountEnsured     = "account_ensured" // the address has an account; Nebula's new one got its email
+	AccountEmailFailed = "email_failed"    // Nebula's account exists, Keycloak could not send the email
+	AccountFailed      = "failed"          // no account was made
+)
+
 // AccountOutcome is the result of one account attempt, as recorded.
 type AccountOutcome struct {
-	Status  string // existing, email_sent, email_failed, failed
-	Code    string // error code, "" on success
-	Created bool   // this attempt created the Keycloak account
+	Status string // AccountEnsured, AccountEmailFailed, AccountFailed
+	Code   string // error code, "" on success
 }
 
-var accountStatuses = map[string]bool{"existing": true, "email_sent": true, "email_failed": true, "failed": true}
+var accountStatuses = map[string]bool{AccountEnsured: true, AccountEmailFailed: true, AccountFailed: true}
 
 var accountCode = regexp.MustCompile(`^[a-z_]{1,40}$`)
 
@@ -61,8 +70,8 @@ func (s *Store) SetInvitationAccountUser(ctx context.Context, wsID, id uuid.UUID
 }
 
 // RecordInvitationAccount stores an attempt's outcome and appends the audit
-// event invitation.account_provisioned (email, outcome, created, code: no
-// token, secret or Keycloak response).
+// event invitation.account_provisioned (email, outcome, code: no token,
+// secret or Keycloak response, and not whether the account existed).
 func (s *Store) RecordInvitationAccount(ctx context.Context, wsID, actorID, id uuid.UUID, o AccountOutcome) error {
 	if !accountStatuses[o.Status] || (o.Code != "" && !accountCode.MatchString(o.Code)) {
 		return errors.New("invalid account outcome")
@@ -82,10 +91,30 @@ func (s *Store) RecordInvitationAccount(ctx context.Context, wsID, actorID, id u
 		if err != nil {
 			return err
 		}
-		payload := map[string]any{"email": email, "outcome": o.Status, "created": o.Created}
+		payload := map[string]any{"email": email, "outcome": o.Status}
 		if o.Code != "" {
 			payload["code"] = o.Code
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "invitation", id, invitationAccountAction, payload)
 	})
+}
+
+// WorkspaceIDsBySlug resolves workspace slugs to IDs; unknown slugs are
+// missing from the result.
+func (s *Store) WorkspaceIDsBySlug(ctx context.Context, slugs []string) (map[string]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT slug, id FROM workspaces WHERE slug = ANY($1)`, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]uuid.UUID{}
+	for rows.Next() {
+		var slug string
+		var id uuid.UUID
+		if err := rows.Scan(&slug, &id); err != nil {
+			return nil, err
+		}
+		out[slug] = id
+	}
+	return out, rows.Err()
 }

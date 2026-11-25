@@ -10,23 +10,27 @@ import { apiAs, authFile, expect, KEYCLOAK_URL, MAILPIT, test } from "./fixtures
  * mails the set-password link (via Mailpit), the new person sets a password
  * and OTP, signs in and accepts. Existing accounts are only invited.
  *
- * Needs the provisioner client in the dev realm (deploy/keycloak/nebula-realm.json,
- * re-import: docker compose rm -sf keycloak && docker volume rm nebula_kcdata)
- * and the api service with NEBULA_KEYCLOAK_* (docker-compose.yml).
+ * Needs the provisioner client and the nebula_provisioned user profile
+ * attribute in the dev realm (deploy/keycloak/nebula-realm.json, re-import:
+ * docker compose rm -sf keycloak && docker volume rm nebula_kcdata) and the
+ * api service with NEBULA_KEYCLOAK_* (docker-compose.yml). Account creation
+ * is opt-in per workspace, so this spec uses the one fixed workspace the dev
+ * config lists (NEBULA_KEYCLOAK_PROVISION_WORKSPACES); it outlives the run.
  */
 
 const run = process.env.E2E_RUN ?? "manual";
-const ws = `e2e-${run}-acc${Math.random().toString(36).slice(2, 7)}`;
+const ws = "e2e-accounts";
 // Synthetic address on a reserved domain; Keycloak and Nebula mail go to Mailpit.
 const newcomer = `kc-${run}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 const password = `E2e-${Math.random().toString(36).slice(2)}-Pw!`;
 
 test.beforeAll(async () => {
   const alice = await apiAs("alice");
-  expect((await alice.post("workspaces", { data: { slug: ws, name: "Hesab testi" } })).status()).toBe(201);
+  const created = await alice.post("workspaces", { data: { slug: ws, name: "Hesab testi" } });
+  expect([201, 409]).toContain(created.status()); // 409: kept from an earlier run
   const list = (await (await alice.get(`workspaces/${ws}/invitations`)).json()) as { account_provisioning: boolean };
   await alice.dispose();
-  test.skip(!list.account_provisioning, "the API runs without NEBULA_KEYCLOAK_ADMIN_URL (docker-compose.yml)");
+  test.skip(!list.account_provisioning, "the API runs without NEBULA_KEYCLOAK_ADMIN_URL / _PROVISION_WORKSPACES (docker-compose.yml)");
 });
 
 /** Text of the newest message to an address matching a Mailpit query, after since. */
@@ -79,9 +83,9 @@ test("an admin invites a person without an account; they set a password and OTP,
   await expect(create).toBeChecked();
   await alice.getByLabel("Email").fill(newcomer);
   await alice.getByRole("button", { name: "Dəvət et" }).click();
-  await expect(alice.getByText("Dəvət və parol linki göndərildi").first()).toBeVisible();
+  await expect(alice.getByText("Dəvət göndərildi. Hesabı yox idisə, parol təyini linki də göndərildi.").first()).toBeVisible();
   const pending = alice.getByRole("region", { name: "Gözləyən dəvətlər" });
-  await expect(pending.getByRole("listitem").filter({ hasText: newcomer }).getByTestId("invite-account-status")).toHaveText("Parol linki göndərilib");
+  await expect(pending.getByRole("listitem").filter({ hasText: newcomer }).getByTestId("invite-account-status")).toHaveText("Giriş hesabı hazırdır");
 
   // Keycloak's email: one link with an action token for this realm.
   const kcMail = await mailText(newcomer, "from:keycloak@localhost.test", since);
@@ -155,7 +159,7 @@ test("an admin invites a person without an account; they set a password and OTP,
   await alice.goto(`/w/${ws}/settings/members`);
   await expect(alice.getByText(newcomer).first()).toBeVisible();
   await expect(alice.getByText("Yeni Əməkdaş").first()).toBeVisible();
-  await expect(alice.getByRole("region", { name: "Gözləyən dəvətlər" })).toHaveCount(0);
+  await expect(alice.getByRole("region", { name: "Gözləyən dəvətlər" }).getByText(newcomer)).toHaveCount(0);
 
   await ctx.close();
   await alice.context().close();
@@ -165,7 +169,10 @@ test("an existing account is only invited, never changed", async () => {
   const alice = await apiAs("alice");
   const res = await alice.post(`workspaces/${ws}/invitations`, { data: { email: "bob@example.com", role: "guest", create_account: true } });
   expect(res.status()).toBe(201);
-  expect(((await res.json()) as { account: { status: string } }).account.status).toBe("existing");
+  const inv = (await res.json()) as { id: string; account: { status: string } };
+  // The same answer as for a new account: admins cannot probe who has one.
+  expect(inv.account.status).toBe("account_ensured");
+  expect((await alice.delete(`workspaces/${ws}/invitations/${inv.id}`)).status()).toBe(204); // the workspace outlives the run
   await alice.dispose();
   // Bob's password and settings are untouched: he still gets a token as before.
   const bob = await apiAs("bob");

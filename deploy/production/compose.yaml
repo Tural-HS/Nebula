@@ -131,6 +131,7 @@ services:
       # Keycloak accounts for invitations (ADR-0046). Empty URL: disabled. The admin API is reached
       # over the compose network only (Caddy blocks /admin publicly); README section 3.
       NEBULA_KEYCLOAK_ADMIN_URL: ${NEBULA_KEYCLOAK_ADMIN_URL:-}
+      NEBULA_KEYCLOAK_PROVISION_WORKSPACES: ${NEBULA_KEYCLOAK_PROVISION_WORKSPACES:-} # empty: off in every workspace
       NEBULA_KEYCLOAK_PROVISIONER_SECRET_FILE: /run/secrets/nebula_keycloak_provisioner_secret # empty: disabled
       # Outgoing mail (STARTTLS or TLS; "none" is refused in production). Empty host disables email.
       NEBULA_SMTP_HOST: ${NEBULA_SMTP_HOST:-}

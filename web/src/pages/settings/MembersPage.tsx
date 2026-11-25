@@ -41,8 +41,7 @@ function Members({ ws }: { ws: string }) {
   const toast = useToast();
   const accountFeedback = (a: AccountResult | undefined) => {
     if (!a) toast("success", ta.invited);
-    else if (a.status === "email_sent") toast("success", ta.account.sent);
-    else if (a.status === "existing") toast("success", ta.account.existing);
+    else if (a.status === "account_ensured") toast("success", ta.account.sent);
     else toast("error", accountErrorText(a.code));
   };
   // ADR-0042: who is away (members and up see it), admins manage it.

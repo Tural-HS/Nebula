@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Tural-HS/Nebula/internal/kcadmin"
 	"github.com/Tural-HS/Nebula/internal/kcadmin/kcadmintest"
@@ -102,24 +104,142 @@ func TestProvisionWithoutSMTPThenRetry(t *testing.T) {
 		t.Fatal("Keycloak's response body leaked into the error")
 	}
 
-	// A retry without knowing the account is ours: it is someone's account now.
-	if r := c.Provision(t.Context(), "late@example.com", "", record(&created)); r.Status != kcadmin.StatusExisting {
-		t.Fatalf("unowned retry: %+v", r)
+	if u := kc.ByEmail("late@example.com"); !u.Provisioned() {
+		t.Fatalf("new account is not tagged: %+v", u)
 	}
+
 	// SMTP fixed, retry with the recorded owner: the email goes out, no second account.
 	kc.SMTPBroken = false
 	r := c.Provision(t.Context(), "late@example.com", created[0], record(&created))
 	if r.Status != kcadmin.StatusEmailSent || r.Created || len(kc.Users) != 1 || len(created) != 1 {
 		t.Fatalf("retry: %+v, users %d", r, len(kc.Users))
 	}
+	// Once its owner has set a password it is theirs: nothing more is sent.
+	kc.SetPassword(created[0])
+	if r := c.Provision(t.Context(), "late@example.com", created[0], record(&created)); r.Status != kcadmin.StatusExisting || len(kc.Emails) != 1 {
+		t.Fatalf("after password: %+v, emails %d", r, len(kc.Emails))
+	}
 }
 
-func TestProvisionStopsWhenOwnershipCannotBeRecorded(t *testing.T) {
+// M2: the account was created but its ID never recorded. The retry knows
+// nothing (ownedID ""), finds the tag, records the account and resends.
+func TestProvisionRetryAfterFailedRecord(t *testing.T) {
 	kc := kcadmintest.New(t)
 	c := newClient(t, kc.URL, kcadmintest.Secret)
 	res := c.Provision(t.Context(), "x@example.com", "", func(string) error { return errors.New("db down") })
 	if res.Status != kcadmin.StatusFailed || !res.Created || len(kc.Emails) != 0 {
 		t.Fatalf("result %+v, emails %v", res, kc.Emails)
+	}
+	var recorded []string
+	r := c.Provision(t.Context(), "x@example.com", "", record(&recorded))
+	u := kc.ByEmail("x@example.com")
+	if r.Status != kcadmin.StatusEmailSent || r.Created || r.UserID != u.ID || !slices.Equal(recorded, []string{u.ID}) ||
+		!slices.Equal(kc.Emails, []string{u.ID}) || len(kc.Users) != 1 {
+		t.Fatalf("retry: %+v, recorded %v, emails %v, users %d", r, recorded, kc.Emails, len(kc.Users))
+	}
+	// The retry's record fails too: still no email, and the next one works.
+	if r := c.Provision(t.Context(), "x@example.com", "", func(string) error { return errors.New("db down") }); r.Status != kcadmin.StatusFailed || len(kc.Emails) != 1 {
+		t.Fatalf("second failed record: %+v", r)
+	}
+}
+
+// M2: the context ends after Keycloak stored the user but before the 201 was
+// read. The next attempt adopts the tagged account instead of reporting it
+// as someone else's.
+func TestProvisionRetryAfterTimeoutBeforeCreated(t *testing.T) {
+	kc := kcadmintest.New(t)
+	c := newClient(t, kc.URL, kcadmintest.Secret)
+	stall := make(chan struct{})
+	kc.AfterCreate = func() { <-stall }
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	res := c.Provision(ctx, "slow@example.com", "", func(string) error { t.Fatal("recorded without a 201"); return nil })
+	close(stall)
+	if res.Status != kcadmin.StatusFailed || res.Code != kcadmin.CodeUnavailable || kc.ByEmail("slow@example.com") == nil {
+		t.Fatalf("timeout: %+v", res)
+	}
+	kc.AfterCreate = nil
+	var recorded []string
+	r := c.Provision(t.Context(), "slow@example.com", "", record(&recorded))
+	if r.Status != kcadmin.StatusEmailSent || len(recorded) != 1 || len(kc.Users) != 1 || len(kc.Emails) != 1 {
+		t.Fatalf("retry: %+v, recorded %v", r, recorded)
+	}
+}
+
+func TestProvisionLeavesUntaggedAndDisabledAccountsAlone(t *testing.T) {
+	kc := kcadmintest.New(t)
+	plain := kc.Add("plain@example.com", false) // no password, but not Nebula's
+	off := kc.Add("off@example.com", false)
+	off.Attributes = map[string][]string{kcadmin.ProvisionedAttribute: {"true"}}
+	off.Disabled = true
+	c := newClient(t, kc.URL, kcadmintest.Secret)
+	for _, email := range []string{plain.Email, off.Email} {
+		if r := c.Provision(t.Context(), email, "", func(string) error { t.Fatal("recorded"); return nil }); r.Status != kcadmin.StatusExisting {
+			t.Fatalf("%s: %+v", email, r)
+		}
+	}
+	if m := kc.Mutations(); len(m) != 0 {
+		t.Fatalf("modified: %v", m)
+	}
+}
+
+// L1: one address at a time, but waiting honours the context and other
+// addresses do not queue behind it.
+func TestProvisionLockIsPerEmailAndContextAware(t *testing.T) {
+	kc := kcadmintest.New(t)
+	c := newClient(t, kc.URL, kcadmintest.Secret)
+	stall, stalled := make(chan struct{}), make(chan struct{})
+	kc.AfterCreate = func() {
+		select {
+		case stalled <- struct{}{}:
+			<-stall
+		default:
+		}
+	}
+	done := make(chan kcadmin.Result)
+	go func() { done <- c.Provision(t.Context(), "held@example.com", "", record(new([]string))) }()
+	<-stalled // the first attempt holds the lock for held@
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if r := c.Provision(ctx, "HELD@example.com", "", record(new([]string))); r.Status != kcadmin.StatusFailed || r.Code != kcadmin.CodeUnavailable {
+		t.Fatalf("waiter: %+v", r)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waiter ignored its deadline: %v", d)
+	}
+	if r := c.Provision(t.Context(), "other@example.com", "", record(new([]string))); r.Status != kcadmin.StatusEmailSent {
+		t.Fatalf("other address blocked: %+v", r)
+	}
+	close(stall)
+	if r := <-done; r.Status != kcadmin.StatusEmailSent {
+		t.Fatalf("holder: %+v", r)
+	}
+	if len(kc.Users) != 2 {
+		t.Fatalf("users %d", len(kc.Users))
+	}
+}
+
+func TestProvisionConcurrentSameEmailCreatesOneAccount(t *testing.T) {
+	kc := kcadmintest.New(t)
+	c := newClient(t, kc.URL, kcadmintest.Secret)
+	var wg sync.WaitGroup
+	results := make([]kcadmin.Result, 8)
+	for i := range results {
+		wg.Go(func() {
+			results[i] = c.Provision(t.Context(), "race@example.com", "", func(string) error { return nil })
+		})
+	}
+	wg.Wait()
+	created := 0
+	for _, r := range results {
+		if r.Created {
+			created++
+		}
+	}
+	if created != 1 || len(kc.Users) != 1 {
+		t.Fatalf("created %d, users %d", created, len(kc.Users))
 	}
 }
 

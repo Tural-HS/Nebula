@@ -46,7 +46,7 @@ func (a *api) listInvitations(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"invitations": nonNil(list), "account_provisioning": a.accounts != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"invitations": nonNil(list), "account_provisioning": a.accountsEnabled(workspaceFrom(r))})
 }
 
 func (a *api) createInvitation(w http.ResponseWriter, r *http.Request) {
@@ -66,13 +66,23 @@ func (a *api) createInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws := workspaceFrom(r)
-	if body.CreateAccount && (a.accountsDisabled(w) || !a.allowAccount(w, ws.ID)) {
-		return
+	refund := func() {}
+	if body.CreateAccount {
+		if a.accountsDisabled(w, ws) {
+			return
+		}
+		// Taken before the invitation so a 429 leaves no invitation behind
+		// without its account; given back when the invitation is refused.
+		var ok bool
+		if refund, ok = a.takeAccount(w, r, ws.ID); !ok {
+			return
+		}
 	}
 	inv, err := a.store.CreateInvitation(r.Context(), store.InviteParams{
 		WorkspaceID: ws.ID, ActorID: principal(r).UserID, ActorRole: ws.Role, Email: body.Email, Role: body.Role, AcceptURL: link,
 	})
 	if err != nil {
+		refund()
 		a.fail(w, r, err)
 		return
 	}

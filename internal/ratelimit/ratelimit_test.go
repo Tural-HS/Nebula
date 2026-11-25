@@ -41,6 +41,33 @@ func TestBurstThenRefill(t *testing.T) {
 	}
 }
 
+func TestTakeRefund(t *testing.T) {
+	l, _ := newTest(1.0/3600, 2)
+	ok, _, refund := l.Take("u")
+	if !ok {
+		t.Fatal("first take denied")
+	}
+	refund()
+	refund() // idempotent: gives back one token, not two
+	for i := range 2 {
+		if ok, _, _ := l.Take("u"); !ok {
+			t.Fatalf("take %d after refund denied", i)
+		}
+	}
+	ok, wait, refund := l.Take("u")
+	if ok || wait <= 0 {
+		t.Fatalf("over burst: ok=%v wait=%v", ok, wait)
+	}
+	refund() // a denied take has nothing to give back
+	if ok, _, _ := l.Take("u"); ok {
+		t.Fatal("refund of a denied take added a token")
+	}
+	var nilL *Limiter
+	if ok, _, refund := nilL.Take("u"); !ok || refund == nil {
+		t.Fatal("nil limiter must allow")
+	}
+}
+
 func TestKeysAreIndependent(t *testing.T) {
 	l, _ := newTest(1, 1)
 	l.Allow("a")

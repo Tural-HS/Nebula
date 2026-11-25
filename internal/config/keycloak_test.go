@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -12,7 +13,7 @@ func TestKeycloakProvisioningDisabledByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Keycloak.Enabled() || cfg.Keycloak != (Keycloak{}) {
+	if cfg.Keycloak.Enabled() || !reflect.DeepEqual(cfg.Keycloak, Keycloak{}) {
 		t.Fatalf("provisioning must be off by default: %+v", cfg.Keycloak)
 	}
 }
@@ -28,13 +29,14 @@ func TestKeycloakProvisioning(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"NEBULA_KEYCLOAK_ADMIN_URL":               "http://keycloak:8080/",
 		"NEBULA_KEYCLOAK_PROVISIONER_SECRET_FILE": file,
+		"NEBULA_KEYCLOAK_PROVISION_WORKSPACES":    " Pilot-Co, acme,,acme ",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Keycloak{AdminURL: "http://keycloak:8080", Realm: "nebula", ClientID: "nebula-provisioner",
-		ClientSecret: secret, LoginClientID: "nebula-web"}
-	if cfg.Keycloak != want || !cfg.Keycloak.Enabled() {
+		ClientSecret: secret, LoginClientID: "nebula-web", Workspaces: []string{"acme", "pilot-co"}}
+	if !reflect.DeepEqual(cfg.Keycloak, want) || !cfg.Keycloak.Enabled() {
 		t.Fatalf("got %+v", cfg.Keycloak)
 	}
 
@@ -52,6 +54,8 @@ func TestKeycloakProvisioning(t *testing.T) {
 		"credentials in url":  {map[string]string{"NEBULA_KEYCLOAK_ADMIN_URL": "https://u:p@auth.example.com"}, "must not contain credentials"},
 		"not a url":           {map[string]string{"NEBULA_KEYCLOAK_ADMIN_URL": "keycloak:8080"}, "absolute http(s) URL"},
 		"empty client id":     {map[string]string{"NEBULA_KEYCLOAK_LOGIN_CLIENT_ID": " "}, ""}, // trimmed to default
+		"bad workspace slug":  {map[string]string{"NEBULA_KEYCLOAK_PROVISION_WORKSPACES": "acme, -x,a b"}, "invalid: -x, a b"},
+		"workspaces only":     {map[string]string{"NEBULA_KEYCLOAK_PROVISION_WORKSPACES": "acme"}, "NEBULA_KEYCLOAK_PROVISION_WORKSPACES is set but"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			vars := map[string]string{"NEBULA_KEYCLOAK_ADMIN_URL": "http://keycloak:8080", "NEBULA_KEYCLOAK_PROVISIONER_SECRET": secret}
@@ -61,7 +65,10 @@ func TestKeycloakProvisioning(t *testing.T) {
 			if name == "secret missing" {
 				delete(vars, "NEBULA_KEYCLOAK_PROVISIONER_SECRET")
 			}
-			if name == "secret without url" {
+			if name == "workspaces only" {
+				delete(vars, "NEBULA_KEYCLOAK_PROVISIONER_SECRET")
+			}
+			if name == "secret without url" || name == "workspaces only" {
 				vars["NEBULA_KEYCLOAK_ADMIN_URL"] = ""
 			}
 			_, err := Load(env(vars))
@@ -88,6 +95,10 @@ func TestKeycloakHTTPAllowedInDevelopment(t *testing.T) {
 	}))
 	if err != nil || cfg.Keycloak.Realm != "nebula" {
 		t.Fatalf("cfg %+v, err %v", cfg.Keycloak, err)
+	}
+	// Configured but no workspace opted in: off everywhere.
+	if cfg.Keycloak.Enabled() || len(cfg.Keycloak.Workspaces) != 0 {
+		t.Fatalf("enabled without workspaces: %+v", cfg.Keycloak)
 	}
 }
 

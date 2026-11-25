@@ -2,6 +2,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,9 +55,13 @@ type Deps struct {
 	// instance sender and the policy for workspace servers. Store defaults
 	// to the Store above.
 	Mail mailroute.Router
-	// Accounts creates Keycloak accounts for invitations (ADR-0046); nil
-	// disables it.
-	Accounts AccountProvisioner
+	// Accounts creates Keycloak accounts for invitations (ADR-0046), only in
+	// AccountWorkspaces (slugs of the workspaces the operator opted in); nil
+	// or empty disables it.
+	Accounts          AccountProvisioner
+	AccountWorkspaces []string
+	// AccountTimeout bounds one account attempt; 0: 25s.
+	AccountTimeout time.Duration
 }
 
 // NewAPIHandler returns the public HTTP handler.
@@ -104,7 +109,7 @@ func NewAPIHandler(d Deps) http.Handler {
 				attach: d.Attachments, uploadLimiter: newUploadLimiter(d.Attachments.UploadsPerMinute),
 				evidence: newEvidenceExports(d.EvidenceSigner), version: d.Version,
 				mail: mailRouter(d), emailTestLimiter: newEmailTestLimiter(), exports: newItemExports(d.ExportMaxRows), reportsLimiter: newReportsLimiter(), absenceLimiter: newAbsenceLimiter(), tokenDenials: denials,
-				accounts: d.Accounts, accountLimiter: newAccountLimiter()}).routes(r)
+				accounts: d.Accounts, accountWorkspaces: slugSet(d.AccountWorkspaces), accountLimits: newAccountLimits(), accountTimeout: cmp.Or(d.AccountTimeout, accountTimeout)}).routes(r)
 		})
 	})
 

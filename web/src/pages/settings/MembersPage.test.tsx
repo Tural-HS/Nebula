@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       posts.push({ url, body: init.body ? JSON.parse(init.body as string) as unknown : null });
-      if (url.endsWith("/account")) return Promise.resolve(json({ account: { status: "email_sent" } }));
+      if (url.endsWith("/account")) return Promise.resolve(json({ account: { status: "account_ensured" } }));
       return Promise.resolve(json({
         ...pending({ account_status: "email_failed", account_error: "idp_email_failed" }),
         account: { status: "email_failed", code: "idp_email_failed", message: "server text" },
@@ -81,19 +81,19 @@ describe("MembersPage invitations with Keycloak accounts (ADR-0046)", () => {
   it("shows the account state of pending invitations and retries a failed email", async () => {
     invitations = [
       pending({ account_status: "email_failed", account_error: "idp_email_failed" }),
-      pending({ id: "inv-2", email: "known@example.com", account_status: "existing" }),
+      pending({ id: "inv-2", email: "known@example.com", account_status: "account_ensured" }),
     ];
     renderPage();
     const list = await screen.findByRole("region", { name: "Gözləyən dəvətlər" });
     const rows = within(list).getAllByRole("listitem");
     expect(within(rows[0] as HTMLElement).getByTestId("invite-account-status").textContent).toBe("Parol linki göndərilmədi");
     expect(within(rows[0] as HTMLElement).getByRole("alert").textContent).toMatch(/Test connection/);
-    expect(within(rows[1] as HTMLElement).getByTestId("invite-account-status").textContent).toBe("Hesabı var");
+    expect(within(rows[1] as HTMLElement).getByTestId("invite-account-status").textContent).toBe("Giriş hesabı hazırdır");
     expect(within(rows[1] as HTMLElement).queryByRole("button", { name: "Hesab məktubunu göndər" })).toBeNull();
 
     fireEvent.click(within(rows[0] as HTMLElement).getByRole("button", { name: "Hesab məktubunu göndər" }));
     await waitFor(() => { expect(posts.map((p) => p.url)).toEqual(["/api/v1/workspaces/acme/invitations/inv-1/account"]); });
-    await waitFor(() => { expect(toasts).toEqual(["Dəvət və parol linki göndərildi"]); });
+    await waitFor(() => { expect(toasts).toEqual(["Dəvət göndərildi. Hesabı yox idisə, parol təyini linki də göndərildi."]); });
   });
 
   it("hides the option and sends a plain invitation when the server cannot create accounts", async () => {
