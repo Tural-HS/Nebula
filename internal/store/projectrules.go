@@ -14,7 +14,16 @@ const (
 	maxCompleteFields = 5
 	maxLateFields     = 10
 	maxSummaryItems   = 6
+	maxReminders      = 5
+	maxReminderDays   = 60
 )
+
+// ReminderRule announces items `Days` before the date in their date field
+// Field (ADR-0069), e.g. a KASKO end date seven days ahead.
+type ReminderRule struct {
+	Field string `json:"field"`
+	Days  int    `json:"days"`
+}
 
 // SummaryItem is one total of the summary bar above a project's table
 // (ADR-0064): the sum of Field over the listed items, minus the sum of
@@ -40,6 +49,14 @@ type ProjectRules struct {
 	Queues []string `json:"queues"`
 	// Report: the monthly report panel above the table (ADR-0066); nil = none.
 	Report *ReportConfig `json:"report"`
+	// Reminders (ADR-0069): date fields announced ahead of time to the
+	// viewers of RemindProject (nil = this project) in the app, by email and
+	// to webhooks subscribed to item.date_reminder.
+	Reminders     []ReminderRule `json:"reminders"`
+	RemindProject *uuid.UUID     `json:"remind_project"`
+	// QueueScope "month": the counters count this month's list (due by the
+	// end of the month, ADR-0060) instead of every item (ADR-0069).
+	QueueScope string `json:"queue_scope"`
 }
 
 // ReportConfig names the fields of the report panel: the plan (e.g. monthly
@@ -57,9 +74,10 @@ var queueKeys = map[string]bool{"all": true, "mine": true, "overdue": true, "app
 
 // GetProjectRules returns the project's rules (empty lists when none).
 func (s *Store) GetProjectRules(ctx context.Context, wsID, projectID uuid.UUID) (ProjectRules, error) {
-	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}}
-	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
-		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report)
+	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}, Reminders: []ReminderRule{}}
+	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope
+		FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
+		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -104,6 +122,15 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 			return ProjectRules{}, invalid("report.breakdown_field", "must be a select field")
 		}
 	}
+	if in.QueueScope != "" && in.QueueScope != "month" {
+		return ProjectRules{}, invalid("queue_scope", `must be "" or "month"`)
+	}
+	if in.Reminders == nil {
+		in.Reminders = []ReminderRule{}
+	}
+	if err := s.checkReminders(ctx, wsID, in.Reminders, in.RemindProject); err != nil {
+		return ProjectRules{}, err
+	}
 	seenQ := map[string]bool{}
 	for i, q := range in.Queues {
 		if !queueKeys[q] || seenQ[q] {
@@ -118,21 +145,54 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 		return ProjectRules{}, err
 	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO project_rules (project_id, workspace_id, complete_fields, late_fields, summary, queues, report, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		if _, err := tx.Exec(ctx, `INSERT INTO project_rules (project_id, workspace_id, complete_fields, late_fields, summary, queues, report,
+				reminders, remind_project, queue_scope, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $8)
 			ON CONFLICT (project_id) DO UPDATE SET complete_fields = EXCLUDED.complete_fields,
 				late_fields = EXCLUDED.late_fields, summary = EXCLUDED.summary, queues = EXCLUDED.queues,
-				report = EXCLUDED.report, updated_by = EXCLUDED.updated_by`,
-			projectID, wsID, in.CompleteFields, in.LateFields, in.Summary, in.Queues, in.Report, nullUUID(actorID)); err != nil {
+				report = EXCLUDED.report, reminders = EXCLUDED.reminders, remind_project = EXCLUDED.remind_project,
+				queue_scope = EXCLUDED.queue_scope, updated_by = EXCLUDED.updated_by`,
+			projectID, wsID, in.CompleteFields, in.LateFields, in.Summary, in.Queues, in.Report, nullUUID(actorID),
+			in.Reminders, in.RemindProject, in.QueueScope); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project_rules.updated",
-			map[string]any{"complete_fields": in.CompleteFields, "late_fields": in.LateFields, "summary": in.Summary, "queues": in.Queues, "report": in.Report})
+			map[string]any{"complete_fields": in.CompleteFields, "late_fields": in.LateFields, "summary": in.Summary, "queues": in.Queues, "report": in.Report,
+				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope})
 	})
 	if err != nil {
 		return ProjectRules{}, err
 	}
 	return in, nil
+}
+
+// checkReminders: up to maxReminders distinct active date fields, 1 to
+// maxReminderDays days ahead, and a live project of the workspace to notify.
+func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []ReminderRule, project *uuid.UUID) error {
+	if len(rules) > maxReminders {
+		return invalid("reminders", "at most %d reminders", maxReminders)
+	}
+	keys := make([]string, len(rules))
+	for i, r := range rules {
+		if r.Days < 1 || r.Days > maxReminderDays {
+			return invalid("reminders", "reminders[%d].days must be 1 to %d", i, maxReminderDays)
+		}
+		keys[i] = r.Field
+	}
+	if err := s.checkRuleFields(ctx, wsID, "reminders", keys, maxReminders, FieldDate); err != nil {
+		return err
+	}
+	if project != nil {
+		var ok bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL)`,
+			*project, wsID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return invalid("remind_project", "must be an active project of this workspace")
+		}
+	}
+	return nil
 }
 
 func (s *Store) checkRuleFields(ctx context.Context, wsID uuid.UUID, path string, keys []string, limit int, typ string) error {

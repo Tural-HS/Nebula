@@ -94,7 +94,8 @@ test("the report panel shows plan, paid, lateness and the longest debt (ADR-0066
   await expect(panel).toContainText(/Ödənilib\s*600/);
   await expect(panel).toContainText(/Qalıq\s*900/);
   await expect(panel).toContainText("1 · 16–30 gün");
-  await expect(panel).toContainText("20 gün");
+  // 19 or 20: the browser and the test workspace may be on different dates near midnight.
+  await expect(panel).toContainText(/\b(19|20) gün/);
   await page.screenshot({ path: process.env.REPORT_SHOT ?? "test-results/report-panel.png", clip: { x: 0, y: 0, width: 1280, height: 420 } });
   // Collapse to one line; the choice survives a reload.
   await panel.getByRole("button", { name: "Paneli yığ" }).click();
@@ -111,4 +112,25 @@ test("the report panel shows plan, paid, lateness and the longest debt (ADR-0066
   // A fixed project report: a search that leaves one row changes nothing.
   await page.goto(seed.url + "?q=Gecikən");
   await expect(page.getByTestId("report-panel")).toContainText(/Aylıq plan\s*1\s500/);
+});
+
+test("admins add a date reminder and month-scoped counters; the report panel setting stays (ADR-0069)", async ({ page }) => {
+  const alice = await apiAs("alice");
+  expect((await alice.post(`workspaces/${seed.ws}/fields`, { data: { key: "kasko_e2e", name: "KASKO bitmə", type: "date" } })).status()).toBe(201);
+  const before = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as { report: unknown };
+  await page.goto(`/w/${seed.ws}/p/QA/settings`);
+  const section = page.getByRole("region", { name: /Tamamlanma və gecikmə qaydaları/ });
+  await section.getByRole("checkbox", { name: /Sayğaclar yalnız bu ayın siyahısını saysın/ }).check();
+  await section.getByRole("button", { name: "+ Xatırlatma əlavə et" }).click();
+  await section.getByLabel("Tarix sahəsi").selectOption({ label: "KASKO bitmə" });
+  await expect(section.getByLabel("Gün")).toHaveValue("7");
+  await section.getByRole("button", { name: "Yadda saxla" }).click();
+  await expect(page.getByText("Qaydalar yadda saxlanıldı")).toBeVisible();
+
+  const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as {
+    queue_scope: string; reminders: { field: string; days: number }[]; remind_project: string | null; report: unknown;
+  };
+  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7 }], remind_project: null });
+  expect(rules.report).toEqual(before.report);
+  await alice.dispose();
 });

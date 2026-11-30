@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, path } from "../api/client";
-import { useFields, useProjectRules, type ProjectRules, type SummaryItem } from "../api/hooks";
+import { useFields, useProjectRules, useProjects, type ProjectRules, type ReminderRule, type SummaryItem } from "../api/hooks";
 import type { FieldDefinition } from "../api/types";
 import { tp } from "../i18n-project";
 import { tlg } from "../i18n-ledger";
@@ -13,6 +13,7 @@ import { Button, ErrorState, FieldError, Input, Select, Spinner } from "./ui";
 const MAX_COMPLETE = 5;
 const MAX_LATE = 10;
 const MAX_SUMMARY = 6;
+const MAX_REMINDERS = 5;
 
 // Fields a summary entry can total: numbers, money and number formulas.
 const summable = (f: FieldDefinition) => f.type === "number" || f.type === "money" || (f.type === "formula" && f.options.formula?.result_type === "number");
@@ -78,6 +79,16 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   // Empty = the default set; shown ticked so the choice starts from what the list shows.
   const [queues, setQueues] = useState<string[]>(current.queues?.length ? current.queues : [...DEFAULT_QUEUES]);
   const queuesChanged = JSON.stringify(queues) !== JSON.stringify(current.queues?.length ? current.queues : [...DEFAULT_QUEUES]);
+  const [monthScope, setMonthScope] = useState(current.queue_scope === "month");
+  const [reminders, setReminders] = useState<ReminderRule[]>(current.reminders ?? []);
+  const [remindProject, setRemindProject] = useState(current.remind_project ?? "");
+  const projects = useProjects(ws);
+  const dates = fields.filter((f) => f.type === "date");
+  const setReminder = (i: number, patch: Partial<ReminderRule>) => { setReminders(reminders.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
+  const remindersOut = reminders.filter((r) => r.field && r.days >= 1);
+  const extraChanged = monthScope !== (current.queue_scope === "month")
+    || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
+    || remindProject !== (current.remind_project ?? "");
   const numbers = fields.filter(summable);
   const setRow = (i: number, patch: Partial<SummaryItem>) => { setSummary(summary.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const save = useMutation({
@@ -94,7 +105,12 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate({
+          // Keep what this form does not edit (the report panel).
+          ...current,
           complete_fields: complete, late_fields: late,
+          queue_scope: monthScope ? "month" : "",
+          reminders: remindersOut,
+          remind_project: remindProject || null,
           queues: JSON.stringify(queues) === JSON.stringify([...DEFAULT_QUEUES]) ? [] : queues,
           summary: summary.filter((r) => r.label.trim() && r.field).map((r) => ({ label: r.label.trim(), field: r.field, ...(r.minus ? { minus: r.minus } : {}), ...(r.unit ? { unit: r.unit } : {}) })),
         });
@@ -120,6 +136,47 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           ))}
         </div>
       </fieldset>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-0.5 accent-brand-600" checked={monthScope} onChange={(e) => { setMonthScope(e.target.checked); }} />
+        <span>
+          {tp.rules.monthScope}
+          <span className="block text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.monthScopeHint}</span>
+        </span>
+      </label>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">{tp.rules.reminders} ({reminders.length}/{MAX_REMINDERS})</legend>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.remindersHint}</p>
+        {dates.length === 0 ? (
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">{tp.rules.noFields}</p>
+        ) : (
+          <>
+            {reminders.map((r, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <Select aria-label={tp.rules.reminderField} value={r.field} className="w-52" onChange={(e) => { setReminder(i, { field: e.target.value }); }}>
+                  <option value="">—</option>
+                  {dates.filter((f) => f.key === r.field || !reminders.some((x) => x.field === f.key)).map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
+                </Select>
+                <Input type="number" aria-label={tp.rules.reminderDays} min={1} max={60} value={r.days} className="w-20"
+                  onChange={(e) => { setReminder(i, { days: Number(e.target.value) }); }} />
+                <span className="text-sm text-zinc-600 dark:text-zinc-300">{tp.rules.reminderDaysBefore}</span>
+                <Button type="button" aria-label={tp.rules.reminderRemove} onClick={() => { setReminders(reminders.filter((_, j) => j !== i)); }}>✕</Button>
+              </div>
+            ))}
+            {reminders.length < MAX_REMINDERS && (
+              <Button type="button" onClick={() => { setReminders([...reminders, { field: "", days: 7 }]); }}>+ {tp.rules.reminderAdd}</Button>
+            )}
+            {reminders.length > 0 && (
+              <label className="block text-sm">
+                <span className="mb-1 block text-zinc-600 dark:text-zinc-400">{tp.rules.remindProject}</span>
+                <Select value={remindProject} className="w-64" onChange={(e) => { setRemindProject(e.target.value); }}>
+                  <option value="">{tp.rules.remindThisProject}</option>
+                  {(projects.data ?? []).filter((p) => p.key !== project).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+              </label>
+            )}
+          </>
+        )}
+      </fieldset>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{tp.rules.summary} ({summary.length}/{MAX_SUMMARY})</legend>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.summaryHint}</p>
@@ -143,7 +200,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
         )}
       </fieldset>
       <FieldError error={save.error} />
-      <Button type="submit" variant="primary" disabled={save.isPending || (same(complete, current.complete_fields) && same(late, current.late_fields) && JSON.stringify(summary) === JSON.stringify(current.summary ?? []) && !queuesChanged)}>
+      <Button type="submit" variant="primary" disabled={save.isPending || (same(complete, current.complete_fields) && same(late, current.late_fields) && JSON.stringify(summary) === JSON.stringify(current.summary ?? []) && !queuesChanged && !extraChanged)}>
         {tp.rules.saveLabel}
       </Button>
     </form>

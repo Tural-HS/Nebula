@@ -54,3 +54,18 @@ describe("category and month queues (ADR-0065)", () => {
     expect(activeQueue({ assignee: "", due: "", approval: "", blocked: false, sla: "", category: "done" })).toBe("done");
   });
 });
+
+describe("month-scoped presets (ADR-0069)", () => {
+  it("adds this month's due filter only where the preset has none", () => {
+    expect(queueState("all", true).due).toBe("month");
+    expect(queueState("done", true)).toMatchObject({ due: "month", category: "done" });
+    expect(queueState("overdue", true).due).toBe("overdue");
+    expect(queueState("week", true).due).toBe("week");
+    expect(queueState("all").due).toBe("");
+  });
+  it("recognises the scoped preset as active", () => {
+    expect(activeQueue(queueState("all", true), true)).toBe("all");
+    expect(activeQueue(queueState("done", true), true)).toBe("done");
+    expect(activeQueue(queueState("all", true), false)).not.toBe("all");
+  });
+});

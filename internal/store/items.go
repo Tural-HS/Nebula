@@ -272,6 +272,7 @@ type ListItemsParams struct {
 	Query        string
 	FieldFilters map[string]string // ?field.<key>=<value>, exact match
 	Due          string            // "", "overdue", "today", "week" (next 7 days), "month" (due by the end of this month, ADR-0060) or "none"
+	MonthScope   bool              // also "due by the end of this month" whatever Due is (month-scoped counters, ADR-0069)
 	DueFrom      *string           // due_date >= this YYYY-MM-DD (calendar range, inclusive)
 	DueTo        *string           // due_date <= this YYYY-MM-DD (inclusive)
 	Sort         string            // SortNumber (default) or SortDue, see itemsort.go
@@ -515,6 +516,9 @@ func (s *Store) itemFilter(ctx context.Context, p ListItemsParams, withStatus bo
 		where = append(where, "i.due_date IS NULL")
 	default:
 		return nil, nil, invalid("due", "must be overdue, today, week, month or none")
+	}
+	if p.MonthScope && p.Due != "month" {
+		where = append(where, "i.due_date < (date_trunc('month', "+today+") + interval '1 month')::date")
 	}
 	from, to, err := DueRange(p.DueFrom, p.DueTo)
 	if err != nil {

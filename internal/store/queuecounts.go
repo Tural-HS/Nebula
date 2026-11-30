@@ -31,7 +31,9 @@ type QueueCounts struct {
 // the preset dimensions (assignee, due, approval, blocked) are replaced.
 // base.Viewer is required: "mine" is the viewer's, and blockers in projects
 // the viewer cannot see never count (ADR-0013).
-func (s *Store) CountQueues(ctx context.Context, base ListItemsParams) (QueueCounts, error) {
+// With monthScope (the project's queue_scope "month", ADR-0069) every
+// preset without a due date of its own counts only this month's list.
+func (s *Store) CountQueues(ctx context.Context, base ListItemsParams, monthScope bool) (QueueCounts, error) {
 	if base.Viewer == nil {
 		return QueueCounts{}, errors.New("queue counts need a viewer")
 	}
@@ -56,6 +58,9 @@ func (s *Store) CountQueues(ctx context.Context, base ListItemsParams) (QueueCou
 	for _, set := range presets {
 		p := base
 		set(&p)
+		// Month scope (ADR-0069) narrows the presets without a due date of
+		// their own; overdue, this week and this month keep theirs.
+		p.MonthScope = monthScope && p.Due == ""
 		where, args, err := s.itemFilter(ctx, p, true)
 		if err != nil {
 			return QueueCounts{}, err

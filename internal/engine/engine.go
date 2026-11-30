@@ -107,8 +107,38 @@ func (e *Engine) createNotifications(ctx context.Context, j store.Job) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.Store.CreateNotifications(ctx, ev)
-	return err
+	if _, err = e.Store.CreateNotifications(ctx, ev); err != nil {
+		return err
+	}
+	if ev.Action == store.EventDateReminder {
+		return e.dateReminderEmails(ctx, ev)
+	}
+	return nil
+}
+
+// dateReminderEmails mails an item.date_reminder (ADR-0069) to each viewer
+// of the notify project, one message per person (no shared To list), deduped
+// per event and address so a retried job sends nothing twice.
+func (e *Engine) dateReminderEmails(ctx context.Context, ev store.Event) error {
+	it, err := e.Store.ItemByID(ctx, ev.WorkspaceID, ev.EntityID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	to, err := e.Store.DateReminderEmails(ctx, ev)
+	if err != nil {
+		return err
+	}
+	subject, body := dateReminderMail(ev, it, e.PublicURL)
+	for _, addr := range to {
+		if err := e.Store.EnqueueEmail(ctx, ev.WorkspaceID, []string{addr}, truncate(subject, 300), body,
+			fmt.Sprintf("dr:%d:%s", ev.ID, strings.ToLower(addr))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

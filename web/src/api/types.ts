@@ -21,6 +21,8 @@ export interface Workspace {
   overdue_digest_hour: number | null;
   /** Minute of the digest hour (ADR-0059). */
   overdue_digest_minute?: number;
+  /** Send the digest on the calendar's days off too (ADR-0068). */
+  overdue_digest_days_off?: boolean;
   /** Accent colour key (lib/accent.ts, ADR-0035, migration 00028); null = the
    * Nebula teal. Optional so an older API (without the field) hides the picker. */
   accent?: string | null;

@@ -42,6 +42,8 @@ export function notificationLead(n: Pick<AppNotification, "kind" | "actor_name">
       return tsl.notify.breached;
     case "anniversary":
       return tn.anniversary;
+    case "date_reminder":
+      return tn.dateReminder;
   }
 }
 

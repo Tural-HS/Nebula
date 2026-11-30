@@ -119,6 +119,8 @@ func TestWebhookProjectFilter(t *testing.T) {
 	e.must(201, "alice", "POST", secItems, map[string]any{"title": "Gecikən gizli", "due_date": "2020-01-01"})
 	e.must(201, "alice", "POST", secItems, map[string]any{"title": "Gecikən gizli 2", "due_date": "2020-02-01"})
 	e.must(200, "alice", "PATCH", wsBase, map[string]any{"overdue_digest_hour": 0})
+	// Every day a working day, so the test does not depend on the weekday.
+	e.must(200, "alice", "PUT", calPath+"/weekend", map[string]any{"weekend_days": []int{}})
 	e.drain()
 	if n, err := e.st.EmitOverdueDigests(ctx); err != nil || n != 1 {
 		t.Fatalf("digest: %d %v", n, err)

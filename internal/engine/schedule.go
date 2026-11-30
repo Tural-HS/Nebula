@@ -64,6 +64,14 @@ func (e *Engine) Tick(ctx context.Context) {
 	} else if n > 0 {
 		e.Logger.Info("date reminders emitted", "count", n)
 	}
+	// Dates announced ahead of time (ADR-0069), e.g. KASKO end dates.
+	if n, err := e.Store.EmitDateDueReminders(ctx); err != nil {
+		if ctx.Err() == nil {
+			e.Logger.Error("date due reminders", "error", err)
+		}
+	} else if n > 0 {
+		e.Logger.Info("date due reminders emitted", "count", n)
+	}
 	// Payment due dates of monthly cycles (ADR-0055): fills missing due
 	// dates and rolls paid late items. Before the digest, so it lists them.
 	if n, err := e.Store.EmitCycleDueDates(ctx, time.Now()); err != nil {

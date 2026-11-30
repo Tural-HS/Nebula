@@ -528,16 +528,3 @@ func ParseCalendarYear(v string) (int, error) {
 	}
 	return y, nil
 }
-
-// isWorkday reports whether a date (YYYY-MM-DD) is a working day of the workspace.
-func isWorkday(ctx context.Context, q querier, wsID uuid.UUID, date string) (bool, error) {
-	d, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		return false, err
-	}
-	cal, err := loadCalendar(ctx, q, wsID, false)
-	if err != nil {
-		return false, err
-	}
-	return cal.IsWorkday(d), nil
-}

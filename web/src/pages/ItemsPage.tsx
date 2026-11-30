@@ -445,7 +445,7 @@ export function ItemsPage() {
       }
     >
       <div className="flex h-full flex-col">
-        <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} onPick={(patch) => { applyState(patch); }} />
+        <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />
         {compact ? (
           <div className="flex items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
             {searchBox("min-w-0 flex-1")}

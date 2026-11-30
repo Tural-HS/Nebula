@@ -19,6 +19,7 @@ export const tn = {
   assigned: "Assigned to you",
   overdue: "Due date passed",
   anniversary: "🎂 Birthday today",
+  dateReminder: "⏳ A date is coming up",
   comment: (actor: string) => `${actor} commented`,
   statusChanged: (actor: string) => `${actor} changed the status`,
   assigneeChanged: (actor: string) => `${actor} changed the assignee`,

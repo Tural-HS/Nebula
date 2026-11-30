@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Tural-HS/Nebula/internal/recur"
 )
 
 // Time-based events (ADR-0009). Both scans are idempotent: a marker row is
@@ -98,6 +102,27 @@ func (s *Store) EmitOverdue(ctx context.Context, limit int) (int, error) {
 const openDueToday = `i.deleted_at IS NULL AND i.due_date = ` + localToday + `
 	AND s.category IN ('todo', 'in_progress')`
 
+// maxAheadDays caps the run of days off a digest looks ahead over (a long
+// holiday break); a calendar can never be all days off (recur.MaxWeekendDays).
+const maxAheadDays = 14
+
+// daysOffAfter returns the non-working days that directly follow day, up to
+// the next working day (ADR-0068), as YYYY-MM-DD.
+func daysOffAfter(cal *recur.Calendar, day time.Time) []string {
+	var out []string
+	for d := day.AddDate(0, 0, 1); !cal.IsWorkday(d) && len(out) < maxAheadDays; d = d.AddDate(0, 0, 1) {
+		out = append(out, d.Format(time.DateOnly))
+	}
+	return out
+}
+
+// openDueOn selects open items due on one of days. The days come from
+// daysOffAfter (time.Format output), never from input, so they are inlined.
+func openDueOn(days []string) string {
+	return `i.deleted_at IS NULL AND i.due_date IN ('` + strings.Join(days, `', '`) + `')
+	AND s.category IN ('todo', 'in_progress')`
+}
+
 // digestList returns the entries (oldest maxDigestPerProject per project, at
 // most maxDigestItems), the total and the per-project counts of the open
 // items of a workspace that match cond.
@@ -189,28 +214,36 @@ func (s *Store) EmitOverdueDigests(ctx context.Context) (int, error) {
 			WHERE w.overdue_digest_hour IS NOT NULL AND w.archived_at IS NULL
 			  AND (now() AT TIME ZONE w.timezone)::time >= make_time(w.overdue_digest_hour, w.overdue_digest_minute, 0)
 			ON CONFLICT DO NOTHING
-			RETURNING workspace_id, local_date::text, (SELECT timezone FROM workspaces WHERE id = workspace_id)`)
+			RETURNING workspace_id, local_date::text, (SELECT timezone FROM workspaces WHERE id = workspace_id),
+				(SELECT overdue_digest_days_off FROM workspaces WHERE id = workspace_id)`)
 		if err != nil {
 			return err
 		}
 		type run struct {
 			ws       uuid.UUID
 			date, tz string
+			daysOff  bool
 		}
 		runs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (run, error) {
 			var x run
-			return x, r.Scan(&x.ws, &x.date, &x.tz)
+			return x, r.Scan(&x.ws, &x.date, &x.tz, &x.daysOff)
 		})
 		if err != nil {
 			return err
 		}
 		for _, r := range runs {
-			// No digest on the workspace's non-working days (ADR-0027): the run
-			// row above marks the day as done, and the next working day's
-			// digest lists everything that is still overdue.
-			if working, err := isWorkday(ctx, tx, r.ws, r.date); err != nil {
+			// No digest on the workspace's non-working days (ADR-0027) unless
+			// it asks for one every day (ADR-0068): the run row above marks the
+			// day as done, and the next digest lists what is still overdue.
+			day, err := time.Parse(time.DateOnly, r.date)
+			if err != nil {
 				return err
-			} else if !working {
+			}
+			cal, err := loadCalendar(ctx, tx, r.ws, false)
+			if err != nil {
+				return err
+			}
+			if !cal.IsWorkday(day) && !r.daysOff {
 				continue
 			}
 			counts, err := tx.Query(ctx, `SELECT p.key, count(*) FROM items i
@@ -236,7 +269,18 @@ func (s *Store) EmitOverdueDigests(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			if total == 0 && todayTotal == 0 {
+			// Due on the days off right after today (ADR-0068): a Sunday
+			// payment is announced on Saturday, a holiday's the day before.
+			offDays := daysOffAfter(cal, day)
+			var ahead []map[string]any
+			aheadTotal := 0
+			aheadByProject := map[string]int{}
+			if len(offDays) > 0 {
+				if ahead, aheadTotal, aheadByProject, err = digestList(ctx, tx, r.ws, openDueOn(offDays)); err != nil {
+					return err
+				}
+			}
+			if total == 0 && todayTotal == 0 && aheadTotal == 0 {
 				continue
 			}
 			ids, err := tx.Query(ctx, `SELECT id FROM (
@@ -267,6 +311,9 @@ func (s *Store) EmitOverdueDigests(ctx context.Context) (int, error) {
 				"date": r.date, "timezone": r.tz, "total": total, "truncated": total > len(items), "items": items,
 				"by_project": byProject,
 				"today":      today, "today_total": todayTotal, "today_by_project": todayByProject,
+			}
+			if len(offDays) > 0 {
+				payload["ahead"], payload["ahead_total"], payload["ahead_by_project"], payload["ahead_dates"] = ahead, aheadTotal, aheadByProject, offDays
 			}
 			if err := appendEvent(ctx, tx, r.ws, uuid.Nil, "workspace", r.ws, ActionOverdueDigest, payload); err != nil {
 				return err

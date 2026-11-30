@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -84,6 +85,8 @@ func RenderChat(ev store.Event, c ChatContext) string {
 		lines = append(lines, fmt.Sprintf("⏰ %s%s — %s", ref, title, overdueTail(ev.Payload)))
 	case "workspace.overdue_digest":
 		return c.overdueDigest(ev)
+	case store.EventDateReminder:
+		lines = append(lines, fmt.Sprintf("⏳ %s%s — %s", ref, title, dateReminderTail(ev.Payload)))
 	case "period.closed":
 		line := fmt.Sprintf("📅 %s: %s bağlandı — %s tapşırıq tarixçəyə yazıldı, %s yeniləndi",
 			escapeChat(str(ev.Payload["project_name"])), escapeChat(azMonth(str(ev.Payload["period"]))),
@@ -183,7 +186,8 @@ func overdueTail(p map[string]any) string {
 	return out
 }
 
-// overdueDigest renders the daily digest: items due today, then overdue
+// overdueDigest renders the daily digest: items due today, items due on the
+// days off ahead (ADR-0068), then overdue
 // items, stopping before the message limit and saying how many entries of
 // each list were left out.
 func (c ChatContext) overdueDigest(ev store.Event) string {
@@ -192,6 +196,14 @@ func (c ChatContext) overdueDigest(ev store.Event) string {
 	if today, _ := ev.Payload["today"].([]any); len(today) > 0 || todayTotal > 0 {
 		c.digestSection(ev, &b, fmt.Sprintf("📅 Bu gün son tarix (%d):", max(int(todayTotal), len(today))),
 			today, max(int(todayTotal), len(today)), todayTail, maxChatText/2)
+	}
+	aheadTotal, _ := ev.Payload["ahead_total"].(float64)
+	if ahead, _ := ev.Payload["ahead"].([]any); len(ahead) > 0 || aheadTotal > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		c.digestSection(ev, &b, fmt.Sprintf("🗓️ İstirahət günündə son tarix (%d):", max(int(aheadTotal), len(ahead))),
+			ahead, max(int(aheadTotal), len(ahead)), aheadTail, maxChatText*3/4)
 	}
 	entries, _ := ev.Payload["items"].([]any)
 	total, _ := ev.Payload["total"].(float64)
@@ -252,6 +264,63 @@ func todayTail(p map[string]any) string {
 		return escapeChat(n)
 	}
 	return "icraçı yoxdur"
+}
+
+// dateReminderTail renders "KASKO bitmə: 07.12.2026 (7 gün qalıb)" (ADR-0069).
+func dateReminderTail(p map[string]any) string {
+	left, _ := p["days_left"].(float64)
+	when := "bu gün"
+	if left > 0 {
+		when = fmt.Sprintf("%d gün qalıb", int(left))
+	}
+	return fmt.Sprintf("%s: %s (%s)", escapeChat(str(p["field_name"])), escapeChat(dotDate(str(p["date"]))), when)
+}
+
+// dotDate renders "2026-12-07" as "07.12.2026"; anything else as it is.
+func dotDate(d string) string {
+	t, err := time.Parse(time.DateOnly, d)
+	if err != nil {
+		return d
+	}
+	return t.Format("02.01.2006")
+}
+
+// dateReminderMail is the plain-text email of an item.date_reminder.
+func dateReminderMail(ev store.Event, it store.Item, publicURL string) (string, string) {
+	left, _ := ev.Payload["days_left"].(float64)
+	when := "bu gün"
+	if left > 0 {
+		when = fmt.Sprintf("%d gün qalıb", int(left))
+	}
+	field, date := str(ev.Payload["field_name"]), dotDate(str(ev.Payload["date"]))
+	subject := fmt.Sprintf("⏳ %s: %s %s — %s (%s)", field, it.Key, it.Title, date, when)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s\n%s: %s (%s)\n", it.Key, it.Title, field, date, when)
+	project, num, _ := strings.Cut(it.Key, "-")
+	if n, err := strconv.ParseInt(num, 10, 64); err == nil {
+		if u := ItemURL(publicURL, ev.WorkspaceSlug, store.ItemLabel{ProjectKey: project, Number: n}); u != "" {
+			fmt.Fprintf(&b, "\nAç: %s\n", u)
+		}
+	}
+	b.WriteString("\n— Nebula")
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(subject), b.String()
+}
+
+// aheadTail renders the day and the assignee of an item due on a day off.
+func aheadTail(p map[string]any) string {
+	return azDay(str(p["due_date"])) + ", " + todayTail(p)
+}
+
+var azWeekdays = [...]string{"bazar", "bazar ertəsi", "çərşənbə axşamı", "çərşənbə", "cümə axşamı", "cümə", "şənbə"}
+var azMonthsShort = [...]string{"yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avq", "sen", "okt", "noy", "dek"}
+
+// azDay renders "2026-11-29" as "29 noy, bazar"; anything else as it is.
+func azDay(date string) string {
+	d, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return escapeChat(date)
+	}
+	return fmt.Sprintf("%d %s, %s", d.Day(), azMonthsShort[d.Month()-1], azWeekdays[d.Weekday()])
 }
 
 func (c ChatContext) digestURL(wsSlug string, it map[string]any) string {

@@ -279,6 +279,59 @@ func TestOverdueDigestSkipsNonWorkingDays(t *testing.T) {
 	}
 }
 
+// TestOverdueDigestDaysOffAndAhead (ADR-0068): with overdue_digest_days_off
+// the digest comes on a holiday too, and items due on the days off right
+// after today are listed a day early under "ahead".
+func TestOverdueDigestDaysOffAndAhead(t *testing.T) {
+	e := newP1Env(t)
+	e.setup()
+	ctx := context.Background()
+	now := e.today()
+	today, tomorrow, after := ymd(now), ymd(now.AddDate(0, 0, 1)), ymd(now.AddDate(0, 0, 2))
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Bazar ödənişi", "due_date": tomorrow})
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Sonrakı iş günü", "due_date": after})
+	e.must(200, "alice", "PATCH", wsBase, map[string]any{"overdue_digest_hour": 0})
+	e.must(200, "alice", "PUT", calPath+"/weekend", map[string]any{"weekend_days": []int{}})
+	// Today a working day, tomorrow a day off: tomorrow's item is announced today.
+	e.must(200, "alice", "PUT", calPath+"/days/"+tomorrow, map[string]any{"kind": "holiday", "name": "Sınaq"})
+	if n, err := e.st.EmitOverdueDigests(ctx); err != nil || n != 1 {
+		t.Fatalf("digest with an item due on the day off ahead: %d %v", n, err)
+	}
+	var p map[string]any
+	if err := e.pool.QueryRow(ctx, `SELECT payload FROM events WHERE action = 'workspace.overdue_digest' ORDER BY id DESC LIMIT 1`).Scan(&p); err != nil {
+		t.Fatal(err)
+	}
+	ahead, _ := p["ahead"].([]any)
+	if len(ahead) != 1 || ahead[0].(map[string]any)["title"] != "Bazar ödənişi" || p["ahead_total"] != float64(1) {
+		t.Fatalf("ahead: %v total %v", p["ahead"], p["ahead_total"])
+	}
+	if dates, _ := p["ahead_dates"].([]any); len(dates) != 1 || dates[0] != tomorrow {
+		t.Fatalf("ahead dates: %v", p["ahead_dates"])
+	}
+
+	// Today a holiday: no digest by default, one with days_off.
+	if _, err := e.pool.Exec(ctx, `DELETE FROM workspace_digest_runs`); err != nil {
+		t.Fatal(err)
+	}
+	e.must(204, "alice", "DELETE", calPath+"/days/"+tomorrow, nil)
+	e.must(200, "alice", "PUT", calPath+"/days/"+today, map[string]any{"kind": "holiday", "name": "Sınaq"})
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Gecikən", "due_date": "2020-03-01"})
+	if n, _ := e.st.EmitOverdueDigests(ctx); n != 0 {
+		t.Fatalf("digest on a holiday without days_off: %d", n)
+	}
+	if _, err := e.pool.Exec(ctx, `DELETE FROM workspace_digest_runs`); err != nil {
+		t.Fatal(err)
+	}
+	e.must(200, "alice", "PATCH", wsBase, map[string]any{"overdue_digest_days_off": true})
+	got := e.must(200, "alice", "GET", wsBase, nil).Body
+	if got["overdue_digest_days_off"] != true {
+		t.Fatalf("setting not stored: %v", got["overdue_digest_days_off"])
+	}
+	if n, err := e.st.EmitOverdueDigests(ctx); err != nil || n != 1 {
+		t.Fatalf("digest on a holiday with days_off: %d %v", n, err)
+	}
+}
+
 // TestCalendarOfficialPreset: for a year with a shipped official calendar the
 // preset adds every holiday and transferred rest day (ADR-0027).
 func TestCalendarOfficialPreset(t *testing.T) {

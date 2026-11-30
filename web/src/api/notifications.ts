@@ -24,7 +24,9 @@ export type NotificationKind =
   | "sla_at_risk"
   | "sla_breached"
   // Yearly date reminders, e.g. birthdays (ADR-0054)
-  | "anniversary";
+  | "anniversary"
+  // Dates announced ahead of time, e.g. KASKO end dates (ADR-0069)
+  | "date_reminder";
 
 /** One entry of GET /me/notifications; item key and title are current. */
 export interface AppNotification {

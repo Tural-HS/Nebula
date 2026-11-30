@@ -418,6 +418,18 @@ export interface ProjectRules {
   queues?: string[];
   /** Monthly report panel (ADR-0066); null = none. */
   report?: ReportConfig | null;
+  /** Dates announced ahead of time (ADR-0069). */
+  reminders?: ReminderRule[];
+  /** Whose viewers get the reminders; null = this project. */
+  remind_project?: string | null;
+  /** "month": the counters count this month's list (ADR-0069). */
+  queue_scope?: "" | "month";
+}
+
+/** A date field announced `days` before its date (ADR-0069). */
+export interface ReminderRule {
+  field: string;
+  days: number;
 }
 
 /** Fields of the report panel. */

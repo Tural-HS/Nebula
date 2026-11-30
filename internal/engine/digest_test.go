@@ -91,3 +91,31 @@ func TestIsCycleReset(t *testing.T) {
 		t.Fatal("other events are skipped too")
 	}
 }
+
+// ADR-0068: items due on the days off ahead are filtered per project and
+// rendered between today's list and the overdue list, with their day.
+func TestFilterDigestAhead(t *testing.T) {
+	payload := map[string]any{
+		"total": 0.0, "by_project": map[string]any{}, "items": []any{},
+		"today_total": 0.0, "today_by_project": map[string]any{}, "today": []any{},
+		"ahead_total": 2.0, "ahead_by_project": map[string]any{"MAH": 1.0, "HR": 1.0}, "ahead_dates": []any{"2026-11-29"},
+		"ahead": []any{
+			map[string]any{"key": "MAH-7", "project": "MAH", "title": "Əli", "due_date": "2026-11-29", "assignee_name": "Elmar"},
+			map[string]any{"key": "HR-2", "project": "HR", "title": "Məzuniyyət", "due_date": "2026-11-29"},
+		},
+	}
+	out, ok := FilterDigest(payload, map[string]bool{"MAH": true})
+	if !ok {
+		t.Fatal("MAH has an item due on the day off ahead")
+	}
+	if ahead := out["ahead"].([]any); len(ahead) != 1 || out["ahead_total"] != 1 {
+		t.Fatalf("ahead filtered: %v", out)
+	}
+	text := ChatContext{}.overdueDigest(store.Event{Action: store.ActionOverdueDigest, Payload: out})
+	if want := "🗓️ İstirahət günündə son tarix (1):\n• MAH-7 Əli — 29 noy, bazar, Elmar"; text != want {
+		t.Fatalf("\n got %q\nwant %q", text, want)
+	}
+	if _, ok := FilterDigest(payload, map[string]bool{"SEC": true}); ok {
+		t.Fatal("nothing for SEC: no digest")
+	}
+}

@@ -3,19 +3,23 @@ package engine
 import "maps"
 
 // FilterDigest narrows a daily digest payload (overdue items and, since
-// ADR-0051, items due today) to the given project keys: items and totals of
+// ADR-0051, items due today; since ADR-0068, items due on the days off ahead) to the given project keys: items and totals of
 // other projects are dropped. ok is false when nothing is left, in which
 // case nothing is sent.
 func FilterDigest(payload map[string]any, keys map[string]bool) (map[string]any, bool) {
 	out := maps.Clone(payload)
 	items, total := filterList(payload, "items", "by_project", keys)
 	today, todayTotal := filterList(payload, "today", "today_by_project", keys)
-	if (total == 0 || len(items) == 0) && (todayTotal == 0 || len(today) == 0) {
+	ahead, aheadTotal := filterList(payload, "ahead", "ahead_by_project", keys)
+	if (total == 0 || len(items) == 0) && (todayTotal == 0 || len(today) == 0) && (aheadTotal == 0 || len(ahead) == 0) {
 		return nil, false
 	}
 	out["items"], out["total"], out["by_project"], out["truncated"] = items, total, countsFor(payload, "by_project", keys), total > len(items)
 	if _, has := payload["today"]; has {
 		out["today"], out["today_total"], out["today_by_project"] = today, todayTotal, countsFor(payload, "today_by_project", keys)
+	}
+	if _, has := payload["ahead"]; has {
+		out["ahead"], out["ahead_total"], out["ahead_by_project"] = ahead, aheadTotal, countsFor(payload, "ahead_by_project", keys)
 	}
 	return out, true
 }

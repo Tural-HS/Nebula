@@ -17,7 +17,16 @@ type QueueDims = Pick<PageState, "assignee" | "due" | "approval" | "blocked"> & 
 
 const NONE: QueueDims = { assignee: "", due: "", approval: "", blocked: false, sla: "", category: "" };
 
-export function queueState(q: Queue): QueueDims {
+/**
+ * The preset's dimensions. In a month-scoped project (ADR-0069) the presets
+ * without a due date of their own show this month's list, as they count it.
+ */
+export function queueState(q: Queue, monthScope = false): QueueDims {
+  const p = presetState(q);
+  return monthScope && p.due === "" ? { ...p, due: "month" } : p;
+}
+
+function presetState(q: Queue): QueueDims {
   switch (q) {
     case "all":
       return { ...NONE };
@@ -46,9 +55,9 @@ export function queueState(q: Queue): QueueDims {
 }
 
 /** The preset the page shows exactly, or null when the filters are a mix. */
-export function activeQueue(s: QueueDims): Queue | null {
+export function activeQueue(s: QueueDims, monthScope = false): Queue | null {
   return QUEUES.find((q) => {
-    const p = queueState(q);
+    const p = queueState(q, monthScope);
     return p.assignee === s.assignee && p.due === s.due && p.approval === s.approval && p.blocked === s.blocked && p.sla === (s.sla ?? "") && p.category === (s.category ?? "");
   }) ?? null;
 }

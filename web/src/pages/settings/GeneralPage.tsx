@@ -164,6 +164,7 @@ function GeneralForm({ ws, workspace }: { ws: string; workspace: Workspace }) {
   // "H:M" or "" (off); half-hour steps, plus a stored minute that is not one (ADR-0059).
   const stored = workspace.overdue_digest_hour === null ? "" : `${String(workspace.overdue_digest_hour)}:${String(workspace.overdue_digest_minute ?? 0)}`;
   const [time, setTime] = useState(stored);
+  const [daysOff, setDaysOff] = useState(workspace.overdue_digest_days_off ?? false);
   const times = digestTimes(stored);
 
   return (
@@ -175,7 +176,7 @@ function GeneralForm({ ws, workspace }: { ws: string; workspace: Workspace }) {
           adm.updateWorkspace.mutate(
             time === ""
               ? { name, timezone, overdue_digest_hour: null }
-              : { name, timezone, overdue_digest_hour: Number(time.split(":")[0]), overdue_digest_minute: Number(time.split(":")[1]) },
+              : { name, timezone, overdue_digest_hour: Number(time.split(":")[0]), overdue_digest_minute: Number(time.split(":")[1]), overdue_digest_days_off: daysOff },
             { onSuccess: fb.ok(), onError: fb.fail },
           );
         }}
@@ -199,6 +200,15 @@ function GeneralForm({ ws, workspace }: { ws: string; workspace: Workspace }) {
           </Select>
           <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{ta.general.digestHint}</span>
         </label>
+        {time !== "" && workspace.overdue_digest_days_off !== undefined && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 accent-brand-600" checked={daysOff} onChange={(e) => { setDaysOff(e.target.checked); }} />
+            <span>
+              {ta.general.digestDaysOff}
+              <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">{ta.general.digestDaysOffHint}</span>
+            </span>
+          </label>
+        )}
         <Button type="submit" variant="primary" disabled={adm.updateWorkspace.isPending}>{t.save}</Button>
       </form>
     </Card>

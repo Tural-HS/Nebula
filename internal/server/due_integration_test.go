@@ -164,6 +164,8 @@ func TestOverdueScanTriggersRulesWebhooksAndDigest(t *testing.T) {
 		t.Fatalf("digest while off: %d", n)
 	}
 	e.must(200, "alice", "PATCH", wsBase, map[string]any{"overdue_digest_hour": 0})
+	// Every day a working day, so the test does not depend on the weekday.
+	e.must(200, "alice", "PUT", calPath+"/weekend", map[string]any{"weekend_days": []int{}})
 	if n, _ = e.st.EmitOverdueDigests(ctx); n != 1 {
 		t.Fatalf("digest: %d", n)
 	}

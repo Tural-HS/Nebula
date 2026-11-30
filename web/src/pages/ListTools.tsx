@@ -18,14 +18,16 @@ const TONE: Partial<Record<Queue, string>> = {
   done: "text-emerald-700 dark:text-emerald-400",
 };
 
-export function QueueStrip({ state, counts, onPick, queues = DEFAULT_QUEUES }: {
+export function QueueStrip({ state, counts, onPick, queues = DEFAULT_QUEUES, monthScope = false }: {
   state: PageState;
+  /** Counters and their lists cover this month only (ADR-0069). */
+  monthScope?: boolean;
   /** The counters to show, in order (ADR-0065). */
   queues?: readonly Queue[];
   counts: QueueCounts | undefined;
   onPick: (patch: Partial<PageState>) => void;
 }) {
-  const active = activeQueue(state);
+  const active = activeQueue(state, monthScope);
   return (
     <div
       role="group"
@@ -42,7 +44,7 @@ export function QueueStrip({ state, counts, onPick, queues = DEFAULT_QUEUES }: {
             type="button"
             aria-pressed={on}
             aria-label={n === undefined ? tlg.queue[q] : tlg.queueCount(tlg.queue[q], n)}
-            onClick={() => { onPick(queueState(q)); }}
+            onClick={() => { onPick(queueState(q, monthScope)); }}
             className={cn(
               "-mb-px flex shrink-0 flex-col items-start border-b-2 px-3 pt-2 pb-1.5 text-left whitespace-nowrap hover:bg-zinc-50 pointer-coarse:min-h-11 dark:hover:bg-zinc-800/60",
               on ? "border-brand-600 dark:border-brand-400" : "border-transparent",
