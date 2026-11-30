@@ -43,13 +43,29 @@ type ReminderRule struct {
 // PeriodsConfig shows, per row, the linked items of Project that hold one
 // period each (renewal chains, ADR-0073), year by year (ADR-0075): grouped
 // by the select field GroupField, with Columns per group.
+//
+// Map (ADR-0077) instead overlays the row table itself: each entry shows,
+// in the row's own column Field, the value of From on the row's period of
+// group Group for the chosen year, so the table keeps its layout and only
+// those cells change from year to year.
 type PeriodsConfig struct {
-	Project    uuid.UUID `json:"project"`
-	GroupField string    `json:"group_field"`
-	Columns    []string  `json:"columns"`
+	Project    uuid.UUID   `json:"project"`
+	GroupField string      `json:"group_field"`
+	Columns    []string    `json:"columns"`
+	Map        []PeriodMap `json:"map,omitempty"`
 }
 
-const maxPeriodColumns = 12
+// PeriodMap is one overlaid column (ADR-0077).
+type PeriodMap struct {
+	Field string `json:"field"` // the row's column (a field of the row project)
+	Group string `json:"group"` // a choice of GroupField
+	From  string `json:"from"`  // the period item's field shown and edited there
+}
+
+const (
+	maxPeriodColumns = 12
+	maxPeriodMap     = 30
+)
 
 // SummaryItem is one total of the summary bar above a project's table
 // (ADR-0064): the sum of Field over the listed items, minus the sum of
@@ -270,10 +286,42 @@ func (s *Store) checkPeriods(ctx context.Context, wsID, projectID uuid.UUID, p *
 	if err := s.checkRuleFields(ctx, wsID, "periods.group_field", []string{p.GroupField}, 1, FieldSelect); err != nil {
 		return err
 	}
-	if len(p.Columns) == 0 {
-		return invalid("periods.columns", "must list 1 to %d fields", maxPeriodColumns)
+	if len(p.Columns) == 0 && len(p.Map) == 0 {
+		return invalid("periods.columns", "must list 1 to %d fields, or give a map", maxPeriodColumns)
 	}
-	return s.checkRuleFields(ctx, wsID, "periods.columns", p.Columns, maxPeriodColumns, "")
+	if err := s.checkRuleFields(ctx, wsID, "periods.columns", p.Columns, maxPeriodColumns, ""); err != nil {
+		return err
+	}
+	if len(p.Map) > maxPeriodMap {
+		return invalid("periods.map", "at most %d entries", maxPeriodMap)
+	}
+	var opts FieldOptions
+	if err := s.pool.QueryRow(ctx, `SELECT options FROM field_definitions WHERE workspace_id = $1 AND key = $2`,
+		wsID, p.GroupField).Scan(&opts); err != nil {
+		return err
+	}
+	groups := map[string]bool{}
+	for _, c := range opts.Choices {
+		groups[c.ID] = !c.Archived
+	}
+	targets := make([]string, len(p.Map))
+	froms := map[string]bool{}
+	for i, m := range p.Map {
+		if !groups[m.Group] {
+			return invalid("periods.map", "map[%d].group must be an active choice of %q", i, p.GroupField)
+		}
+		targets[i] = m.Field
+		froms[m.From] = true
+	}
+	if err := s.checkRuleFields(ctx, wsID, "periods.map", targets, maxPeriodMap, ""); err != nil {
+		return err
+	}
+	for k := range froms {
+		if err := s.checkRuleFields(ctx, wsID, "periods.map", []string{k}, 1, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkRenewal: the start date field differs from the reminder's date and

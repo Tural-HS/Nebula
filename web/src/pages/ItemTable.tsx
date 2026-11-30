@@ -114,7 +114,7 @@ export interface TableSelection {
   toggleAll: () => void;
 }
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, sort, onSort, density = "normal", widthScope }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, sort, onSort, density = "normal", widthScope }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -143,6 +143,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   lateFields?: ReadonlySet<string> | undefined;
   /** Reminder date fields with a renewal status (ADR-0072), by date field key. */
   renewals?: ReadonlyMap<string, RenewalWatch> | undefined;
+  /** Cells shown in place of a column's own value (ADR-0077: year overlay). */
+  overlay?: ((it: Item, col: string) => ReactNode) | undefined;
   sort?: ItemSort | undefined;
   onSort?: ((s: ItemSort) => void) | undefined;
   /** Row height and text size, chosen per browser (lib/density). */
@@ -481,7 +483,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                           {factCols.length > 0 && facts(it)}
                         </span>
                       ) : (
-                        lateCell(it, c, cell(it, c))
+                        overlay?.(it, c) ?? lateCell(it, c, cell(it, c))
                       )}
                     </span>
                   ))}
@@ -504,7 +506,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   )}
                 >
                   {columns.map((c, i) => {
-                    const kind = edit ? inlineKind(c, fields) : null;
+                    const over = c === "title" ? undefined : overlay?.(it, c);
+                    const kind = edit && over === undefined ? inlineKind(c, fields) : null;
                     return (
                       <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, line(i), i === 0 && select && "flex items-center gap-2")}>
                         {i === 0 && select && (
@@ -520,6 +523,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                           <button type="button" data-row={row.index} className="flex w-full min-w-0 flex-1 text-left hover:underline" onClick={() => { onOpen(it.number); }}>
                             {lateCell(it, c, cell(it, c))}
                           </button>
+                        ) : over !== undefined ? (
+                          over
                         ) : kind && edit ? (
                           <InlineCell item={it} col={c} kind={kind} label={header(c)} edit={edit} fields={fields}>
                             {lateCell(it, c, cell(it, c))}

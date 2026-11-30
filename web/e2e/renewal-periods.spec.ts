@@ -88,3 +88,31 @@ test("the lease page shows the policies year by year (ADR-0075)", async ({ page 
   await row1.locator("select").selectOption({ label: "Gözləyir" });
   await expect(row1.getByRole("button", { name: "Yeniləmə statusu: Gözləyir" })).toBeVisible();
 });
+
+test("with a column map the lease table keeps its layout and only mapped cells change by year (ADR-0077)", async ({ page }) => {
+  const alice = await apiAs("alice");
+  expect((await alice.post(`workspaces/${seed.ws}/fields`, { data: { key: "ls_kasko_end", name: "KASKO bitmə (icarə)", type: "date" } })).status()).toBe(201);
+  expect((await alice.put(`workspaces/${seed.ws}/item-types/task/fields/ls_kasko_end`, { data: {} })).ok()).toBe(true);
+  const kind = ((await (await alice.get(`workspaces/${seed.ws}/fields/pp_kind`)).json()) as { options: { choices: { id: string; label: string }[] } })
+    .options.choices.find((c) => c.label === "KASKO")?.id;
+  const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/LS/rules`)).json()) as { periods: Record<string, unknown> } & Record<string, unknown>;
+  expect((await alice.put(`workspaces/${seed.ws}/projects/LS/rules`, {
+    data: { ...rules, periods: { ...rules.periods, columns: [], map: [{ field: "ls_kasko_end", group: kind, from: "pp_end" }] } },
+  })).ok()).toBe(true);
+  await alice.dispose();
+
+  await page.goto(`/w/${seed.ws}/p/LS?cols=key,title,field.ls_kasko_end`);
+  const years = page.getByRole("navigation", { name: "İllər" });
+  await expect(years.getByRole("link", { name: "Əsas cədvəl" })).toHaveCount(0);
+  await expect(years.getByRole("link", { name: "1-ci il" })).toHaveAttribute("aria-current", "page");
+  const row = page.getByRole("row", { name: /Müştəri A/ });
+  await expect(row.getByRole("button", { name: "KASKO bitmə (icarə): 4 dek 2026" })).toBeVisible();
+  await years.getByRole("link", { name: "2-ci il" }).click();
+  await expect(row.getByRole("button", { name: /KASKO bitmə \(icarə\): \d+ dek 2027/ })).toBeVisible();
+  // Edited in place: it goes to the year-2 policy.
+  await row.getByRole("button", { name: /KASKO bitmə \(icarə\)/ }).click();
+  const input = row.locator("input[type=date]");
+  await input.fill("2027-12-20");
+  await input.press("Enter");
+  await expect(row.getByRole("button", { name: "KASKO bitmə (icarə): 20 dek 2027" })).toBeVisible();
+});

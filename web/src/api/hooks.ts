@@ -436,6 +436,8 @@ export interface PeriodsConfig {
   project: string;
   group_field: string;
   columns: string[];
+  /** Row columns overlaid with a period field per year (ADR-0077). */
+  map?: { field: string; group: string; from: string }[];
 }
 
 export interface PeriodCell {

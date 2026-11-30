@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
-import { useAssignable, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
+import { useAssignable, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
 import { Layout } from "../components/Layout";
@@ -23,12 +23,14 @@ import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, typesInUse } from "../lib/board";
 import { SummaryBar } from "../components/SummaryBar";
-import { PeriodYearTable, YearTabs } from "../components/PeriodYears";
+import { PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
+import { usePeriodSave } from "../components/usePeriodSave";
+import { renewalWatches, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
 import { tf } from "../i18n-formulas";
-import { emptyState, filtersOf, hasState, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState } from "../lib/views";
+import { emptyState, filtersOf, hasState, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
 import { CreateItemDialog } from "./CreateItemDialog";
 import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
@@ -128,10 +130,26 @@ export function ItemsPage() {
   const rules = useProjectRules(ws, project);
   // Year tabs (ADR-0075): ?year=N shows that year of the linked periods.
   const periodsConfig = rules.data?.periods ?? null;
-  const year = periodsConfig ? Number(params.get("year")) || 0 : 0;
+  // With a column map (ADR-0077) the table keeps its layout: year 1 is the
+  // default and only the mapped cells change from year to year.
+  const overlayMode = (periodsConfig?.map?.length ?? 0) > 0;
+  const year = periodsConfig ? yearOf(params.get("year"), overlayMode) : 0;
   const periodTable = usePeriodTable(ws, project, periodsConfig !== null);
   const periodProjectKey = projects.data?.find((p) => p.id === periodsConfig?.project)?.key ?? "";
   const periodRules = useProjectRules(ws, periodProjectKey);
+  const savePeriod = usePeriodSave(ws, project, periodProjectKey);
+  const yearOverlay = useMemo(() => {
+    if (!overlayMode || !periodsConfig?.map) return undefined;
+    const byField = new Map(periodsConfig.map.map((m) => [m.field, m]));
+    const byRow = new Map<number, Map<string, PeriodCell>>();
+    for (const c of periodTable.data?.cells ?? []) {
+      if (c.year !== year) continue;
+      const m = byRow.get(c.row) ?? new Map<string, PeriodCell>();
+      m.set(c.group, c); // cells come oldest first: the newest of a year wins
+      byRow.set(c.row, m);
+    }
+    return { byField, byRow, loaded: periodTable.data !== undefined, watches: renewalWatches(periodRules.data) };
+  }, [overlayMode, periodsConfig, periodTable.data, year, periodRules.data]);
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
   const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
@@ -583,8 +601,8 @@ export function ItemsPage() {
             // Always the same tree, so a column filter that matches nothing keeps
             // the header (and its open menu) instead of swapping to an empty page.
             <div className="flex h-full flex-col">
-              {periodsConfig && <YearTabs years={periodTable.data?.years ?? 0} year={year} />}
-              {year > 0 && periodsConfig ? (
+              {periodsConfig && <YearTabs years={periodTable.data?.years ?? 0} year={year} main={!overlayMode} />}
+              {year > 0 && periodsConfig && !overlayMode ? (
                 <div className="min-h-0 flex-1">
                   <PeriodYearTable ws={ws} project={project} canEdit={canEdit} rows={all} cells={periodTable.data?.cells ?? []} year={year} config={periodsConfig}
                     fields={fields} members={memberById} periodRules={periodRules.data} periodProjectKey={periodProjectKey}
@@ -619,6 +637,15 @@ export function ItemsPage() {
                   }}
                   lateFields={lateFields}
                   renewals={renewals}
+                  overlay={yearOverlay && ((it, col) => {
+                    const m = isFieldColumn(col) ? yearOverlay.byField.get(fieldKey(col)) : undefined;
+                    if (!m) return undefined;
+                    if (!yearOverlay.loaded) return <span className="text-zinc-400 dark:text-zinc-500">…</span>;
+                    return (
+                      <PeriodValue c={yearOverlay.byRow.get(it.number)?.get(m.group)} fieldKey={m.from} fields={fields} members={memberById}
+                        canEdit={canEdit} watch={yearOverlay.watches.get(m.from)} onSave={savePeriod} label={fields.get(m.field)?.name} />
+                    );
+                  })}
                   statuses={tableStatuses}
                   statusFilter={state.status}
                   onStatusFilter={(status) => { applyState({ status }); }}

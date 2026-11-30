@@ -1,17 +1,16 @@
-// Year tabs above a project's table (ADR-0075): "Main table", then one tab
-// per year of the linked period items (e.g. a lease's KASKO and MTPL
-// policies). A year tab lists the same rows with that year's period fields,
-// one column group per kind. A cell edits its period item in place
-// (ADR-0076); the ↗ at the start of a group opens the item.
-import { useQueryClient } from "@tanstack/react-query";
+// Year tabs above a project's table (ADR-0075): one tab per year of the
+// linked period items (e.g. a lease's KASKO and MTPL policies). With a
+// column map (ADR-0077) the row table keeps its layout and only the mapped
+// cells show (and edit) that year's period values; without one, a year tab
+// lists the rows with the period fields grouped by kind. A period cell edits
+// its period item in place (ADR-0076).
 import { Fragment, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { ApiError } from "../api/client";
-import { useUpdateItem, type PeriodCell, type PeriodsConfig, type ProjectRules } from "../api/hooks";
-import { t } from "../i18n";
+import type { PeriodCell, PeriodsConfig, ProjectRules } from "../api/hooks";
 import { FieldEditor } from "./FieldEditor";
-import { useToast } from "./toast-context";
+import { usePeriodSave } from "./usePeriodSave";
+import { renewalWatches } from "../lib/periods";
 import type { FieldDefinition, FieldValue, Item, Member } from "../api/types";
 import { tlg } from "../i18n-ledger";
 import { cn } from "../lib/cn";
@@ -19,16 +18,16 @@ import { DUE_TODAY_CELL, LATE_CELL, renewalMark, type RenewalWatch } from "../li
 import { formatFieldValue } from "../lib/views";
 import { ChoiceChip } from "./ChoiceChip";
 
-export function YearTabs({ years, year }: { years: number; year: number }) {
+export function YearTabs({ years, year, main }: { years: number; year: number; main: boolean }) {
   const [params] = useSearchParams();
   const href = (y: number) => {
     const p = new URLSearchParams(params);
-    if (y > 0) p.set("year", String(y));
+    if (y > (main ? 0 : 1)) p.set("year", String(y));
     else p.delete("year");
     p.delete("item");
     return `?${p.toString()}`;
   };
-  const tabs = [0, ...Array.from({ length: Math.max(years, 1) }, (_, i) => i + 1)];
+  const tabs = [...(main ? [0] : []), ...Array.from({ length: Math.max(years, 1) }, (_, i) => i + 1)];
   return (
     <nav aria-label={tlg.yearTabs} className="flex flex-wrap gap-1 px-1 pb-2">
       {tabs.map((y) => (
@@ -43,6 +42,54 @@ export function YearTabs({ years, year }: { years: number; year: number }) {
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** One period field: its value (with renewal colours), editable in place. */
+export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSave, label }: {
+  c: PeriodCell | undefined;
+  fieldKey: string;
+  fields: ReadonlyMap<string, FieldDefinition>;
+  members: ReadonlyMap<string, Member>;
+  canEdit: boolean;
+  watch: RenewalWatch | undefined;
+  onSave: (c: PeriodCell, key: string, v: FieldValue) => void;
+  /** The column's name, for the edit button (defaults to the field's). */
+  label?: string | undefined;
+}) {
+  const editorId = useId();
+  const [editing, setEditing] = useState(false);
+  if (!c) return <span className="text-zinc-400 dark:text-zinc-500">—</span>;
+  const def = fields.get(fieldKey);
+  const raw = c.fields[fieldKey];
+  const editable = canEdit && def !== undefined && !def.archived && def.type !== "formula";
+  if (editable && editing) {
+    return (
+      <div className="min-w-40" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setEditing(false); } }}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEditing(false); }}
+        ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("input, select, textarea")?.focus(); }}>
+        <FieldEditor id={editorId} def={def} value={raw} members={[...members.values()]} onCommit={(v) => { setEditing(false); onSave(c, fieldKey, v); }} />
+      </div>
+    );
+  }
+  const text = raw === undefined || raw === null || raw === "" ? "" : formatFieldValue(def, raw, members);
+  const color = def?.type === "select" && typeof raw === "string" ? def.options.choices?.find((ch) => ch.id === raw)?.color : undefined;
+  const body = color ? <ChoiceChip color={color} text={text} /> : text;
+  const mark = watch ? renewalMark({ fields: c.fields, status: { category: c.category } }, fieldKey, watch) : 0;
+  const fill = mark === "today" ? DUE_TODAY_CELL : mark ? LATE_CELL[mark] : "";
+  const shown = body || <span className="text-zinc-400 dark:text-zinc-500">·</span>;
+  const common = {
+    "data-late": mark && mark !== "today" ? mark : undefined,
+    "data-due-today": mark === "today" ? "" : undefined,
+    "data-period": `${c.project_key}-${String(c.number)}`,
+    className: cn("-mx-1 block w-full min-w-0 truncate rounded px-1 text-left", fill),
+  };
+  if (!editable) return <span {...common} title={text}>{shown}</span>;
+  return (
+    <button type="button" {...common} className={cn(common.className, "hover:ring-1 hover:ring-zinc-300 dark:hover:ring-zinc-600")}
+      aria-label={`${label ?? def.name}: ${text || "—"}`} title={`${c.project_key}-${String(c.number)}`} onClick={() => { setEditing(true); }}>
+      {shown}
+    </button>
   );
 }
 
@@ -62,20 +109,7 @@ export function PeriodYearTable({ ws, project, rows, cells, year, config, fields
   loadMore: () => void;
   onOpen: (n: number) => void;
 }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const update = useUpdateItem(ws, periodProjectKey);
-  const editorId = useId();
-  const [editing, setEditing] = useState<string | null>(null); // "<period number>:<field key>"
-  const memberList = [...members.values()];
-  const save = (c: PeriodCell, key: string, v: FieldValue) => {
-    setEditing(null);
-    if (JSON.stringify(c.fields[key] ?? null) === JSON.stringify(v ?? null)) return;
-    update.mutate({ n: c.number, patch: { version: c.version, fields: { [key]: v } } }, {
-      onError: (e) => { toast("error", e instanceof ApiError && e.isConflict ? t.conflict : t.errorGeneric); },
-      onSettled: () => { void qc.invalidateQueries({ queryKey: ["ws", ws, "p", project, "periods"] }); },
-    });
-  };
+  const save = usePeriodSave(ws, project, periodProjectKey);
   const group = fields.get(config.group_field);
   const byRow = new Map<number, Map<string, PeriodCell>>();
   for (const c of cells) {
@@ -87,44 +121,10 @@ export function PeriodYearTable({ ws, project, rows, cells, year, config, fields
   const seen = new Set(cells.map((c) => c.group));
   const groups = (group?.options.choices ?? []).filter((ch) => !ch.archived || seen.has(ch.id)).map((ch) => ({ id: ch.id, label: ch.label }));
   if (seen.has("")) groups.push({ id: "", label: "—" });
-  const watches = new Map<string, RenewalWatch>();
-  for (const r of periodRules?.reminders ?? []) if (r.status_field && r.done) watches.set(r.field, { statusField: r.status_field, done: r.done });
-
-  const cell = (c: PeriodCell | undefined, key: string) => {
-    if (!c) return <span className="text-zinc-400 dark:text-zinc-500">—</span>;
-    const def = fields.get(key);
-    const raw = c.fields[key];
-    const slot = `${String(c.number)}:${key}`;
-    const editable = canEdit && def !== undefined && !def.archived && def.type !== "formula";
-    if (editable && editing === slot) {
-      return (
-        <div className="min-w-40" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setEditing(null); } }}
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEditing(null); }}
-          ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("input, select, textarea")?.focus(); }}>
-          <FieldEditor id={`${editorId}-${slot}`} def={def} value={raw} members={memberList} onCommit={(v) => { save(c, key, v); }} />
-        </div>
-      );
-    }
-    const text = raw === undefined || raw === null || raw === "" ? "" : formatFieldValue(def, raw, members);
-    const color = def?.type === "select" && typeof raw === "string" ? def.options.choices?.find((ch) => ch.id === raw)?.color : undefined;
-    const body = color ? <ChoiceChip color={color} text={text} /> : text;
-    const watch = watches.get(key);
-    const mark = watch ? renewalMark({ fields: c.fields, status: { category: c.category } }, key, watch) : 0;
-    const fill = mark === "today" ? DUE_TODAY_CELL : mark ? LATE_CELL[mark] : "";
-    const shown = body || <span className="text-zinc-400 dark:text-zinc-500">·</span>;
-    const common = {
-      "data-late": mark && mark !== "today" ? mark : undefined,
-      "data-due-today": mark === "today" ? "" : undefined,
-      className: cn("-mx-1 block w-full truncate rounded px-1 text-left", fill),
-    };
-    if (!editable) return <span {...common} title={text}>{shown}</span>;
-    return (
-      <button type="button" {...common} className={cn(common.className, "hover:ring-1 hover:ring-zinc-300 dark:hover:ring-zinc-600")}
-        aria-label={`${def.name}: ${text || "—"}`} onClick={() => { setEditing(slot); }}>
-        {shown}
-      </button>
-    );
-  };
+  const watches = renewalWatches(periodRules);
+  const cell = (c: PeriodCell | undefined, key: string) => (
+    <PeriodValue c={c} fieldKey={key} fields={fields} members={members} canEdit={canEdit} watch={watches.get(key)} onSave={save} />
+  );
 
   const th = "border-b border-zinc-200 px-2 py-1.5 text-left text-xs font-medium whitespace-nowrap text-zinc-600 dark:border-zinc-800 dark:text-zinc-300";
   const td = "max-w-48 border-b border-zinc-100 px-2 py-1.5 whitespace-nowrap dark:border-zinc-800/60";

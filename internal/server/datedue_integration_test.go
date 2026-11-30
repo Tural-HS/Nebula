@@ -310,7 +310,20 @@ func TestDateRenewalOnDone(t *testing.T) {
 	e.must(422, "alice", "PUT", leasRules, map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_end", "columns": []string{"p_end"}}})
 	e.must(422, "alice", "PUT", leasRules, map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_st", "columns": []string{}}})
 	e.must(200, "alice", "PUT", leasRules, map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_st", "columns": []string{"p_end", "p_value"}}})
+	// A column map (ADR-0077): row fields, choices of the group field, period fields.
+	pend := ids["Gözləyir"]
+	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "lease_end", "name": "KASKO bitmə", "type": "date"})
+	mapped := func(m map[string]any) map[string]any {
+		return map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_st", "columns": []string{}, "map": []any{m}}}
+	}
+	e.must(422, "alice", "PUT", leasRules, mapped(map[string]any{"field": "lease_end", "group": "nope", "from": "p_end"}))
+	e.must(422, "alice", "PUT", leasRules, mapped(map[string]any{"field": "nope", "group": pend, "from": "p_end"}))
+	e.must(422, "alice", "PUT", leasRules, mapped(map[string]any{"field": "lease_end", "group": pend, "from": "nope"}))
+	e.must(200, "alice", "PUT", leasRules, mapped(map[string]any{"field": "lease_end", "group": pend, "from": "p_end"}))
 	pt := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/projects/LEAS/periods", nil).Body
+	if cfg, _ := pt["config"].(map[string]any); len(cfg["map"].([]any)) != 1 {
+		t.Fatalf("map not returned: %v", pt["config"])
+	}
 	cells, _ := pt["cells"].([]any)
 	if pt["years"] != 2.0 || len(cells) != 2 {
 		t.Fatalf("period table: %v", pt)
