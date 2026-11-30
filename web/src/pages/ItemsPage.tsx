@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
-import { useAssignable, useFields, useItemCounts, useItems, useProjectRules, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
+import { useAssignable, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
 import { Layout } from "../components/Layout";
@@ -23,6 +23,7 @@ import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, typesInUse } from "../lib/board";
 import { SummaryBar } from "../components/SummaryBar";
+import { PeriodYearTable, YearTabs } from "../components/PeriodYears";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
@@ -125,6 +126,12 @@ export function ItemsPage() {
     return [...seen.values()];
   }, [types.data, projectCounts.data]);
   const rules = useProjectRules(ws, project);
+  // Year tabs (ADR-0075): ?year=N shows that year of the linked periods.
+  const periodsConfig = rules.data?.periods ?? null;
+  const year = periodsConfig ? Number(params.get("year")) || 0 : 0;
+  const periodTable = usePeriodTable(ws, project, periodsConfig !== null);
+  const periodProjectKey = projects.data?.find((p) => p.id === periodsConfig?.project)?.key ?? "";
+  const periodRules = useProjectRules(ws, periodProjectKey);
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
   const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
@@ -576,6 +583,14 @@ export function ItemsPage() {
             // Always the same tree, so a column filter that matches nothing keeps
             // the header (and its open menu) instead of swapping to an empty page.
             <div className="flex h-full flex-col">
+              {periodsConfig && <YearTabs years={periodTable.data?.years ?? 0} year={year} />}
+              {year > 0 && periodsConfig ? (
+                <div className="min-h-0 flex-1">
+                  <PeriodYearTable ws={ws} rows={all} cells={periodTable.data?.cells ?? []} year={year} config={periodsConfig}
+                    fields={fields} members={memberById} periodRules={periodRules.data} periodProjectKey={periodProjectKey}
+                    hasMore={items.hasNextPage} loadMore={() => void items.fetchNextPage()} onOpen={(n) => { setParam("item", String(n)); }} />
+                </div>
+              ) : (<>
               {rules.data?.report ? (
                 <ReportPanel ws={ws} project={project} config={rules.data.report} statuses={statuses} fields={fields}
                   today={today} onOpen={(n) => { setParam("item", String(n)); }} />
@@ -612,6 +627,7 @@ export function ItemsPage() {
                   density={density}
                 />
               </div>
+              </>)}
               {all.length === 0 && (
                 <div role="status" className="flex flex-wrap items-center gap-3 p-6 text-sm text-zinc-600 dark:text-zinc-300">
                   <p>{t.noItemsFiltered}</p>

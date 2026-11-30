@@ -304,6 +304,24 @@ func TestDateRenewalOnDone(t *testing.T) {
 		t.Fatalf("an item never renewed: %v", ps)
 	}
 
+	// Year tabs on the lease project (ADR-0075): LEAS-1's periods by year.
+	acmeID := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/projects/ACME", nil).Body["id"]
+	leasRules := "/api/v1/workspaces/acme/projects/LEAS/rules"
+	e.must(422, "alice", "PUT", leasRules, map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_end", "columns": []string{"p_end"}}})
+	e.must(422, "alice", "PUT", leasRules, map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_st", "columns": []string{}}})
+	e.must(200, "alice", "PUT", leasRules, map[string]any{"periods": map[string]any{"project": acmeID, "group_field": "p_st", "columns": []string{"p_end", "p_value"}}})
+	pt := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/projects/LEAS/periods", nil).Body
+	cells, _ := pt["cells"].([]any)
+	if pt["years"] != 2.0 || len(cells) != 2 {
+		t.Fatalf("period table: %v", pt)
+	}
+	for i, want := range []float64{1, 3} {
+		c, _ := cells[i].(map[string]any)
+		if c["row"] != 1.0 || c["year"] != float64(i+1) || c["number"] != want || c["project_key"] != "ACME" {
+			t.Fatalf("cell %d: %v", i, c)
+		}
+	}
+
 	// Back to pending and Done again: still one successor.
 	v = e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
 	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"p_st": ids["Gözləyir"]}})

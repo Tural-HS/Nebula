@@ -32,6 +32,7 @@ func (a *api) linkRoutes(r chi.Router) {
 	limited.With(requireRole(store.RoleMember)).Delete("/items/{number}/links/{linkID}", a.removeLink)
 	r.Get("/items/{number}/watchers", a.listWatchers)
 	r.Get("/items/{number}/periods", a.listPeriods)
+	r.Get("/periods", a.listProjectPeriods)
 	limited.Put("/items/{number}/watchers/me", a.watchSelf(true))
 	limited.Delete("/items/{number}/watchers/me", a.watchSelf(false))
 	limited.With(requireRole(store.RoleAdmin)).Put("/items/{number}/watchers/{userID}", a.watchOther(true))
@@ -156,4 +157,14 @@ func (a *api) listPeriods(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"periods": list})
+}
+
+// listProjectPeriods: the year tabs above a project's table (ADR-0075).
+func (a *api) listProjectPeriods(w http.ResponseWriter, r *http.Request) {
+	out, err := a.store.ProjectPeriods(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, viewer(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

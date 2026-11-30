@@ -422,6 +422,8 @@ export interface ProjectRules {
   reminders?: ReminderRule[];
   /** Whose viewers get the reminders; null = this project. */
   remind_project?: string | null;
+  /** Year tabs above the table (ADR-0075); null = none. */
+  periods?: PeriodsConfig | null;
   /** One message a day with all reminders goes here (ADR-0070); null = no email. */
   remind_email?: string | null;
   /** "month": the counters count this month's list (ADR-0069). */
@@ -429,6 +431,38 @@ export interface ProjectRules {
 }
 
 /** A date field announced `days` before its date (ADR-0069). */
+/** Year tabs above the table (ADR-0075): period items of another project. */
+export interface PeriodsConfig {
+  project: string;
+  group_field: string;
+  columns: string[];
+}
+
+export interface PeriodCell {
+  row: number;
+  year: number;
+  group: string;
+  project_key: string;
+  number: number;
+  category: string;
+  fields: Record<string, FieldValue>;
+}
+
+export interface PeriodTable {
+  config: PeriodsConfig | null;
+  years: number;
+  cells: PeriodCell[];
+}
+
+export function usePeriodTable(ws: string, project: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["ws", ws, "p", project, "periods"],
+    queryFn: () => api<PeriodTable>("GET", path`/workspaces/${ws}/projects/${project}/periods`),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
 export interface ReminderRule {
   field: string;
   days: number;
@@ -462,6 +496,7 @@ export function useProjectRules(ws: string, project: string) {
   return useQuery({
     queryKey: ["ws", ws, "p", project, "rules"],
     queryFn: () => api<ProjectRules>("GET", path`/workspaces/${ws}/projects/${project}/rules`),
+    enabled: project !== "",
     staleTime: 60_000,
   });
 }

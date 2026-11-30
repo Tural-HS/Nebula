@@ -22,11 +22,31 @@ test.beforeAll(async () => {
   expect((await alice.put(`workspaces/${seed.ws}/projects/QA/rules`, {
     data: { ...rules, reminders: [{ field: "pp_end", days: 7, status_field: "pp_st", pending: ids["Gözləyir"], done: ids["Görüldü"], renew_from: "pp_start" }] },
   })).ok()).toBe(true);
+  // A lease project whose rows show the policies year by year (ADR-0075).
+  const kind = await alice.post(`workspaces/${seed.ws}/fields`, {
+    data: { key: "pp_kind", name: "Növ", type: "select", options: { choices: [{ label: "KASKO" }, { label: "İcbari" }] } },
+  });
+  expect(kind.status()).toBe(201);
+  const kinds = Object.fromEntries(((await kind.json()) as { options: { choices: { id: string; label: string }[] } }).options.choices.map((c) => [c.label, c.id]));
+  expect((await alice.put(`workspaces/${seed.ws}/item-types/task/fields/pp_kind`, { data: {} })).ok()).toBe(true);
+  expect((await alice.post(`workspaces/${seed.ws}/projects`, { data: { key: "LS", name: "Lizinq", visibility: "workspace" } })).status()).toBe(201);
+  expect((await alice.post(`workspaces/${seed.ws}/projects/LS/items`, { data: { title: "Müştəri A" } })).status()).toBe(201);
+  const qa = (await (await alice.get(`workspaces/${seed.ws}/projects/QA`)).json()) as { id: string };
+  const lsRules = (await (await alice.get(`workspaces/${seed.ws}/projects/LS/rules`)).json()) as Record<string, unknown>;
+  expect((await alice.put(`workspaces/${seed.ws}/projects/LS/rules`, {
+    data: { ...lsRules, periods: { project: qa.id, group_field: "pp_kind", columns: ["pp_end", "pp_st"] } },
+  })).ok()).toBe(true);
+
   const it = await alice.post(`workspaces/${seed.ws}/projects/QA/items`, {
-    data: { title: "KASKO polisi", fields: { pp_start: "2025-12-04", pp_end: "2026-12-04", pp_st: ids["Görüldü"] } },
+    data: { title: "KASKO polisi", fields: { pp_kind: kinds.KASKO, pp_start: "2025-12-04", pp_end: "2026-12-04", pp_st: ids["Gözləyir"] } },
   });
   expect(it.status()).toBe(201);
-  first = ((await it.json()) as { number: number }).number;
+  const created = (await it.json()) as { number: number; version: number };
+  first = created.number;
+  expect((await alice.post(`workspaces/${seed.ws}/projects/QA/items/${String(first)}/links`, { data: { type: "relates", target: "LS-1" } })).status()).toBe(201);
+  expect((await alice.patch(`workspaces/${seed.ws}/projects/QA/items/${String(first)}`, {
+    data: { version: created.version, fields: { pp_st: ids["Görüldü"] } },
+  })).ok()).toBe(true);
   // The worker's scheduler runs every minute.
   await expect.poll(async () => ((await (await alice.get(`workspaces/${seed.ws}/projects/QA/items/${String(first)}/periods`)).json()) as { periods: unknown[] }).periods.length,
     { timeout: 90_000, intervals: [2_000] }).toBe(2);
@@ -44,4 +64,17 @@ test("the drawer switches between the periods of a renewed item", async ({ page 
   // The old period is archived: out of the open list (SIG's default view).
   await page.goto(`${seed.url}?category=todo`);
   await expect(page.getByRole("row", { name: /KASKO polisi/ })).toHaveCount(1);
+});
+
+test("the lease page shows the policies year by year (ADR-0075)", async ({ page }) => {
+  await page.goto(`/w/${seed.ws}/p/LS`);
+  const years = page.getByRole("navigation", { name: "İllər" });
+  await expect(years.getByRole("link", { name: "Əsas cədvəl" })).toHaveAttribute("aria-current", "page");
+  await years.getByRole("link", { name: "2-ci il" }).click();
+  const table = page.locator("[data-year-table='2']");
+  await expect(table.getByRole("columnheader", { name: "KASKO" })).toBeVisible();
+  const row = table.getByRole("row", { name: /Müştəri A/ });
+  await expect(row.getByRole("link", { name: "4 dek 2027" })).toHaveAttribute("href", new RegExp(`/p/QA\\?item=${String(first + 1)}$`));
+  await years.getByRole("link", { name: "1-ci il" }).click();
+  await expect(page.locator("[data-year-table='1']").getByRole("row", { name: /Müştəri A/ }).getByText("Görüldü")).toBeVisible();
 });

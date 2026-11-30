@@ -22,6 +22,19 @@ export const tlg = {
   promisedOn: "Hansı tarixə",
   savePromise: "Saxla (son tarix də dəyişir)",
   listNav: "Siyahıda keçid",
+  yearTabs: "İllər",
+  mainTable: "Əsas cədvəl",
+  yearTab: (n: number) => {
+    const last = n % 10;
+    const tens = Math.floor(n / 10) % 10;
+    const byDigit = ["", "ci", "ci", "cü", "cü", "ci", "cı", "ci", "ci", "cu"];
+    const byTens = ["", "cu", "ci", "cu", "cı", "ci", "cı", "ci", "ci", "cı"];
+    const suffix = last !== 0 ? byDigit[last] : n % 100 === 0 ? "cü" : byTens[tens];
+    return `${String(n)}-${suffix ?? "ci"} il`;
+  },
+  keyColumn: "Açar",
+  titleColumn: "Ad",
+  loadMore: "Daha çox",
   periods: "Dövrlər",
   periodOpen: "Cari dövr",
   periodClosed: "Arxiv",

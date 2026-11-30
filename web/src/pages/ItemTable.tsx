@@ -26,6 +26,7 @@ import { tm } from "../i18n-money";
 import { tf } from "../i18n-formulas";
 import { tlg } from "../i18n-ledger";
 import { ROW_STRIPE, rowSignal } from "../lib/queues";
+import { ChoiceChip } from "../components/ChoiceChip";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
@@ -312,17 +313,12 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       );
     }
     const text = formatFieldValue(def, raw, members);
-    // A choice with a colour shows as a tinted chip (ADR-0072): a wash of the
-    // colour behind a darker (dark mode: lighter) shade of it, so any hex
-    // stays readable in both themes.
+    // A choice with a colour shows as a tinted chip (ADR-0072).
     const color = def?.type === "select" && typeof raw === "string" ? def.options.choices?.find((ch) => ch.id === raw)?.color : undefined;
     if (color) {
       return (
         <span className="block min-w-0 flex-1 truncate" title={text}>
-          <span data-choice-color={color} style={{ "--chip": color } as CSSProperties}
-            className="rounded px-1.5 py-0.5 text-xs font-medium bg-[color-mix(in_srgb,var(--chip)_18%,transparent)] text-[color-mix(in_srgb,var(--chip)_65%,black)] dark:bg-[color-mix(in_srgb,var(--chip)_30%,transparent)] dark:text-[color-mix(in_srgb,var(--chip)_45%,white)]">
-            {text}
-          </span>
+          <ChoiceChip color={color} text={text} />
         </span>
       );
     }

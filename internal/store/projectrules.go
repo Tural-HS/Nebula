@@ -40,6 +40,17 @@ type ReminderRule struct {
 	RenewClear []string `json:"renew_clear,omitempty"`
 }
 
+// PeriodsConfig shows, per row, the linked items of Project that hold one
+// period each (renewal chains, ADR-0073), year by year (ADR-0075): grouped
+// by the select field GroupField, with Columns per group.
+type PeriodsConfig struct {
+	Project    uuid.UUID `json:"project"`
+	GroupField string    `json:"group_field"`
+	Columns    []string  `json:"columns"`
+}
+
+const maxPeriodColumns = 12
+
 // SummaryItem is one total of the summary bar above a project's table
 // (ADR-0064): the sum of Field over the listed items, minus the sum of
 // Minus when set, shown as "Label: value Unit".
@@ -69,6 +80,8 @@ type ProjectRules struct {
 	// to webhooks subscribed to item.date_reminder.
 	Reminders     []ReminderRule `json:"reminders"`
 	RemindProject *uuid.UUID     `json:"remind_project"`
+	// Periods (ADR-0075): year tabs above the table; nil = none.
+	Periods *PeriodsConfig `json:"periods"`
 	// RemindEmail receives one message with all of a run's reminders
 	// (ADR-0070); nil = no email, only the app and webhooks.
 	RemindEmail *string `json:"remind_email"`
@@ -93,9 +106,9 @@ var queueKeys = map[string]bool{"all": true, "mine": true, "overdue": true, "app
 // GetProjectRules returns the project's rules (empty lists when none).
 func (s *Store) GetProjectRules(ctx context.Context, wsID, projectID uuid.UUID) (ProjectRules, error) {
 	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}, Reminders: []ReminderRule{}}
-	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email
+	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email, periods
 		FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
-		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail)
+		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail, &out.Periods)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -156,6 +169,11 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 		}
 		in.RemindEmail = &addr.Address
 	}
+	if in.Periods != nil {
+		if err := s.checkPeriods(ctx, wsID, projectID, in.Periods); err != nil {
+			return ProjectRules{}, err
+		}
+	}
 	seenQ := map[string]bool{}
 	for i, q := range in.Queues {
 		if !queueKeys[q] || seenQ[q] {
@@ -171,19 +189,20 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO project_rules (project_id, workspace_id, complete_fields, late_fields, summary, queues, report,
-				reminders, remind_project, queue_scope, remind_email, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $8)
+				reminders, remind_project, queue_scope, remind_email, periods, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $13, $8)
 			ON CONFLICT (project_id) DO UPDATE SET complete_fields = EXCLUDED.complete_fields,
 				late_fields = EXCLUDED.late_fields, summary = EXCLUDED.summary, queues = EXCLUDED.queues,
 				report = EXCLUDED.report, reminders = EXCLUDED.reminders, remind_project = EXCLUDED.remind_project,
-				queue_scope = EXCLUDED.queue_scope, remind_email = EXCLUDED.remind_email, updated_by = EXCLUDED.updated_by`,
+				queue_scope = EXCLUDED.queue_scope, remind_email = EXCLUDED.remind_email, periods = EXCLUDED.periods,
+				updated_by = EXCLUDED.updated_by`,
 			projectID, wsID, in.CompleteFields, in.LateFields, in.Summary, in.Queues, in.Report, nullUUID(actorID),
-			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail); err != nil {
+			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail, in.Periods); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project_rules.updated",
 			map[string]any{"complete_fields": in.CompleteFields, "late_fields": in.LateFields, "summary": in.Summary, "queues": in.Queues, "report": in.Report,
-				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope, "remind_email": in.RemindEmail})
+				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope, "remind_email": in.RemindEmail, "periods": in.Periods})
 	})
 	if err != nil {
 		return ProjectRules{}, err
@@ -235,6 +254,26 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 		}
 	}
 	return nil
+}
+
+// checkPeriods: another live project of the workspace, an active select
+// field to group by and up to maxPeriodColumns distinct active fields.
+func (s *Store) checkPeriods(ctx context.Context, wsID, projectID uuid.UUID, p *PeriodsConfig) error {
+	var ok bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL)`,
+		p.Project, wsID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok || p.Project == projectID {
+		return invalid("periods.project", "must be another active project of this workspace")
+	}
+	if err := s.checkRuleFields(ctx, wsID, "periods.group_field", []string{p.GroupField}, 1, FieldSelect); err != nil {
+		return err
+	}
+	if len(p.Columns) == 0 {
+		return invalid("periods.columns", "must list 1 to %d fields", maxPeriodColumns)
+	}
+	return s.checkRuleFields(ctx, wsID, "periods.columns", p.Columns, maxPeriodColumns, "")
 }
 
 // checkRenewal: the start date field differs from the reminder's date and
