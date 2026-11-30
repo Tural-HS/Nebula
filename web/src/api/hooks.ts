@@ -445,6 +445,7 @@ export interface PeriodCell {
   project_key: string;
   number: number;
   category: string;
+  version: number;
   fields: Record<string, FieldValue>;
 }
 

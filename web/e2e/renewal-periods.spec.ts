@@ -74,7 +74,17 @@ test("the lease page shows the policies year by year (ADR-0075)", async ({ page 
   const table = page.locator("[data-year-table='2']");
   await expect(table.getByRole("columnheader", { name: "KASKO" })).toBeVisible();
   const row = table.getByRole("row", { name: /Müştəri A/ });
-  await expect(row.getByRole("link", { name: "4 dek 2027" })).toHaveAttribute("href", new RegExp(`/p/QA\\?item=${String(first + 1)}$`));
+  await expect(row.getByRole("link", { name: `Qeydi aç: QA-${String(first + 1)}` })).toHaveAttribute("href", new RegExp(`/p/QA\\?item=${String(first + 1)}$`));
+  // ADR-0076: a cell edits the period item in place.
+  await row.getByRole("button", { name: "Bitmə: 4 dek 2027" }).click();
+  const input = row.locator("input[type=date]");
+  await input.fill("2027-12-10");
+  await input.press("Enter");
+  await expect(row.getByRole("button", { name: "Bitmə: 10 dek 2027" })).toBeVisible();
   await years.getByRole("link", { name: "1-ci il" }).click();
-  await expect(page.locator("[data-year-table='1']").getByRole("row", { name: /Müştəri A/ }).getByText("Görüldü")).toBeVisible();
+  const row1 = page.locator("[data-year-table='1']").getByRole("row", { name: /Müştəri A/ });
+  await expect(row1.getByText("Görüldü")).toBeVisible();
+  await row1.getByRole("button", { name: "Yeniləmə statusu: Görüldü" }).click();
+  await row1.locator("select").selectOption({ label: "Gözləyir" });
+  await expect(row1.getByRole("button", { name: "Yeniləmə statusu: Gözləyir" })).toBeVisible();
 });

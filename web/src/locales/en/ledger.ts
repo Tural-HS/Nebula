@@ -30,6 +30,7 @@ export const tlg = {
   keyColumn: "Key",
   titleColumn: "Title",
   loadMore: "Load more",
+  openPeriod: "Open the record",
   periods: "Periods",
   periodOpen: "Current period",
   periodClosed: "Archived",

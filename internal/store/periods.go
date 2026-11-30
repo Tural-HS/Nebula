@@ -16,6 +16,7 @@ type PeriodCell struct {
 	ProjectKey string         `json:"project_key"`
 	Number     int64          `json:"number"`
 	Category   string         `json:"category"`
+	Version    int            `json:"version"` // for edits from the year tab (ADR-0076)
 	Fields     map[string]any `json:"fields"`
 }
 
@@ -67,7 +68,7 @@ func (s *Store) ProjectPeriods(ctx context.Context, wsID, projectID uuid.UUID, v
 		), depth AS (
 			SELECT start AS id, max(d) AS d FROM anc GROUP BY start
 		)
-		SELECT pol.row_no, depth.d + 1, COALESCE(o.fields->>$4, ''), p.key, o.number, st.category, o.fields
+		SELECT pol.row_no, depth.d + 1, COALESCE(o.fields->>$4, ''), p.key, o.number, st.category, o.version, o.fields
 		FROM pol
 		JOIN depth ON depth.id = pol.id
 		JOIN items o ON o.id = pol.id
@@ -80,7 +81,7 @@ func (s *Store) ProjectPeriods(ctx context.Context, wsID, projectID uuid.UUID, v
 	}
 	out.Cells, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (PeriodCell, error) {
 		var c PeriodCell
-		return c, r.Scan(&c.Row, &c.Year, &c.Group, &c.ProjectKey, &c.Number, &c.Category, &c.Fields)
+		return c, r.Scan(&c.Row, &c.Year, &c.Group, &c.ProjectKey, &c.Number, &c.Category, &c.Version, &c.Fields)
 	})
 	if err != nil {
 		return PeriodTable{}, err

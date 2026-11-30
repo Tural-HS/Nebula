@@ -586,7 +586,7 @@ export function ItemsPage() {
               {periodsConfig && <YearTabs years={periodTable.data?.years ?? 0} year={year} />}
               {year > 0 && periodsConfig ? (
                 <div className="min-h-0 flex-1">
-                  <PeriodYearTable ws={ws} rows={all} cells={periodTable.data?.cells ?? []} year={year} config={periodsConfig}
+                  <PeriodYearTable ws={ws} project={project} canEdit={canEdit} rows={all} cells={periodTable.data?.cells ?? []} year={year} config={periodsConfig}
                     fields={fields} members={memberById} periodRules={periodRules.data} periodProjectKey={periodProjectKey}
                     hasMore={items.hasNextPage} loadMore={() => void items.fetchNextPage()} onOpen={(n) => { setParam("item", String(n)); }} />
                 </div>

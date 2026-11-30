@@ -30,6 +30,7 @@ export const tlg = {
   keyColumn: "Anahtar",
   titleColumn: "Başlık",
   loadMore: "Daha fazla",
+  openPeriod: "Kaydı aç",
   periods: "Dönemler",
   periodOpen: "Geçerli dönem",
   periodClosed: "Arşiv",

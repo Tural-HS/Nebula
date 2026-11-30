@@ -35,6 +35,7 @@ export const tlg = {
   keyColumn: "Açar",
   titleColumn: "Ad",
   loadMore: "Daha çox",
+  openPeriod: "Qeydi aç",
   periods: "Dövrlər",
   periodOpen: "Cari dövr",
   periodClosed: "Arxiv",
