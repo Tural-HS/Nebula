@@ -437,6 +437,10 @@ export interface ReminderRule {
   status_field?: string;
   pending?: string;
   done?: string;
+  /** Start date field (ADR-0073): Done creates the next period's item. */
+  renew_from?: string;
+  /** Fields the next period's item starts without. */
+  renew_clear?: string[];
 }
 
 /** Fields of the report panel. */

@@ -17,6 +17,7 @@ const (
 	maxSummaryItems   = 6
 	maxReminders      = 5
 	maxReminderDays   = 60
+	maxRenewClear     = 20
 )
 
 // ReminderRule announces items `Days` before the date in their date field
@@ -31,6 +32,12 @@ type ReminderRule struct {
 	StatusField string `json:"status_field,omitempty"`
 	Pending     string `json:"pending,omitempty"`
 	Done        string `json:"done,omitempty"`
+	// RenewFrom (ADR-0073): the period's start date field. When set, Done
+	// renews the item: a copy for the next period, both dates moved on by
+	// the period's length, the status and RenewClear emptied, linked to
+	// the original and to what it is linked to in other projects.
+	RenewFrom  string   `json:"renew_from,omitempty"`
+	RenewClear []string `json:"renew_clear,omitempty"`
 }
 
 // SummaryItem is one total of the summary bar above a project's table
@@ -198,10 +205,13 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 		}
 		keys[i] = r.Field
 		if r.StatusField == "" {
-			if r.Pending != "" || r.Done != "" {
-				return invalid("reminders", "reminders[%d]: pending and done need a status_field", i)
+			if r.Pending != "" || r.Done != "" || r.RenewFrom != "" || len(r.RenewClear) > 0 {
+				return invalid("reminders", "reminders[%d]: pending, done and renewal need a status_field", i)
 			}
 			continue
+		}
+		if err := s.checkRenewal(ctx, wsID, i, r); err != nil {
+			return err
 		}
 		statusKeys = append(statusKeys, r.StatusField)
 		if err := s.checkReminderStatus(ctx, wsID, i, r); err != nil {
@@ -225,6 +235,29 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 		}
 	}
 	return nil
+}
+
+// checkRenewal: the start date field differs from the reminder's date and
+// the fields to empty are distinct active fields (other than the dates).
+func (s *Store) checkRenewal(ctx context.Context, wsID uuid.UUID, i int, r ReminderRule) error {
+	if r.RenewFrom == "" {
+		if len(r.RenewClear) > 0 {
+			return invalid("reminders", "reminders[%d]: renew_clear needs renew_from", i)
+		}
+		return nil
+	}
+	if r.RenewFrom == r.Field {
+		return invalid("reminders", "reminders[%d]: renew_from must differ from field", i)
+	}
+	if err := s.checkRuleFields(ctx, wsID, "reminders", []string{r.RenewFrom}, 1, FieldDate); err != nil {
+		return err
+	}
+	for _, k := range r.RenewClear {
+		if k == r.Field || k == r.RenewFrom {
+			return invalid("reminders", "reminders[%d]: renew_clear cannot empty the period's dates", i)
+		}
+	}
+	return s.checkRuleFields(ctx, wsID, "reminders", r.RenewClear, maxRenewClear, "")
 }
 
 // checkReminderStatus: the status field's Pending and Done are two distinct

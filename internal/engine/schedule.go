@@ -64,6 +64,15 @@ func (e *Engine) Tick(ctx context.Context) {
 	} else if n > 0 {
 		e.Logger.Info("date reminders emitted", "count", n)
 	}
+	// Renewals marked Done get their next period's item (ADR-0073), before
+	// the reminders, so a renewal is not announced again.
+	if n, err := e.Store.RenewDoneItems(ctx); err != nil {
+		if ctx.Err() == nil {
+			e.Logger.Error("renewals", "error", err)
+		}
+	} else if n > 0 {
+		e.Logger.Info("items renewed", "count", n)
+	}
 	// Dates announced ahead of time (ADR-0069), e.g. KASKO end dates.
 	if n, err := e.Store.EmitDateDueReminders(ctx); err != nil {
 		if ctx.Err() == nil {

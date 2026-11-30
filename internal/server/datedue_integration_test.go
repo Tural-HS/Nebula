@@ -205,3 +205,88 @@ func TestDateRemindersStatus(t *testing.T) {
 		t.Fatalf("mails %d, body %q", mails, body)
 	}
 }
+
+// Renewal on Done (ADR-0073): Done creates the next period's item once,
+// with the dates moved on, the status and the listed fields emptied, linked
+// to the original and to its links in other projects.
+func TestDateRenewalOnDone(t *testing.T) {
+	e := newP1Env(t)
+	e.setup()
+	ctx := context.Background()
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/projects", map[string]any{"key": "LEAS", "name": "Lizinq"})
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/projects/LEAS/items", map[string]any{"title": "İcarə"}) // LEAS-1
+	for _, f := range []map[string]any{
+		{"key": "p_start", "name": "Başlanğıc", "type": "date"},
+		{"key": "p_end", "name": "Bitmə", "type": "date"},
+		{"key": "p_no", "name": "Müqavilə №", "type": "text"},
+		{"key": "p_value", "name": "Dəyər", "type": "number"},
+	} {
+		e.must(201, "alice", "POST", fieldsPath, f)
+	}
+	st := e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "p_st", "name": "Status", "type": "select",
+		"options": map[string]any{"choices": []map[string]any{{"label": "Gözləyir"}, {"label": "Görüldü"}}}})
+	ids := choiceIDs(t, st)
+	for _, k := range []string{"p_start", "p_end", "p_no", "p_value", "p_st"} {
+		e.must(200, "alice", "PUT", bindPath("task", k), map[string]any{"required": false})
+	}
+	rules := "/api/v1/workspaces/acme/projects/ACME/rules"
+	base := map[string]any{"field": "p_end", "days": 7, "status_field": "p_st", "pending": ids["Gözləyir"], "done": ids["Görüldü"]}
+	with := func(extra map[string]any) map[string]any {
+		r := map[string]any{}
+		for k, v := range base {
+			r[k] = v
+		}
+		for k, v := range extra {
+			r[k] = v
+		}
+		return map[string]any{"reminders": []any{r}}
+	}
+	e.must(422, "alice", "PUT", rules, with(map[string]any{"renew_from": "p_end"}))
+	e.must(422, "alice", "PUT", rules, with(map[string]any{"renew_from": "p_no"}))
+	e.must(422, "alice", "PUT", rules, with(map[string]any{"renew_from": "p_start", "renew_clear": []string{"p_end"}}))
+	e.must(422, "alice", "PUT", rules, with(map[string]any{"renew_clear": []string{"p_no"}}))
+	e.must(200, "alice", "PUT", rules, with(map[string]any{"renew_from": "p_start", "renew_clear": []string{"p_no"}}))
+
+	e.must(201, "alice", "POST", items, map[string]any{"title": "KASKO", "fields": map[string]any{
+		"p_start": "2025-12-04", "p_end": "2026-12-04", "p_no": "MV-1", "p_value": 39400, "p_st": ids["Gözləyir"]}}) // ACME-1
+	e.must(201, "carol", "POST", items+"/1/links", map[string]any{"type": "relates", "target": "LEAS-1"})
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Qonşu"}) // ACME-2
+	e.must(201, "alice", "POST", items+"/1/links", map[string]any{"type": "relates", "target": "ACME-2"})
+
+	renew := func(want int, why string) {
+		t.Helper()
+		if n, err := e.st.RenewDoneItems(ctx); err != nil || n != want {
+			t.Fatalf("%s: renewed %d, %v; want %d", why, n, err, want)
+		}
+	}
+	renew(0, "pending")
+	v := e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"p_st": ids["Görüldü"]}})
+	renew(1, "done")
+	renew(0, "again")
+
+	next := e.must(200, "alice", "GET", items+"/3", nil).Body
+	f, _ := next["fields"].(map[string]any)
+	if next["title"] != "KASKO" || f["p_start"] != "2026-12-04" || f["p_end"] != "2027-12-04" || f["p_value"] != 39400.0 ||
+		f["p_no"] != nil || f["p_st"] != nil {
+		t.Fatalf("successor: %v %v", next["title"], f)
+	}
+	var targets []string
+	for _, l := range e.must(200, "alice", "GET", items+"/3/links", nil).Body["links"].([]any) {
+		m, _ := l.(map[string]any)
+		it, _ := m["item"].(map[string]any)
+		key, _ := it["key"].(string)
+		targets = append(targets, key)
+	}
+	slices.Sort(targets)
+	if !slices.Equal(targets, []string{"ACME-1", "LEAS-1"}) {
+		t.Fatalf("successor links: %v", targets)
+	}
+
+	// Back to pending and Done again: still one successor.
+	v = e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"p_st": ids["Gözləyir"]}})
+	v = e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"p_st": ids["Görüldü"]}})
+	renew(0, "toggled")
+}

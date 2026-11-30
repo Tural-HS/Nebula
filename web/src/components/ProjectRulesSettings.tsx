@@ -91,7 +91,10 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   // A status field without both choices is not sent (the server would reject it).
   const remindersOut = reminders.filter((r) => r.field && r.days >= 1).map((r) =>
     r.status_field && r.pending && r.done && r.pending !== r.done
-      ? { field: r.field, days: r.days, status_field: r.status_field, pending: r.pending, done: r.done }
+      ? {
+          field: r.field, days: r.days, status_field: r.status_field, pending: r.pending, done: r.done,
+          ...(r.renew_from && r.renew_from !== r.field ? { renew_from: r.renew_from, renew_clear: r.renew_clear ?? [] } : {}),
+        }
       : { field: r.field, days: r.days });
   const extraChanged = monthScope !== (current.queue_scope === "month")
     || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
@@ -186,6 +189,30 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
                       {choicesOf(r.status_field).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                     </Select>
                   </>
+                )}
+                {r.status_field && (
+                  <Select aria-label={tp.rules.renewFrom} value={r.renew_from ?? ""} className="w-52"
+                    onChange={(e) => { setReminder(i, { renew_from: e.target.value || undefined, renew_clear: e.target.value ? r.renew_clear : undefined }); }}>
+                    <option value="">{tp.rules.renewOff}</option>
+                    {dates.filter((f) => f.key !== r.field).map((f) => <option key={f.key} value={f.key}>{tp.rules.renewFromOption(f.name)}</option>)}
+                  </Select>
+                )}
+                {r.status_field && r.renew_from && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-zinc-600 dark:text-zinc-300">{tp.rules.renewClear} ({(r.renew_clear ?? []).length})</summary>
+                    <div className="mt-1 grid max-h-48 gap-1 overflow-y-auto">
+                      {fields.filter((f) => !f.archived && f.key !== r.field && f.key !== r.renew_from && f.key !== r.status_field && f.type !== "formula").map((f) => {
+                        const on = (r.renew_clear ?? []).includes(f.key);
+                        return (
+                          <label key={f.key} className="flex items-center gap-2">
+                            <input type="checkbox" checked={on}
+                              onChange={() => { setReminder(i, { renew_clear: on ? (r.renew_clear ?? []).filter((k) => k !== f.key) : [...(r.renew_clear ?? []), f.key] }); }} />
+                            {f.name}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>
                 )}
                 <Button type="button" aria-label={tp.rules.reminderRemove} onClick={() => { setReminders(reminders.filter((_, j) => j !== i)); }}>✕</Button>
               </div>

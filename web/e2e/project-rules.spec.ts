@@ -117,6 +117,7 @@ test("the report panel shows plan, paid, lateness and the longest debt (ADR-0066
 test("admins add a date reminder and month-scoped counters; the report panel setting stays (ADR-0069)", async ({ page }) => {
   const alice = await apiAs("alice");
   expect((await alice.post(`workspaces/${seed.ws}/fields`, { data: { key: "kasko_e2e", name: "KASKO bitmə", type: "date" } })).status()).toBe(201);
+  expect((await alice.post(`workspaces/${seed.ws}/fields`, { data: { key: "kasko_from_e2e", name: "KASKO başlanğıc", type: "date" } })).status()).toBe(201);
   const st = await alice.post(`workspaces/${seed.ws}/fields`, {
     data: { key: "kasko_st_e2e", name: "KASKO statusu", type: "select", options: { choices: [{ label: "Gözləyir" }, { label: "Görüldü" }] } },
   });
@@ -133,14 +134,20 @@ test("admins add a date reminder and month-scoped counters; the report panel set
   await section.getByLabel("Status sahəsi").selectOption({ label: "KASKO statusu" });
   await section.getByLabel("Gözləyir seçimi").selectOption({ label: "Gözləyir" });
   await section.getByLabel("Görüldü seçimi").selectOption({ label: "Görüldü" });
+  // ADR-0073: Done renews the item; the next period starts without Ödədi.
+  await section.getByLabel("Yeniləmə").selectOption({ label: "Görüldü → növbəti dövr (başlanğıc: KASKO başlanğıc)" });
+  const clear = section.locator("details").filter({ hasText: "Yeni dövrdə boş qalsın" });
+  await clear.getByText("Yeni dövrdə boş qalsın (0)").click();
+  await clear.getByRole("checkbox", { name: "Ödədi" }).check();
   await section.getByLabel("Mail ünvanı").fill("ops@example.com");
   await section.getByRole("button", { name: "Yadda saxla" }).click();
   await expect(page.getByText("Qaydalar yadda saxlanıldı")).toBeVisible();
 
   const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as {
-    queue_scope: string; reminders: { field: string; days: number; status_field?: string; pending?: string; done?: string }[]; remind_project: string | null; remind_email: string | null; report: unknown;
+    queue_scope: string; reminders: { field: string; days: number; status_field?: string; pending?: string; done?: string; renew_from?: string; renew_clear?: string[] }[]; remind_project: string | null; remind_email: string | null; report: unknown;
   };
-  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7, status_field: "kasko_st_e2e", pending: choices["Gözləyir"], done: choices["Görüldü"] }], remind_project: null, remind_email: "ops@example.com" });
+  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7, status_field: "kasko_st_e2e", pending: choices["Gözləyir"], done: choices["Görüldü"],
+    renew_from: "kasko_from_e2e", renew_clear: ["paid_e2e"] }], remind_project: null, remind_email: "ops@example.com" });
   expect(rules.report).toEqual(before.report);
   await alice.dispose();
 });
