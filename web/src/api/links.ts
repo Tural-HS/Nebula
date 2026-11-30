@@ -30,8 +30,18 @@ export interface Watchers {
   watchers: { id: string; display_name: string }[];
 }
 
+/** One period of a renewal chain (ADR-0074), oldest first. */
+export interface Period {
+  number: number;
+  start: string | null;
+  end: string | null;
+  current: boolean;
+  open: boolean;
+}
+
 export const linkKeys = {
   links: (ws: string, project: string, n: number) => [...keys.item(ws, project, n), "links"] as const,
+  periods: (ws: string, project: string, n: number) => [...keys.item(ws, project, n), "periods"] as const,
   watchers: (ws: string, project: string, n: number) => [...keys.item(ws, project, n), "watchers"] as const,
 };
 
@@ -41,6 +51,12 @@ export const useLinks = (ws: string, project: string, n: number) =>
   useQuery({
     queryKey: linkKeys.links(ws, project, n),
     queryFn: async () => (await api<{ links: ItemLink[] }>("GET", itemPath(ws, project, n) + "/links")).links,
+  });
+
+export const usePeriods = (ws: string, project: string, n: number) =>
+  useQuery({
+    queryKey: linkKeys.periods(ws, project, n),
+    queryFn: async () => (await api<{ periods: Period[] }>("GET", itemPath(ws, project, n) + "/periods")).periods,
   });
 
 export function useLinkMutations(ws: string, project: string, n: number) {

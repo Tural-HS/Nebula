@@ -13,6 +13,7 @@ import { DescriptionField } from "../components/DescriptionField";
 import { ItemEvidenceButton } from "../components/Evidence";
 import { FieldEditor } from "../components/FieldEditor";
 import { LinksSection } from "../components/Links";
+import { PeriodTabs } from "../components/Periods";
 import { KeyFacts } from "../components/KeyFacts";
 import { CallOutcome } from "../components/CallOutcome";
 import { isPhoneField } from "../lib/phone";
@@ -283,6 +284,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
         </div>
         <CloseButton onClose={onClose} />
       </div>
+      <PeriodTabs ws={ws} project={project} n={item.number} />
       <Dialog open={confirmDelete} onClose={() => { setConfirmDelete(false); }} title={t.deleteItemTitle(item.key)}>
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t.deleteItemBody}</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">

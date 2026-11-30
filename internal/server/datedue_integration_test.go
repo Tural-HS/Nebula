@@ -283,6 +283,27 @@ func TestDateRenewalOnDone(t *testing.T) {
 		t.Fatalf("successor links: %v", targets)
 	}
 
+	// The original is closed (ADR-0074); both see the chain, oldest first.
+	if cat := e.must(200, "alice", "GET", items+"/1", nil).Body["status"].(map[string]any)["category"]; cat != "done" {
+		t.Fatalf("original not closed: %v", cat)
+	}
+	for _, n := range []string{"1", "3"} {
+		ps, _ := e.must(200, "alice", "GET", items+"/"+n+"/periods", nil).Body["periods"].([]any)
+		if len(ps) != 2 {
+			t.Fatalf("periods of %s: %v", n, ps)
+		}
+		first, _ := ps[0].(map[string]any)
+		second, _ := ps[1].(map[string]any)
+		if first["number"] != 1.0 || first["start"] != "2025-12-04" || first["open"] != false ||
+			second["number"] != 3.0 || second["end"] != "2027-12-04" || second["open"] != true ||
+			first["current"] != (n == "1") || second["current"] != (n == "3") {
+			t.Fatalf("periods of %s: %v", n, ps)
+		}
+	}
+	if ps, _ := e.must(200, "alice", "GET", items+"/2/periods", nil).Body["periods"].([]any); len(ps) != 0 {
+		t.Fatalf("an item never renewed: %v", ps)
+	}
+
 	// Back to pending and Done again: still one successor.
 	v = e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
 	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"p_st": ids["Gözləyir"]}})

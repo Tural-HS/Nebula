@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Tural-HS/Nebula/internal/opt"
 )
 
 // renewedFromKey is the extra payload key of the item.created event of a
@@ -159,7 +161,111 @@ func renewItem(ctx context.Context, tx pgx.Tx, ws, project, itemID uuid.UUID, fi
 		item.ID, itemID, field); err != nil {
 		return false, err
 	}
-	return true, linkRenewal(ctx, tx, ws, itemID, item.ID)
+	if err := linkRenewal(ctx, tx, ws, itemID, item.ID); err != nil {
+		return false, err
+	}
+	return true, closeRenewed(ctx, tx, ws, project, itemID)
+}
+
+// closeRenewed moves a renewed item to its workflow's first done status
+// (ADR-0074), so lists of open items show only the current period. It runs
+// in a savepoint: an item the move cannot touch (a pending approval, a
+// completion rule) stays open, and the renewal still stands.
+func closeRenewed(ctx context.Context, tx pgx.Tx, ws, project, itemID uuid.UUID) error {
+	var (
+		number  int64
+		version int
+		done    *uuid.UUID
+		open    bool
+	)
+	err := tx.QueryRow(ctx, `SELECT i.number, i.version, cur.category NOT IN ('done', 'canceled'),
+			(SELECT s.id FROM statuses s WHERE s.workflow_id = t.workflow_id AND s.category = 'done' ORDER BY s.position, s.name LIMIT 1)
+		FROM items i JOIN item_types t ON t.id = i.item_type_id JOIN statuses cur ON cur.id = i.status_id
+		WHERE i.id = $1 AND i.deleted_at IS NULL`, itemID).Scan(&number, &version, &open, &done)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!open || done == nil)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	p := UpdateItemParams{WorkspaceID: ws, ProjectID: project, Number: number, Version: version, StatusID: opt.Of(*done)}
+	in, err := checkUpdate(p)
+	if err == nil {
+		_, _, err = updateItemTx(ctx, sp, p, in, nil)
+	}
+	if err != nil {
+		_ = sp.Rollback(ctx)
+		var ve *ValidationError
+		var ce *ConflictError
+		var fe *ForbiddenError
+		if errors.As(err, &ve) || errors.As(err, &ce) || errors.As(err, &fe) {
+			return nil
+		}
+		return err
+	}
+	return sp.Commit(ctx)
+}
+
+// Period is one item of a renewal chain (ADR-0074), oldest first.
+type Period struct {
+	Number  int64   `json:"number"`
+	Start   *string `json:"start"`
+	End     *string `json:"end"`
+	Current bool    `json:"current"` // the item asked about
+	Open    bool    `json:"open"`
+}
+
+// ItemPeriods lists the renewal chain an item belongs to (ADR-0073): its
+// predecessors and successors in the same project, oldest first, with the
+// dates of the project's renewal rule. An item never renewed nor renewed
+// from returns an empty list.
+func (s *Store) ItemPeriods(ctx context.Context, wsID, projectID uuid.UUID, number int64) ([]Period, error) {
+	rules, err := s.GetProjectRules(ctx, wsID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var from, field string
+	for _, r := range rules.Reminders {
+		if r.RenewFrom != "" {
+			from, field = r.RenewFrom, r.Field
+			break
+		}
+	}
+	rows, err := s.pool.Query(ctx, `
+		WITH RECURSIVE me AS (
+			SELECT id FROM items WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL
+		), back(id, depth) AS (
+			SELECT r.item_id, 1 FROM date_renewals r JOIN me ON r.new_item_id = me.id
+			UNION ALL
+			SELECT r.item_id, b.depth + 1 FROM date_renewals r JOIN back b ON r.new_item_id = b.id WHERE b.depth < 100
+		), fwd(id, depth) AS (
+			SELECT r.new_item_id, 1 FROM date_renewals r JOIN me ON r.item_id = me.id WHERE r.new_item_id IS NOT NULL
+			UNION ALL
+			SELECT r.new_item_id, f.depth + 1 FROM date_renewals r JOIN fwd f ON r.item_id = f.id
+			WHERE r.new_item_id IS NOT NULL AND f.depth < 100
+		), chain AS (
+			SELECT id, -depth AS pos FROM back UNION ALL SELECT id, 0 FROM me UNION ALL SELECT id, depth FROM fwd
+		)
+		SELECT i.number, i.fields->>$4, i.fields->>$5, c.pos = 0, st.category NOT IN ('done', 'canceled')
+		FROM chain c
+		JOIN items i ON i.id = c.id AND i.project_id = $2 AND i.deleted_at IS NULL
+		JOIN statuses st ON st.id = i.status_id
+		ORDER BY c.pos`, wsID, projectID, number, from, field)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Period, error) {
+		var p Period
+		return p, r.Scan(&p.Number, &p.Start, &p.End, &p.Current, &p.Open)
+	})
+	if err != nil || len(out) < 2 {
+		return []Period{}, err
+	}
+	return out, nil
 }
 
 // periodAfter is the end of the period that follows [start, end]: as many
