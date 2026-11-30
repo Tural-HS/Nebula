@@ -82,13 +82,15 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const [monthScope, setMonthScope] = useState(current.queue_scope === "month");
   const [reminders, setReminders] = useState<ReminderRule[]>(current.reminders ?? []);
   const [remindProject, setRemindProject] = useState(current.remind_project ?? "");
+  const [remindEmail, setRemindEmail] = useState(current.remind_email ?? "");
   const projects = useProjects(ws);
   const dates = fields.filter((f) => f.type === "date");
   const setReminder = (i: number, patch: Partial<ReminderRule>) => { setReminders(reminders.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const remindersOut = reminders.filter((r) => r.field && r.days >= 1);
   const extraChanged = monthScope !== (current.queue_scope === "month")
     || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
-    || remindProject !== (current.remind_project ?? "");
+    || remindProject !== (current.remind_project ?? "")
+    || remindEmail.trim() !== (current.remind_email ?? "");
   const numbers = fields.filter(summable);
   const setRow = (i: number, patch: Partial<SummaryItem>) => { setSummary(summary.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const save = useMutation({
@@ -111,6 +113,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           queue_scope: monthScope ? "month" : "",
           reminders: remindersOut,
           remind_project: remindProject || null,
+          remind_email: remindEmail.trim() || null,
           queues: JSON.stringify(queues) === JSON.stringify([...DEFAULT_QUEUES]) ? [] : queues,
           summary: summary.filter((r) => r.label.trim() && r.field).map((r) => ({ label: r.label.trim(), field: r.field, ...(r.minus ? { minus: r.minus } : {}), ...(r.unit ? { unit: r.unit } : {}) })),
         });
@@ -172,6 +175,14 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
                   <option value="">{tp.rules.remindThisProject}</option>
                   {(projects.data ?? []).filter((p) => p.key !== project).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </Select>
+              </label>
+            )}
+            {reminders.length > 0 && (
+              <label className="block text-sm">
+                <span className="mb-1 block text-zinc-600 dark:text-zinc-400">{tp.rules.remindEmail}</span>
+                <Input type="email" value={remindEmail} maxLength={254} className="w-64" placeholder="team@example.com"
+                  onChange={(e) => { setRemindEmail(e.target.value); }} />
+                <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.remindEmailHint}</span>
               </label>
             )}
           </>

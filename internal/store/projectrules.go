@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"net/mail"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,9 @@ type ProjectRules struct {
 	// to webhooks subscribed to item.date_reminder.
 	Reminders     []ReminderRule `json:"reminders"`
 	RemindProject *uuid.UUID     `json:"remind_project"`
+	// RemindEmail receives one message with all of a run's reminders
+	// (ADR-0070); nil = no email, only the app and webhooks.
+	RemindEmail *string `json:"remind_email"`
 	// QueueScope "month": the counters count this month's list (due by the
 	// end of the month, ADR-0060) instead of every item (ADR-0069).
 	QueueScope string `json:"queue_scope"`
@@ -75,9 +79,9 @@ var queueKeys = map[string]bool{"all": true, "mine": true, "overdue": true, "app
 // GetProjectRules returns the project's rules (empty lists when none).
 func (s *Store) GetProjectRules(ctx context.Context, wsID, projectID uuid.UUID) (ProjectRules, error) {
 	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}, Reminders: []ReminderRule{}}
-	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope
+	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email
 		FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
-		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope)
+		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -131,6 +135,13 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 	if err := s.checkReminders(ctx, wsID, in.Reminders, in.RemindProject); err != nil {
 		return ProjectRules{}, err
 	}
+	if in.RemindEmail != nil {
+		addr, err := mail.ParseAddress(strings.TrimSpace(*in.RemindEmail))
+		if err != nil || len(addr.Address) > 254 || addr.Address == "" {
+			return ProjectRules{}, invalid("remind_email", "must be an email address")
+		}
+		in.RemindEmail = &addr.Address
+	}
 	seenQ := map[string]bool{}
 	for i, q := range in.Queues {
 		if !queueKeys[q] || seenQ[q] {
@@ -146,19 +157,19 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO project_rules (project_id, workspace_id, complete_fields, late_fields, summary, queues, report,
-				reminders, remind_project, queue_scope, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $8)
+				reminders, remind_project, queue_scope, remind_email, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $8)
 			ON CONFLICT (project_id) DO UPDATE SET complete_fields = EXCLUDED.complete_fields,
 				late_fields = EXCLUDED.late_fields, summary = EXCLUDED.summary, queues = EXCLUDED.queues,
 				report = EXCLUDED.report, reminders = EXCLUDED.reminders, remind_project = EXCLUDED.remind_project,
-				queue_scope = EXCLUDED.queue_scope, updated_by = EXCLUDED.updated_by`,
+				queue_scope = EXCLUDED.queue_scope, remind_email = EXCLUDED.remind_email, updated_by = EXCLUDED.updated_by`,
 			projectID, wsID, in.CompleteFields, in.LateFields, in.Summary, in.Queues, in.Report, nullUUID(actorID),
-			in.Reminders, in.RemindProject, in.QueueScope); err != nil {
+			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project_rules.updated",
 			map[string]any{"complete_fields": in.CompleteFields, "late_fields": in.LateFields, "summary": in.Summary, "queues": in.Queues, "report": in.Report,
-				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope})
+				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope, "remind_email": in.RemindEmail})
 	})
 	if err != nil {
 		return ProjectRules{}, err

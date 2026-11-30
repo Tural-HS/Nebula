@@ -18,6 +18,9 @@ const (
 	JobSendEmail      = "email.send"
 	// JobCreateNotifications writes the in-app notifications of one event (ADR-0017).
 	JobCreateNotifications = "notifications.create"
+	// JobDateReminderMail mails one day's date reminders of a project to its
+	// reminder address as a single message (ADR-0070).
+	JobDateReminderMail = "date_reminder.mail"
 )
 
 // Job is a unit of background work claimed by a worker.

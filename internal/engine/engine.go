@@ -62,6 +62,7 @@ func (e *Engine) Handlers() map[string]worker.Handler {
 		store.JobRunAutomation:       e.runAutomation,
 		store.JobSendEmail:           e.sendEmail,
 		store.JobCreateNotifications: e.createNotifications,
+		store.JobDateReminderMail:    e.dateReminderMail,
 	}
 }
 
@@ -107,38 +108,38 @@ func (e *Engine) createNotifications(ctx context.Context, j store.Job) error {
 	if err != nil {
 		return err
 	}
-	if _, err = e.Store.CreateNotifications(ctx, ev); err != nil {
-		return err
-	}
-	if ev.Action == store.EventDateReminder {
-		return e.dateReminderEmails(ctx, ev)
-	}
-	return nil
+	_, err = e.Store.CreateNotifications(ctx, ev)
+	return err
 }
 
-// dateReminderEmails mails an item.date_reminder (ADR-0069) to each viewer
-// of the notify project, one message per person (no shared To list), deduped
-// per event and address so a retried job sends nothing twice.
-func (e *Engine) dateReminderEmails(ctx context.Context, ev store.Event) error {
-	it, err := e.Store.ItemByID(ctx, ev.WorkspaceID, ev.EntityID)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
+// dateReminderMail sends one day's date reminders of a project as a single
+// message to its reminder address (ADR-0070). Items deleted since are left
+// out; nothing is sent when none is left.
+func (e *Engine) dateReminderMail(ctx context.Context, j store.Job) error {
+	m, err := decode[store.DateReminderMail](j)
 	if err != nil {
 		return err
 	}
-	to, err := e.Store.DateReminderEmails(ctx, ev)
-	if err != nil {
-		return err
-	}
-	subject, body := dateReminderMail(ev, it, e.PublicURL)
-	for _, addr := range to {
-		if err := e.Store.EnqueueEmail(ctx, ev.WorkspaceID, []string{addr}, truncate(subject, 300), body,
-			fmt.Sprintf("dr:%d:%s", ev.ID, strings.ToLower(addr))); err != nil {
+	var lines []reminderLine
+	for _, l := range m.Items {
+		it, err := e.Store.ItemByID(ctx, m.WorkspaceID, l.ItemID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
+		lines = append(lines, reminderLine{item: it, line: l})
 	}
-	return nil
+	if len(lines) == 0 {
+		return nil
+	}
+	slug, err := e.Store.WorkspaceSlug(ctx, m.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	subject, body := dateRemindersMail(lines, slug, e.PublicURL)
+	return e.Store.EnqueueEmail(ctx, m.WorkspaceID, []string{m.To}, truncate(subject, 300), body, fmt.Sprintf("drs:%d", j.ID))
 }
 
 // ---------------------------------------------------------------------------

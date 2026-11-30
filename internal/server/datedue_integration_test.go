@@ -63,27 +63,42 @@ func TestDateDueReminders(t *testing.T) {
 	if got := reminders("bob"); len(got) != 0 {
 		t.Fatalf("guest got %v", got)
 	}
-	// One email per person and reminder (owner and member, not the guest).
+	// No reminder address: no email at all.
 	var mails int
-	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'email.send' AND dedupe_key LIKE 'dr:%'`).Scan(&mails); err != nil {
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind IN ('email.send', 'date_reminder.mail')`).Scan(&mails); err != nil {
 		t.Fatal(err)
 	}
-	if mails != 4 {
-		t.Fatalf("reminder emails: %d, want 4", mails)
-	}
-	var subject string
-	if err := e.pool.QueryRow(ctx, `SELECT payload->>'subject' FROM jobs WHERE kind = 'email.send' AND dedupe_key LIKE 'dr:%' AND payload->>'subject' LIKE '%ACME-1%' LIMIT 1`).Scan(&subject); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(subject, "KASKO bitmə") || !strings.Contains(subject, "7 gün qalıb") {
-		t.Fatalf("subject %q", subject)
+	if mails != 0 {
+		t.Fatalf("emails without an address: %d", mails)
 	}
 
 	// A renewal (a new date) is announced again when it comes close.
 	v := e.must(200, "alice", "GET", items+"/2", nil).Body["version"]
 	e.must(200, "alice", "PATCH", items+"/2", map[string]any{"version": v, "fields": map[string]any{"kasko_end": day(3)}})
-	if n, err := e.st.EmitDateDueReminders(ctx); err != nil || n != 1 {
-		t.Fatalf("after the date changed: %d %v", n, err)
+	// With an address (ADR-0070): the run's reminders in one message to it.
+	e.must(422, "alice", "PUT", rules, map[string]any{"remind_email": "not an address"})
+	e.must(200, "alice", "PUT", rules, map[string]any{"reminders": []any{map[string]any{"field": "kasko_end", "days": 7}}, "remind_email": "ops@example.com"})
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Altı gün", "fields": map[string]any{"kasko_end": day(6)}}) // ACME-5
+	if n, err := e.st.EmitDateDueReminders(ctx); err != nil || n != 2 {
+		t.Fatalf("after the date changed and a new item: %d %v", n, err)
+	}
+	e.drain()
+	rows, err := e.pool.Query(ctx, `SELECT payload->>'subject', payload->>'body', payload->'to'->>0 FROM jobs WHERE kind = 'email.send'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type mail struct{ subject, body, to string }
+	var sent []mail
+	for rows.Next() {
+		var m mail
+		if err := rows.Scan(&m.subject, &m.body, &m.to); err != nil {
+			t.Fatal(err)
+		}
+		sent = append(sent, m)
+	}
+	if len(sent) != 1 || sent[0].to != "ops@example.com" || sent[0].subject != "⏳ Tarix xatırlatmaları (2)" ||
+		!strings.Contains(sent[0].body, "ACME-2 Səkkiz gün — KASKO bitmə") || !strings.Contains(sent[0].body, "ACME-5 Altı gün") {
+		t.Fatalf("combined mail: %+v", sent)
 	}
 }
 

@@ -17,6 +17,8 @@ export const tp = {
     reminderAdd: "Add a reminder",
     remindProject: "Who gets them",
     remindThisProject: "People who can see this project",
+    remindEmail: "Email address",
+    remindEmailHint: "All of a day's reminders go to this address as one email. Empty: no email.",
     summary: "Summary bar",
     summaryHint: "This month's report above the table: totals of the chosen fields (following the filters). With a minus field, its total is subtracted (e.g. Paid = Monthly payment − Balance).",
     summaryLabel: "Label",

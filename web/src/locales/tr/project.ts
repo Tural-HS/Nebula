@@ -17,6 +17,8 @@ export const tp = {
     reminderAdd: "Hatırlatma ekle",
     remindProject: "Kim alsın",
     remindThisProject: "Bu projeyi görenler",
+    remindEmail: "E-posta adresi",
+    remindEmailHint: "Günün tüm hatırlatmaları bu adrese tek bir e-posta olarak gider. Boşsa e-posta gitmez.",
     summary: "Özet çubuğu",
     summaryHint: "Tablonun üstünde ayın raporu: seçilen alanların toplamı (filtrelere göre). Çıkarılacak alan seçilirse toplamı çıkarılır (örn. Ödenen = Aylık ödeme − Kalan).",
     summaryLabel: "Ad",

@@ -422,6 +422,8 @@ export interface ProjectRules {
   reminders?: ReminderRule[];
   /** Whose viewers get the reminders; null = this project. */
   remind_project?: string | null;
+  /** One message a day with all reminders goes here (ADR-0070); null = no email. */
+  remind_email?: string | null;
   /** "month": the counters count this month's list (ADR-0069). */
   queue_scope?: "" | "month";
 }

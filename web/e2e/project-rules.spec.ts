@@ -123,14 +123,15 @@ test("admins add a date reminder and month-scoped counters; the report panel set
   await section.getByRole("checkbox", { name: /Sayğaclar yalnız bu ayın siyahısını saysın/ }).check();
   await section.getByRole("button", { name: "+ Xatırlatma əlavə et" }).click();
   await section.getByLabel("Tarix sahəsi").selectOption({ label: "KASKO bitmə" });
-  await expect(section.getByLabel("Gün")).toHaveValue("7");
+  await expect(section.getByLabel("Gün", { exact: true })).toHaveValue("7");
+  await section.getByLabel("Mail ünvanı").fill("ops@example.com");
   await section.getByRole("button", { name: "Yadda saxla" }).click();
   await expect(page.getByText("Qaydalar yadda saxlanıldı")).toBeVisible();
 
   const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as {
-    queue_scope: string; reminders: { field: string; days: number }[]; remind_project: string | null; report: unknown;
+    queue_scope: string; reminders: { field: string; days: number }[]; remind_project: string | null; remind_email: string | null; report: unknown;
   };
-  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7 }], remind_project: null });
+  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7 }], remind_project: null, remind_email: "ops@example.com" });
   expect(rules.report).toEqual(before.report);
   await alice.dispose();
 });

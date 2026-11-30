@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -9,8 +10,9 @@ import (
 
 // EventDateReminder is emitted once per item, date field and date when the
 // date is a project's reminder lead time away (ADR-0069), e.g. a KASKO end
-// date in seven days. It becomes in-app notifications and emails for the
-// viewers of the rule's notify project, and goes to subscribed webhooks.
+// date in seven days. It becomes in-app notifications for the viewers of the
+// rule's notify project and goes to subscribed webhooks; the run's reminders
+// are mailed together to the project's reminder address (ADR-0070).
 const EventDateReminder = "item.date_reminder"
 
 // EmitDateDueReminders announces the dates that came within their lead time:
@@ -24,7 +26,7 @@ func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			WITH due AS (
-				SELECT r.workspace_id, r.project_id, COALESCE(r.remind_project, r.project_id) AS notify,
+				SELECT r.workspace_id, r.project_id, COALESCE(r.remind_project, r.project_id) AS notify, r.remind_email,
 					rule->>'field' AS field, (rule->>'days')::int AS days, (now() AT TIME ZONE w.timezone)::date AS today
 				FROM project_rules r
 				JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
@@ -43,7 +45,7 @@ func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 				ON CONFLICT DO NOTHING
 				RETURNING item_id, field_key, due
 			)
-			SELECT h.item_id, i.workspace_id, h.field_key, f.name, h.due::text, h.due - d.today, d.notify
+			SELECT h.item_id, i.workspace_id, h.field_key, f.name, h.due::text, h.due - d.today, d.notify, i.project_id, d.remind_email
 			FROM hits h
 			JOIN items i ON i.id = h.item_id
 			JOIN due d ON d.project_id = i.project_id AND d.field = h.field_key
@@ -57,11 +59,12 @@ func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 			item, ws          uuid.UUID
 			field, name, date string
 			left              int
-			notify            uuid.UUID
+			notify, project   uuid.UUID
+			email             *string
 		}
 		hits, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (hit, error) {
 			var h hit
-			return h, r.Scan(&h.item, &h.ws, &h.field, &h.name, &h.date, &h.left, &h.notify)
+			return h, r.Scan(&h.item, &h.ws, &h.field, &h.name, &h.date, &h.left, &h.notify, &h.project, &h.email)
 		})
 		if err != nil {
 			return err
@@ -74,32 +77,56 @@ func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 			}
 		}
 		n = len(hits)
+		// One message per project and run to its reminder address (ADR-0070),
+		// listing every reminder of the run. The first reminder's run key
+		// is unique, so a retried tick never queues the message twice.
+		mails := map[uuid.UUID]*DateReminderMail{}
+		var order []uuid.UUID
+		for _, h := range hits {
+			if h.email == nil {
+				continue
+			}
+			m, ok := mails[h.project]
+			if !ok {
+				m = &DateReminderMail{WorkspaceID: h.ws, To: *h.email, key: "drm:" + h.item.String() + ":" + h.field + ":" + h.date}
+				mails[h.project] = m
+				order = append(order, h.project)
+			}
+			m.Items = append(m.Items, DateReminderLine{ItemID: h.item, FieldName: h.name, Date: h.date, DaysLeft: h.left})
+		}
+		for _, p := range order {
+			m := mails[p]
+			if err := enqueueJob(ctx, tx, JobDateReminderMail, m, 8, m.key); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	return n, err
 }
 
-// DateReminderEmails returns the email addresses of the people an
-// item.date_reminder notifies: members (not guests) who can see the notify
-// project and the item's project, at most maxAnniversaryRecipients.
-func (s *Store) DateReminderEmails(ctx context.Context, e Event) ([]string, error) {
-	notify := payloadUUID(e.Payload["notify_project_id"])
-	if notify == nil {
-		return nil, nil
+// DateReminderMail is the payload of a JobDateReminderMail job.
+type DateReminderMail struct {
+	WorkspaceID uuid.UUID          `json:"workspace_id"`
+	To          string             `json:"to"`
+	Items       []DateReminderLine `json:"items"`
+	key         string
+}
+
+// DateReminderLine is one reminder in a DateReminderMail.
+type DateReminderLine struct {
+	ItemID    uuid.UUID `json:"item_id"`
+	FieldName string    `json:"field_name"`
+	Date      string    `json:"date"`
+	DaysLeft  int       `json:"days_left"`
+}
+
+// WorkspaceSlug returns a workspace's slug (for links in emails).
+func (s *Store) WorkspaceSlug(ctx context.Context, wsID uuid.UUID) (string, error) {
+	var slug string
+	err := s.pool.QueryRow(ctx, `SELECT slug FROM workspaces WHERE id = $1`, wsID).Scan(&slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
 	}
-	// Like the in-app notifications: the reader must also see the item's
-	// own project, so the mail never leaks an item the person cannot open.
-	rows, err := s.pool.Query(ctx, `SELECT u.email FROM workspace_members m
-		JOIN projects p ON p.id = $2 AND p.workspace_id = m.workspace_id
-		JOIN items i ON i.id = $4 AND i.workspace_id = m.workspace_id AND i.deleted_at IS NULL
-		JOIN projects ip ON ip.id = i.project_id
-		JOIN users u ON u.id = m.user_id
-		WHERE m.workspace_id = $1 AND m.role <> 'guest' AND u.is_active AND u.email <> ''
-		  AND `+visibleProjectFor("p", "m.user_id", "m.role IN ('admin', 'owner')")+`
-		  AND `+visibleProjectFor("ip", "m.user_id", "m.role IN ('admin', 'owner')")+`
-		ORDER BY u.email LIMIT $3`, e.WorkspaceID, *notify, maxAnniversaryRecipients, e.EntityID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	return slug, err
 }

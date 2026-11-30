@@ -285,21 +285,32 @@ func dotDate(d string) string {
 	return t.Format("02.01.2006")
 }
 
-// dateReminderMail is the plain-text email of an item.date_reminder.
-func dateReminderMail(ev store.Event, it store.Item, publicURL string) (string, string) {
-	left, _ := ev.Payload["days_left"].(float64)
-	when := "bu gün"
-	if left > 0 {
-		when = fmt.Sprintf("%d gün qalıb", int(left))
+type reminderLine struct {
+	item store.Item
+	line store.DateReminderLine
+}
+
+// dateRemindersMail is the plain-text email of a run's date reminders:
+// one line per item with its date, days left and a link.
+func dateRemindersMail(lines []reminderLine, wsSlug, publicURL string) (string, string) {
+	subject := fmt.Sprintf("⏳ Tarix xatırlatmaları (%d)", len(lines))
+	if len(lines) == 1 {
+		l := lines[0]
+		subject = fmt.Sprintf("⏳ %s: %s %s — %s", l.line.FieldName, l.item.Key, l.item.Title, dotDate(l.line.Date))
 	}
-	field, date := str(ev.Payload["field_name"]), dotDate(str(ev.Payload["date"]))
-	subject := fmt.Sprintf("⏳ %s: %s %s — %s (%s)", field, it.Key, it.Title, date, when)
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n%s: %s (%s)\n", it.Key, it.Title, field, date, when)
-	project, num, _ := strings.Cut(it.Key, "-")
-	if n, err := strconv.ParseInt(num, 10, 64); err == nil {
-		if u := ItemURL(publicURL, ev.WorkspaceSlug, store.ItemLabel{ProjectKey: project, Number: n}); u != "" {
-			fmt.Fprintf(&b, "\nAç: %s\n", u)
+	b.WriteString("Yaxınlaşan tarixlər:\n\n")
+	for _, l := range lines {
+		when := "bu gün"
+		if l.line.DaysLeft > 0 {
+			when = fmt.Sprintf("%d gün qalıb", l.line.DaysLeft)
+		}
+		fmt.Fprintf(&b, "• %s %s — %s: %s (%s)\n", l.item.Key, l.item.Title, l.line.FieldName, dotDate(l.line.Date), when)
+		project, num, _ := strings.Cut(l.item.Key, "-")
+		if n, err := strconv.ParseInt(num, 10, 64); err == nil {
+			if u := ItemURL(publicURL, wsSlug, store.ItemLabel{ProjectKey: project, Number: n}); u != "" {
+				fmt.Fprintf(&b, "  %s\n", u)
+			}
 		}
 	}
 	b.WriteString("\n— Nebula")
