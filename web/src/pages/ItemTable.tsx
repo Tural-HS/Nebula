@@ -26,7 +26,7 @@ import { tm } from "../i18n-money";
 import { tf } from "../i18n-formulas";
 import { tlg } from "../i18n-ledger";
 import { ROW_STRIPE, rowSignal } from "../lib/queues";
-import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL } from "../lib/overdue";
+import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
 // Table: virtualized, so only visible rows are in the DOM (100k rows stay
@@ -113,7 +113,7 @@ export interface TableSelection {
   toggleAll: () => void;
 }
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, sort, onSort, density = "normal", widthScope }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, sort, onSort, density = "normal", widthScope }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -140,6 +140,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   onStatusFilter?: ((ids: string[]) => void) | undefined;
   /** Field keys whose cells, like the title, take an overdue item's band colour (ADR-0061). */
   lateFields?: ReadonlySet<string> | undefined;
+  /** Reminder date fields with a renewal status (ADR-0072), by date field key. */
+  renewals?: ReadonlyMap<string, RenewalWatch> | undefined;
   sort?: ItemSort | undefined;
   onSort?: ((s: ItemSort) => void) | undefined;
   /** Row height and text size, chosen per browser (lib/density). */
@@ -310,6 +312,20 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       );
     }
     const text = formatFieldValue(def, raw, members);
+    // A choice with a colour shows as a tinted chip (ADR-0072): a wash of the
+    // colour behind a darker (dark mode: lighter) shade of it, so any hex
+    // stays readable in both themes.
+    const color = def?.type === "select" && typeof raw === "string" ? def.options.choices?.find((ch) => ch.id === raw)?.color : undefined;
+    if (color) {
+      return (
+        <span className="block min-w-0 flex-1 truncate" title={text}>
+          <span data-choice-color={color} style={{ "--chip": color } as CSSProperties}
+            className="rounded px-1.5 py-0.5 text-xs font-medium bg-[color-mix(in_srgb,var(--chip)_18%,transparent)] text-[color-mix(in_srgb,var(--chip)_65%,black)] dark:bg-[color-mix(in_srgb,var(--chip)_30%,transparent)] dark:text-[color-mix(in_srgb,var(--chip)_45%,white)]">
+            {text}
+          </span>
+        </span>
+      );
+    }
     // Tap to call where cells do not edit in place (touch, read-only); a link
     // inside the inline editor's button would be invalid and unclickable.
     const tel = !edit && isPhoneField(def) ? telHref(raw) : null;
@@ -358,6 +374,15 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   // colour (ADR-0061); the due column already shows a coloured chip. Items
   // due today glow green in the same cells and in the due column (ADR-0067).
   const lateCell = (it: Item, c: string, node: ReactNode): ReactNode => {
+    const watch = isFieldColumn(c) ? renewals?.get(fieldKey(c)) : undefined;
+    if (watch) {
+      // A renewal date (ADR-0072) is marked by its own date, not the item's due date.
+      const mark = renewalMark(it, fieldKey(c), watch);
+      const wrap = "-mx-1 flex min-w-0 flex-1 items-center self-stretch rounded px-1";
+      if (mark === "today") return <span data-due-today className={cn(wrap, DUE_TODAY_CELL)}>{node}</span>;
+      if (mark) return <span data-late={mark} className={cn(wrap, LATE_CELL[mark])}>{node}</span>;
+      return node;
+    }
     const marked = c === "title" || (isFieldColumn(c) && lateFields?.has(fieldKey(c)) === true);
     if (!marked && c !== "due") return node;
     const wrap = "-mx-1 flex min-w-0 flex-1 items-center self-stretch rounded px-1";

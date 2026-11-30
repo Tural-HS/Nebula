@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysLate, isDueToday, lateDays, lateLevel, localToday } from "./overdue";
+import { daysLate, isDueToday, lateDays, lateLevel, localToday, renewalMark } from "./overdue";
 
 describe("overdue bands", () => {
   it("counts whole days across months", () => {
@@ -49,5 +49,25 @@ describe("isDueToday", () => {
     expect(isDueToday(item("2026-11-27", "todo", true), "2026-11-27")).toBe(false);
     expect(isDueToday(item("2026-11-27", "done"), "2026-11-27")).toBe(false);
     expect(isDueToday(item("2026-11-27", "canceled"), "2026-11-27")).toBe(false);
+  });
+});
+
+describe("renewalMark (ADR-0072)", () => {
+  const watch = { statusField: "st", done: "ok" };
+  const row = (date: unknown, st?: string, category = "todo") => ({ fields: { d: date, st }, status: { category } });
+  const today = "2026-11-30";
+  it("past dates take the overdue bands, today glows", () => {
+    expect(renewalMark(row("2026-11-29"), "d", watch, today)).toBe(1);
+    expect(renewalMark(row("2026-11-10"), "d", watch, today)).toBe(2);
+    expect(renewalMark(row("2026-10-01"), "d", watch, today)).toBe(3);
+    expect(renewalMark(row("2026-11-30"), "d", watch, today)).toBe("today");
+    expect(renewalMark(row("2026-12-05"), "d", watch, today)).toBe(0);
+  });
+  it("done renewals, closed items and odd values are not marked", () => {
+    expect(renewalMark(row("2026-11-01", "ok"), "d", watch, today)).toBe(0);
+    expect(renewalMark(row("2026-11-01", "wait", "done"), "d", watch, today)).toBe(0);
+    expect(renewalMark(row("2026-11-01", "wait", "canceled"), "d", watch, today)).toBe(0);
+    expect(renewalMark(row(null), "d", watch, today)).toBe(0);
+    expect(renewalMark(row(42), "d", watch, today)).toBe(0);
   });
 });

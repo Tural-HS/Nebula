@@ -126,6 +126,9 @@ export function ItemsPage() {
   }, [types.data, projectCounts.data]);
   const rules = useProjectRules(ws, project);
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
+  // Reminder dates with a renewal status colour by their own date (ADR-0072).
+  const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
+    r.status_field && r.done ? [[r.field, { statusField: r.status_field, done: r.done }] as const] : [])), [rules.data]);
   // The project's chosen counters, else the default set (ADR-0065).
   const projectQueues = useMemo(() => {
     const chosen = (rules.data?.queues ?? []).filter((q): q is Queue => (QUEUES as readonly string[]).includes(q));
@@ -600,6 +603,7 @@ export function ItemsPage() {
                     applyState({ fields: value ? { ...rest, [key]: value } : rest });
                   }}
                   lateFields={lateFields}
+                  renewals={renewals}
                   statuses={tableStatuses}
                   statusFilter={state.status}
                   onStatusFilter={(status) => { applyState({ status }); }}

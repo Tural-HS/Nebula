@@ -108,3 +108,28 @@ function addDays(day: string, n: number): string {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+
+/** A date field watched by a reminder with a renewal status (ADR-0071). */
+export interface RenewalWatch {
+  statusField: string;
+  done: string;
+}
+
+/**
+ * How a renewal date cell is marked (ADR-0072): past dates take the overdue
+ * bands, today glows like a payment due today, and a renewal marked done or
+ * a closed item is not marked at all.
+ */
+export function renewalMark(
+  it: { fields: Record<string, unknown>; status: { category: string } },
+  dateKey: string,
+  watch: RenewalWatch,
+  today: string = localToday(),
+): LateLevel | "today" {
+  const date = it.fields[dateKey];
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 0;
+  if (it.fields[watch.statusField] === watch.done) return 0;
+  if (it.status.category === "done" || it.status.category === "canceled") return 0;
+  const late = daysLate(date, today);
+  return late === 0 ? "today" : lateLevel(late);
+}
