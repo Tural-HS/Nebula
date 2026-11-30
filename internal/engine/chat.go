@@ -269,11 +269,19 @@ func todayTail(p map[string]any) string {
 // dateReminderTail renders "KASKO bitmə: 07.12.2026 (7 gün qalıb)" (ADR-0069).
 func dateReminderTail(p map[string]any) string {
 	left, _ := p["days_left"].(float64)
-	when := "bu gün"
-	if left > 0 {
-		when = fmt.Sprintf("%d gün qalıb", int(left))
+	return fmt.Sprintf("%s: %s (%s)", escapeChat(str(p["field_name"])), escapeChat(dotDate(str(p["date"]))), daysLeft(int(left)))
+}
+
+// daysLeft words a reminder's distance to its date; a renewal still open
+// after the date (ADR-0071) counts the days past it.
+func daysLeft(n int) string {
+	switch {
+	case n > 0:
+		return fmt.Sprintf("%d gün qalıb", n)
+	case n < 0:
+		return fmt.Sprintf("%d gün keçib", -n)
 	}
-	return fmt.Sprintf("%s: %s (%s)", escapeChat(str(p["field_name"])), escapeChat(dotDate(str(p["date"]))), when)
+	return "bu gün"
 }
 
 // dotDate renders "2026-12-07" as "07.12.2026"; anything else as it is.
@@ -299,13 +307,9 @@ func dateRemindersMail(lines []reminderLine, wsSlug, publicURL string) (string, 
 		subject = fmt.Sprintf("⏳ %s: %s %s — %s", l.line.FieldName, l.item.Key, l.item.Title, dotDate(l.line.Date))
 	}
 	var b strings.Builder
-	b.WriteString("Yaxınlaşan tarixlər:\n\n")
+	b.WriteString("Tarix xatırlatmaları:\n\n")
 	for _, l := range lines {
-		when := "bu gün"
-		if l.line.DaysLeft > 0 {
-			when = fmt.Sprintf("%d gün qalıb", l.line.DaysLeft)
-		}
-		fmt.Fprintf(&b, "• %s %s — %s: %s (%s)\n", l.item.Key, l.item.Title, l.line.FieldName, dotDate(l.line.Date), when)
+		fmt.Fprintf(&b, "• %s %s — %s: %s (%s)\n", l.item.Key, l.item.Title, l.line.FieldName, dotDate(l.line.Date), daysLeft(l.line.DaysLeft))
 		project, num, _ := strings.Cut(l.item.Key, "-")
 		if n, err := strconv.ParseInt(num, 10, 64); err == nil {
 			if u := ItemURL(publicURL, wsSlug, store.ItemLabel{ProjectKey: project, Number: n}); u != "" {

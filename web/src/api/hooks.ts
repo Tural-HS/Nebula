@@ -432,6 +432,11 @@ export interface ProjectRules {
 export interface ReminderRule {
   field: string;
   days: number;
+  /** Select field tracking the renewal (ADR-0071): the reminder sets it to
+   * `pending` and repeats daily until it is `done`. */
+  status_field?: string;
+  pending?: string;
+  done?: string;
 }
 
 /** Fields of the report panel. */

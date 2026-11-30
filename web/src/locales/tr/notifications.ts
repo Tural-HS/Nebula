@@ -15,7 +15,7 @@ export const tn = {
   assigned: "Size atandı",
   overdue: "Bitiş tarihi geçti",
   anniversary: "🎂 Bugün doğum günü",
-  dateReminder: "⏳ Tarih yaklaşıyor",
+  dateReminder: "⏳ Tarih hatırlatması",
   comment: (actor: string) => `${actor} yorum yazdı`,
   statusChanged: (actor: string) => `${actor} durumu değiştirdi`,
   assigneeChanged: (actor: string) => `${actor} atanan kişiyi değiştirdi`,

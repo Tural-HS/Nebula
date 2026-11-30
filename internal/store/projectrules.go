@@ -24,6 +24,13 @@ const (
 type ReminderRule struct {
 	Field string `json:"field"`
 	Days  int    `json:"days"`
+	// StatusField (ADR-0071): an optional select field tracking the renewal.
+	// When set, every reminder sets it to the Pending choice, and the
+	// reminder repeats every day, past the date too, until people set it to
+	// the Done choice (or close the item).
+	StatusField string `json:"status_field,omitempty"`
+	Pending     string `json:"pending,omitempty"`
+	Done        string `json:"done,omitempty"`
 }
 
 // SummaryItem is one total of the summary bar above a project's table
@@ -184,13 +191,27 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 		return invalid("reminders", "at most %d reminders", maxReminders)
 	}
 	keys := make([]string, len(rules))
+	var statusKeys []string
 	for i, r := range rules {
 		if r.Days < 1 || r.Days > maxReminderDays {
 			return invalid("reminders", "reminders[%d].days must be 1 to %d", i, maxReminderDays)
 		}
 		keys[i] = r.Field
+		if r.StatusField == "" {
+			if r.Pending != "" || r.Done != "" {
+				return invalid("reminders", "reminders[%d]: pending and done need a status_field", i)
+			}
+			continue
+		}
+		statusKeys = append(statusKeys, r.StatusField)
+		if err := s.checkReminderStatus(ctx, wsID, i, r); err != nil {
+			return err
+		}
 	}
 	if err := s.checkRuleFields(ctx, wsID, "reminders", keys, maxReminders, FieldDate); err != nil {
+		return err
+	}
+	if err := s.checkRuleFields(ctx, wsID, "reminders", statusKeys, maxReminders, FieldSelect); err != nil {
 		return err
 	}
 	if project != nil {
@@ -202,6 +223,31 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 		if !ok {
 			return invalid("remind_project", "must be an active project of this workspace")
 		}
+	}
+	return nil
+}
+
+// checkReminderStatus: the status field's Pending and Done are two distinct
+// active choices of it (the field itself is checked by checkRuleFields).
+func (s *Store) checkReminderStatus(ctx context.Context, wsID uuid.UUID, i int, r ReminderRule) error {
+	if r.Pending == "" || r.Done == "" || r.Pending == r.Done {
+		return invalid("reminders", "reminders[%d]: pending and done must be two different choices", i)
+	}
+	var opts FieldOptions
+	err := s.pool.QueryRow(ctx, `SELECT options FROM field_definitions WHERE workspace_id = $1 AND key = $2`,
+		wsID, r.StatusField).Scan(&opts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // reported by checkRuleFields
+	}
+	if err != nil {
+		return err
+	}
+	active := map[string]bool{}
+	for _, c := range opts.Choices {
+		active[c.ID] = !c.Archived
+	}
+	if !active[r.Pending] || !active[r.Done] {
+		return invalid("reminders", "reminders[%d]: pending and done must be active choices of %q", i, r.StatusField)
 	}
 	return nil
 }

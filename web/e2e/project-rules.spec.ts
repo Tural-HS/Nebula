@@ -117,6 +117,11 @@ test("the report panel shows plan, paid, lateness and the longest debt (ADR-0066
 test("admins add a date reminder and month-scoped counters; the report panel setting stays (ADR-0069)", async ({ page }) => {
   const alice = await apiAs("alice");
   expect((await alice.post(`workspaces/${seed.ws}/fields`, { data: { key: "kasko_e2e", name: "KASKO bitmə", type: "date" } })).status()).toBe(201);
+  const st = await alice.post(`workspaces/${seed.ws}/fields`, {
+    data: { key: "kasko_st_e2e", name: "KASKO statusu", type: "select", options: { choices: [{ label: "Gözləyir" }, { label: "Görüldü" }] } },
+  });
+  expect(st.status()).toBe(201);
+  const choices = Object.fromEntries(((await st.json()) as { options: { choices: { id: string; label: string }[] } }).options.choices.map((c) => [c.label, c.id]));
   const before = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as { report: unknown };
   await page.goto(`/w/${seed.ws}/p/QA/settings`);
   const section = page.getByRole("region", { name: /Tamamlanma və gecikmə qaydaları/ });
@@ -124,14 +129,18 @@ test("admins add a date reminder and month-scoped counters; the report panel set
   await section.getByRole("button", { name: "+ Xatırlatma əlavə et" }).click();
   await section.getByLabel("Tarix sahəsi").selectOption({ label: "KASKO bitmə" });
   await expect(section.getByLabel("Gün", { exact: true })).toHaveValue("7");
+  // ADR-0071: a renewal status field with its Pending and Done choices.
+  await section.getByLabel("Status sahəsi").selectOption({ label: "KASKO statusu" });
+  await section.getByLabel("Gözləyir seçimi").selectOption({ label: "Gözləyir" });
+  await section.getByLabel("Görüldü seçimi").selectOption({ label: "Görüldü" });
   await section.getByLabel("Mail ünvanı").fill("ops@example.com");
   await section.getByRole("button", { name: "Yadda saxla" }).click();
   await expect(page.getByText("Qaydalar yadda saxlanıldı")).toBeVisible();
 
   const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as {
-    queue_scope: string; reminders: { field: string; days: number }[]; remind_project: string | null; remind_email: string | null; report: unknown;
+    queue_scope: string; reminders: { field: string; days: number; status_field?: string; pending?: string; done?: string }[]; remind_project: string | null; remind_email: string | null; report: unknown;
   };
-  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7 }], remind_project: null, remind_email: "ops@example.com" });
+  expect(rules).toMatchObject({ queue_scope: "month", reminders: [{ field: "kasko_e2e", days: 7, status_field: "kasko_st_e2e", pending: choices["Gözləyir"], done: choices["Görüldü"] }], remind_project: null, remind_email: "ops@example.com" });
   expect(rules.report).toEqual(before.report);
   await alice.dispose();
 });

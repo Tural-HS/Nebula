@@ -85,8 +85,14 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const [remindEmail, setRemindEmail] = useState(current.remind_email ?? "");
   const projects = useProjects(ws);
   const dates = fields.filter((f) => f.type === "date");
+  const selects = fields.filter((f) => f.type === "select");
+  const choicesOf = (key: string | undefined) => (selects.find((f) => f.key === key)?.options.choices ?? []).filter((c) => !c.archived);
   const setReminder = (i: number, patch: Partial<ReminderRule>) => { setReminders(reminders.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
-  const remindersOut = reminders.filter((r) => r.field && r.days >= 1);
+  // A status field without both choices is not sent (the server would reject it).
+  const remindersOut = reminders.filter((r) => r.field && r.days >= 1).map((r) =>
+    r.status_field && r.pending && r.done && r.pending !== r.done
+      ? { field: r.field, days: r.days, status_field: r.status_field, pending: r.pending, done: r.done }
+      : { field: r.field, days: r.days });
   const extraChanged = monthScope !== (current.queue_scope === "month")
     || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
     || remindProject !== (current.remind_project ?? "")
@@ -162,6 +168,25 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
                 <Input type="number" aria-label={tp.rules.reminderDays} min={1} max={60} value={r.days} className="w-20"
                   onChange={(e) => { setReminder(i, { days: Number(e.target.value) }); }} />
                 <span className="text-sm text-zinc-600 dark:text-zinc-300">{tp.rules.reminderDaysBefore}</span>
+                {selects.length > 0 && (
+                  <Select aria-label={tp.rules.reminderStatus} value={r.status_field ?? ""} className="w-52"
+                    onChange={(e) => { setReminder(i, { status_field: e.target.value || undefined, pending: undefined, done: undefined }); }}>
+                    <option value="">{tp.rules.reminderNoStatus}</option>
+                    {selects.filter((f) => f.key === r.status_field || !reminders.some((x) => x.status_field === f.key)).map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
+                  </Select>
+                )}
+                {r.status_field && (
+                  <>
+                    <Select aria-label={tp.rules.reminderPending} value={r.pending ?? ""} className="w-40" onChange={(e) => { setReminder(i, { pending: e.target.value || undefined }); }}>
+                      <option value="">{tp.rules.reminderPending}</option>
+                      {choicesOf(r.status_field).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </Select>
+                    <Select aria-label={tp.rules.reminderDone} value={r.done ?? ""} className="w-40" onChange={(e) => { setReminder(i, { done: e.target.value || undefined }); }}>
+                      <option value="">{tp.rules.reminderDone}</option>
+                      {choicesOf(r.status_field).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </Select>
+                  </>
+                )}
                 <Button type="button" aria-label={tp.rules.reminderRemove} onClick={() => { setReminders(reminders.filter((_, j) => j !== i)); }}>✕</Button>
               </div>
             ))}

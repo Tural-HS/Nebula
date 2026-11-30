@@ -120,3 +120,88 @@ func TestQueueCountsMonthScope(t *testing.T) {
 		t.Fatalf("month-scoped counts: %v", body)
 	}
 }
+
+// Reminders with a renewal status (ADR-0071): the reminder sets the status
+// field to Pending and repeats every day, past the date too, until it is
+// Done. A Done left over from the previous date does not hide a new date.
+func TestDateRemindersStatus(t *testing.T) {
+	e := newP1Env(t)
+	e.setup()
+	ctx := context.Background()
+	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "kasko_end", "name": "KASKO bitmə", "type": "date"})
+	st := e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "kasko_st", "name": "KASKO statusu", "type": "select",
+		"options": map[string]any{"choices": []map[string]any{{"label": "Gözləyir"}, {"label": "Görüldü"}}}})
+	ids := choiceIDs(t, st)
+	pending, done := ids["Gözləyir"], ids["Görüldü"]
+	for _, k := range []string{"kasko_end", "kasko_st"} {
+		e.must(200, "alice", "PUT", bindPath("task", k), map[string]any{"required": false})
+	}
+	e.must(200, "alice", "PATCH", "/api/v1/workspaces/acme", map[string]any{"overdue_digest_hour": 0})
+	today := e.wsToday("acme")
+	day := func(n int) string { return today.AddDate(0, 0, n).Format("2006-01-02") }
+
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Köhnə görüldü", "fields": map[string]any{"kasko_end": day(5), "kasko_st": done}}) // ACME-1
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Keçib", "fields": map[string]any{"kasko_end": day(-3)}})                          // ACME-2
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Uzaq", "fields": map[string]any{"kasko_end": day(20)}})                           // ACME-3
+
+	rules := "/api/v1/workspaces/acme/projects/ACME/rules"
+	rule := func(r map[string]any) map[string]any {
+		return map[string]any{"reminders": []any{r}, "remind_email": "ops@example.com"}
+	}
+	e.must(422, "alice", "PUT", rules, rule(map[string]any{"field": "kasko_end", "days": 7, "pending": pending, "done": done}))
+	e.must(422, "alice", "PUT", rules, rule(map[string]any{"field": "kasko_end", "days": 7, "status_field": "kasko_st", "pending": done, "done": done}))
+	e.must(422, "alice", "PUT", rules, rule(map[string]any{"field": "kasko_end", "days": 7, "status_field": "kasko_end", "pending": pending, "done": done}))
+	e.must(422, "alice", "PUT", rules, rule(map[string]any{"field": "kasko_end", "days": 7, "status_field": "kasko_st", "pending": "nope", "done": done}))
+	e.must(200, "alice", "PUT", rules, rule(map[string]any{"field": "kasko_end", "days": 7, "status_field": "kasko_st", "pending": pending, "done": done}))
+
+	emit := func(want int, why string) {
+		t.Helper()
+		if n, err := e.st.EmitDateDueReminders(ctx); err != nil || n != want {
+			t.Fatalf("%s: emitted %d, %v; want %d", why, n, err, want)
+		}
+	}
+	status := func(n string) any {
+		t.Helper()
+		f, _ := e.must(200, "alice", "GET", items+"/"+n, nil).Body["fields"].(map[string]any)
+		return f["kasko_st"]
+	}
+	nextDay := func() {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, `UPDATE date_reminder_runs SET day = day - 1 WHERE day <> '-infinity'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	emit(2, "first run: a stale Done and a past date")
+	if status("1") != pending || status("2") != pending || status("3") != nil {
+		t.Fatalf("statuses: %v %v %v", status("1"), status("2"), status("3"))
+	}
+	emit(0, "same day")
+	nextDay()
+	emit(2, "next day, both still pending")
+
+	v := e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"kasko_st": done}})
+	nextDay()
+	emit(1, "ACME-1 done")
+	if status("1") != done {
+		t.Fatalf("done was overwritten: %v", status("1"))
+	}
+	v = e.must(200, "alice", "GET", items+"/2", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/2", map[string]any{"version": v, "fields": map[string]any{"kasko_end": day(365), "kasko_st": done}})
+	nextDay()
+	emit(0, "renewed")
+
+	e.drain()
+	var mails int
+	var body string
+	if err := e.pool.QueryRow(ctx, `SELECT count(*), max(payload->>'body') FILTER (WHERE payload->>'body' LIKE '%ACME-2%')
+		FROM jobs WHERE kind = 'email.send'`).Scan(&mails, &body); err != nil {
+		t.Fatal(err)
+	}
+	// The test's clock does not move, so all runs share today's mail key:
+	// one message (a real next day has its own).
+	if mails != 1 || !strings.Contains(body, "3 gün keçib") || !strings.Contains(body, "5 gün qalıb") {
+		t.Fatalf("mails %d, body %q", mails, body)
+	}
+}
