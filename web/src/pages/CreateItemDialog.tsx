@@ -7,20 +7,22 @@ import { useToast } from "../components/toast-context";
 import { Button, Dialog, FieldError, Input, Label, Select } from "../components/ui";
 import { t } from "../i18n";
 
-export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType }: {
+export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true }: {
   ws: string; project: string; open: boolean; onClose: () => void; onCreated: (item: Item) => void;
   /** The type a new item starts with: the project's main one (default: task). */
   defaultType?: string | undefined;
+  /** Offer a due date (default). A register whose items have none hides it. */
+  withDue?: boolean;
 }) {
   return (
     <Dialog open={open} onClose={onClose} title={t.newItem}>
-      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} />
+      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue} />
     </Dialog>
   );
 }
 
-function CreateItemForm({ ws, project, onClose, onCreated, defaultType }: {
-  ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string;
+function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue }: {
+  ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string; withDue: boolean;
 }) {
   const types = useItemTypes(ws);
   const members = useMembers(ws);
@@ -81,10 +83,12 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType }: {
             ))}
           </Select>
         </div>
-        <div>
-          <Label htmlFor="new-due">{t.dueDate}</Label>
-          <Input id="new-due" type="date" min="1900-01-01" max="2200-12-31" value={due} onChange={(e) => { setDue(e.target.value); }} />
-        </div>
+        {withDue && (
+          <div>
+            <Label htmlFor="new-due">{t.dueDate}</Label>
+            <Input id="new-due" type="date" min="1900-01-01" max="2200-12-31" value={due} onChange={(e) => { setDue(e.target.value); }} />
+          </div>
+        )}
       </div>
       {required.map((r) => {
         const def = defs.get(r.key);

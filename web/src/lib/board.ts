@@ -41,6 +41,12 @@ export function mainTypeKey(items: readonly { type: { key: string } }[]): string
   return best;
 }
 
+/** Whether a project's items use due dates: an empty project might, a
+ * register where no loaded item has one (a lease ledger) does not. */
+export function usesDueDates(items: readonly { due_date?: string | null }[]): boolean {
+  return items.length === 0 || items.some((it) => Boolean(it.due_date));
+}
+
 /**
  * Builds the board's columns from the workspace's item types.
  *

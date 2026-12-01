@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Item, ItemType, Status } from "../api/types";
-import { buildColumns, columnCount, dropTargets, flattenPages, initials, mainTypeKey, otherColumn, pickTargetStatus, typesInUse, type BoardColumn } from "./board";
+import { buildColumns, columnCount, dropTargets, flattenPages, initials, mainTypeKey, usesDueDates, otherColumn, pickTargetStatus, typesInUse, type BoardColumn } from "./board";
 
 const todo: Status = { id: "s-todo", name: "To Do", category: "todo" };
 const prog: Status = { id: "s-prog", name: "In Progress", category: "in_progress" };
@@ -156,5 +156,15 @@ describe("mainTypeKey", () => {
   });
   it("is undefined for an empty project", () => {
     expect(mainTypeKey([])).toBeUndefined();
+  });
+});
+
+describe("usesDueDates", () => {
+  it("is true for an empty project and when any item has a due date", () => {
+    expect(usesDueDates([])).toBe(true);
+    expect(usesDueDates([{ due_date: null }, { due_date: "2026-12-05" }])).toBe(true);
+  });
+  it("is false for a register without due dates", () => {
+    expect(usesDueDates([{ due_date: null }, { due_date: null }])).toBe(false);
   });
 });
