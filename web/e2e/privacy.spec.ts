@@ -1,4 +1,4 @@
-import { authFile, expect, seedWorkspace, test, type Seed, projectLink } from "./fixtures";
+import { authFile, expect, seedWorkspace, test, type Seed, projectLink, openNewItemForm, newItemControl } from "./fixtures";
 
 let seed: Seed;
 test.beforeAll(async () => {
@@ -27,7 +27,7 @@ test("a private project is invisible to non-members until an admin adds them", a
   await expect(bob.getByText("Tapılmadı").first()).toBeVisible();
 
   // Alice cannot assign Bob yet: he is not offered.
-  await alice.getByRole("button", { name: "Yeni tapşırıq" }).click();
+  await openNewItemForm(alice);
   const create = alice.getByRole("dialog", { name: "Yeni tapşırıq" });
   await expect(create.getByLabel("İcraçı").locator("option", { hasText: "Bob Developer" })).toHaveCount(0);
   await create.getByRole("button", { name: "Ləğv et" }).click();
@@ -44,9 +44,9 @@ test("a private project is invisible to non-members until an admin adds them", a
   await bob.goto(`/w/${seed.ws}`);
   await expect(bob.getByRole("link", { name: /HUQ/ })).toContainText("Gizli");
   await bob.getByRole("link", { name: /HUQ/ }).click();
-  await expect(bob.getByRole("button", { name: "Yeni tapşırıq" })).toBeVisible();
+  await expect(newItemControl(bob)).toBeVisible();
   await alice.goto(`/w/${seed.ws}/p/HUQ`);
-  await alice.getByRole("button", { name: "Yeni tapşırıq" }).click();
+  await openNewItemForm(alice);
   await expect(alice.getByRole("dialog", { name: "Yeni tapşırıq" }).getByLabel("İcraçı").locator("option", { hasText: "Bob Developer" })).toHaveCount(1);
 
   await alice.context().close();

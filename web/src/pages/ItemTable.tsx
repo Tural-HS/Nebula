@@ -114,7 +114,7 @@ export interface TableSelection {
   toggleAll: () => void;
 }
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, sort, onSort, density = "normal", widthScope }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, sort, onSort, density = "normal", widthScope, footer }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -143,6 +143,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   lateFields?: ReadonlySet<string> | undefined;
   /** Reminder date fields with a renewal status (ADR-0072), by date field key. */
   renewals?: ReadonlyMap<string, RenewalWatch> | undefined;
+  /** Shown after the last row once all rows are loaded: the add row. */
+  footer?: ReactNode;
   /** Cells shown in place of a column's own value (ADR-0077: year overlay). */
   overlay?: ((it: Item, col: string) => ReactNode) | undefined;
   sort?: ItemSort | undefined;
@@ -543,6 +545,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
           );
         })}
       </div>
+      {footer && !hasMore && (
+        <div role="row" className="border-b border-zinc-200 dark:border-zinc-800" style={{ minWidth: grid.minWidth }}>
+          <div role="cell">{footer}</div>
+        </div>
+      )}
       {(hasSums || count !== undefined) && (
         <div
           role="row"

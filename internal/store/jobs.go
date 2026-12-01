@@ -24,6 +24,9 @@ const (
 	// JobAnniversaryMail mails one day's yearly dates (birthdays) of a
 	// project to the workspace's notification address (ADR-0078).
 	JobAnniversaryMail = "anniversary.mail"
+	// JobSyncPeriods writes a changed row's fields to its period items
+	// (ADR-0080).
+	JobSyncPeriods = "periods.sync"
 )
 
 // Job is a unit of background work claimed by a worker.

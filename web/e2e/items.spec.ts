@@ -1,4 +1,4 @@
-import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
+import { apiAs, authFile, expect, seedWorkspace, test, type Seed, openNewItemForm } from "./fixtures";
 
 test.use({ storageState: authFile("alice") });
 
@@ -9,7 +9,7 @@ test.beforeAll(async () => {
 
 test("create an item, edit it in the panel and see its history", async ({ page }) => {
   await page.goto(seed.url);
-  await page.getByRole("button", { name: "Yeni tapşırıq" }).click();
+  await openNewItemForm(page);
   const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
   await dialog.getByLabel("Başlıq").fill("Ödəniş səhifəsi yavaşdır");
   await dialog.getByLabel("İcraçı").selectOption({ label: "Bob Developer" });
@@ -39,7 +39,7 @@ test("create an item, edit it in the panel and see its history", async ({ page }
 
 test("search filters the table", async ({ page }) => {
   await page.goto(seed.url);
-  await page.getByRole("button", { name: "Yeni tapşırıq" }).click();
+  await openNewItemForm(page);
   const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
   await dialog.getByLabel("Başlıq").fill("Unikal axtarış sözü zebra");
   await dialog.getByRole("button", { name: "Yarat" }).click();

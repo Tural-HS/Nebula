@@ -111,6 +111,23 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			}
 		}
 
+		// Period sync (ADR-0080): a row of a synced project feeds its
+		// period items, whoever changed it. A month close only touches
+		// monthly fields and is not a reason to resync.
+		if e.EntityType == "item" && (e.Action == TriggerItemCreated || e.Action == TriggerItemUpdated) {
+			var synced bool
+			if err := tx.QueryRow(ctx, `SELECT COALESCE((r.periods->>'sync')::boolean, false) FROM items i
+				JOIN project_rules r ON r.project_id = i.project_id WHERE i.id = $1`, e.EntityID).Scan(&synced); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if synced {
+				if err := enqueueJob(ctx, tx, JobSyncPeriods, map[string]any{"workspace_id": e.WorkspaceID, "item_id": e.EntityID}, 5,
+					fmt.Sprintf("ps:%d", e.ID)); err != nil {
+					return err
+				}
+			}
+		}
+
 		if e.Source == "automation" || (e.Action != TriggerItemCreated && e.Action != TriggerItemUpdated && e.Action != TriggerItemOverdue) {
 			return nil
 		}

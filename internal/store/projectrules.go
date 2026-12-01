@@ -53,6 +53,13 @@ type PeriodsConfig struct {
 	GroupField string      `json:"group_field"`
 	Columns    []string    `json:"columns"`
 	Map        []PeriodMap `json:"map,omitempty"`
+	// Sync (ADR-0080): the row is the source. The map's row fields are
+	// copied to the row's current period item of each group (created when
+	// missing) and the table shows the row's own values, not an overlay.
+	Sync bool `json:"sync,omitempty"`
+	// End (with Sync): the period item's end date field. A row end date
+	// later than the current period's starts the next period.
+	End string `json:"end,omitempty"`
 }
 
 // PeriodMap is one overlaid column (ADR-0077).
@@ -318,6 +325,17 @@ func (s *Store) checkPeriods(ctx context.Context, wsID, projectID uuid.UUID, p *
 	}
 	for k := range froms {
 		if err := s.checkRuleFields(ctx, wsID, "periods.map", []string{k}, 1, ""); err != nil {
+			return err
+		}
+	}
+	if p.Sync && len(p.Map) == 0 {
+		return invalid("periods.sync", "needs a map")
+	}
+	if p.End != "" {
+		if !p.Sync || !froms[p.End] {
+			return invalid("periods.end", "must be a mapped period field of a synced config")
+		}
+		if err := s.checkRuleFields(ctx, wsID, "periods.end", []string{p.End}, 1, FieldDate); err != nil {
 			return err
 		}
 	}

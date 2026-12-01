@@ -64,6 +64,7 @@ func (e *Engine) Handlers() map[string]worker.Handler {
 		store.JobCreateNotifications: e.createNotifications,
 		store.JobDateReminderMail:    e.dateReminderMail,
 		store.JobAnniversaryMail:     e.anniversaryMail,
+		store.JobSyncPeriods:         e.syncPeriods,
 	}
 }
 

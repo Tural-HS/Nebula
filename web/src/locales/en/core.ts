@@ -48,6 +48,9 @@ export const t = {
 
   items: "Items",
   newItem: "New item",
+  newOfType: (type: string) => `New ${type.toLocaleLowerCase("en")}`,
+  addRowHint: "Enter to create · Esc to close",
+  fullForm: "Full form",
   title: "Title",
   type: "Type",
   status: "Status",

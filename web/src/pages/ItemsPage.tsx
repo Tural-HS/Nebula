@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
-import { useAssignable, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
+import { useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
 import { Layout } from "../components/Layout";
@@ -31,6 +31,7 @@ import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
 import { tf } from "../i18n-formulas";
 import { emptyState, filtersOf, hasState, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
+import { AddRow } from "../components/AddRow";
 import { CreateItemDialog } from "./CreateItemDialog";
 import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
@@ -93,6 +94,7 @@ export function ItemsPage() {
   const members = useMembers(ws);
   const fieldDefs = useFields(ws);
   const types = useItemTypes(ws);
+  const createItem = useCreateItem(ws, project);
   const views = useViews(ws, project);
   const filters = useMemo(() => filtersOf(state, q), [state, q]);
   const items = useItems(ws, project, filters, view === "table");
@@ -132,7 +134,9 @@ export function ItemsPage() {
   const periodsConfig = rules.data?.periods ?? null;
   // With a column map (ADR-0077) the table keeps its layout: year 1 is the
   // default and only the mapped cells change from year to year.
-  const overlayMode = (periodsConfig?.map?.length ?? 0) > 0;
+  // A synced config (ADR-0080) feeds the periods from the row: the table
+  // shows the row's own values, the year tabs the period history.
+  const overlayMode = (periodsConfig?.map?.length ?? 0) > 0 && !periodsConfig?.sync;
   const year = periodsConfig ? yearOf(params.get("year"), overlayMode) : 0;
   const periodTable = usePeriodTable(ws, project, periodsConfig !== null);
   const periodProjectKey = projects.data?.find((p) => p.id === periodsConfig?.project)?.key ?? "";
@@ -224,6 +228,23 @@ export function ItemsPage() {
 
   const memberById = useMemo(() => new Map((members.data ?? []).map((m) => [m.user_id, m])), [members.data]);
   const all = useMemo(() => flattenPages(items.data?.pages ?? []), [items.data]);
+  // New rows are added at the end of the table on a desktop (a spreadsheet's
+  // last line), with the project's main type; phones keep the + button.
+  const mainType = types.data?.find((ty) => ty.key === (mainTypeKey(all) ?? "task"));
+  const addRow = canEdit && view === "table" && !compact && mainType !== undefined && !(year > 0 && periodsConfig && !overlayMode)
+    ? (
+      <AddRow
+        label={t.newOfType(mainType.name)}
+        busy={createItem.isPending}
+        onFull={() => { setCreating(true); }}
+        full={mainType.fields.some((f) => f.required)}
+        onCreate={(title) => createItem.mutateAsync({ title, type: mainType.key, fields: {} }).then(
+          (it) => { toast("success", t.created(it.key)); },
+          (err: unknown) => { toast("error", err instanceof ApiError ? `${tc.saveFailed}: ${err.message}` : tc.saveFailed); throw err; },
+        )}
+      />
+    )
+    : undefined;
   const assignable = useAssignable(ws, project);
   const today = todayIn(workspace.data?.timezone);
   const month = parseMonth(params.get("cal")) ?? monthOf(today);
@@ -464,7 +485,7 @@ export function ItemsPage() {
               </Link>
             ))
           )}
-          {canEdit && (
+          {canEdit && !addRow && (
             <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreating(true); }}>
               {compact ? <span aria-hidden className="text-lg leading-none">+</span> : t.newItem}
             </Button>
@@ -594,7 +615,10 @@ export function ItemsPage() {
                   <Button className="mt-3" onClick={() => { applyState({ ...clearFilters(), q: "" }); }}>{tlg.clearFilters}</Button>
                 </>
               ) : (
-                <p>{t.noItemsYet}</p>
+                <>
+                  <p>{t.noItemsYet}</p>
+                  {addRow && <div className="mx-auto mt-3 w-80 max-w-full rounded-md text-left ring-1 ring-zinc-200 dark:ring-zinc-800">{addRow}</div>}
+                </>
               )}
             </EmptyState>
           ) : (
@@ -628,6 +652,7 @@ export function ItemsPage() {
                   loadMore={() => void items.fetchNextPage()}
                   onOpen={(n) => { setParam("item", String(n)); }}
                   widthScope={`${ws}/${project}`}
+                  footer={addRow}
                   selection={tableSelection}
                   inline={inline}
                   filters={state.fields}

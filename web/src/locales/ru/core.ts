@@ -50,6 +50,9 @@ export const t = {
 
   items: "Задачи",
   newItem: "Новая задача",
+  newOfType: (type: string) => `Добавить: ${type.toLocaleLowerCase("ru")}`,
+  addRowHint: "Enter — создать · Esc — закрыть",
+  fullForm: "Полная форма",
   title: "Заголовок",
   type: "Тип",
   status: "Статус",

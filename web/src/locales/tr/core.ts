@@ -47,6 +47,9 @@ export const t = {
 
   items: "Görevler",
   newItem: "Yeni görev",
+  newOfType: (type: string) => `Yeni ${type.toLocaleLowerCase("tr")}`,
+  addRowHint: "Enter — oluştur · Esc — kapat",
+  fullForm: "Ayrıntılı form",
   title: "Başlık",
   type: "Tür",
   status: "Durum",

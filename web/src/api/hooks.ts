@@ -438,6 +438,10 @@ export interface PeriodsConfig {
   columns: string[];
   /** Row columns overlaid with a period field per year (ADR-0077). */
   map?: { field: string; group: string; from: string }[];
+  /** The row feeds its period items; the table shows the row (ADR-0080). */
+  sync?: boolean;
+  /** With sync: the period's end date field. */
+  end?: string;
 }
 
 export interface PeriodCell {

@@ -98,7 +98,7 @@ test.describe("on a desktop", () => {
   test("exports the filtered table as CSV and Excel", async ({ page }) => {
     // A search and the amount column: the export follows the table.
     await page.goto(`${seed.url}?q=Kassa&cols=key,title,field.amount`);
-    await expect(page.getByRole("row")).toHaveCount(4); // header, 2 rows, totals
+    await expect(page.getByRole("row")).toHaveCount(5); // header, 2 rows, add row, totals
     await page.locator("summary", { hasText: "İxrac" }).click();
     const csv = await download(page, () => page.getByRole("button", { name: "CSV" }).click());
     expect(csv.file.suggestedFilename()).toBe(`Keyfiyyət-${today()}.csv`);

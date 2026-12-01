@@ -1,4 +1,4 @@
-import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
+import { apiAs, authFile, expect, seedWorkspace, test, type Seed, newItemControl } from "./fixtures";
 
 // Ledger records (imported customer cards): number units, the key facts card,
 // tap-to-call phone numbers, folded empty sections and the pinned title.
@@ -152,7 +152,7 @@ test.describe("item menu and skip link", () => {
     await expect(page.getByRole("row").filter({ hasText: "Silinəcək qeyd" })).toHaveCount(0);
 
     await page.goto(seed.url);
-    await expect(page.getByRole("button", { name: "Yeni tapşırıq" })).toBeVisible();
+    await expect(newItemControl(page)).toBeVisible();
     await page.locator("body").focus();
     await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: "Məzmuna keç" });

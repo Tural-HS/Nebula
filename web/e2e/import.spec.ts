@@ -1,4 +1,4 @@
-import { apiAs, authFile, expect, seedWorkspace, test, type Seed, projectLink } from "./fixtures";
+import { apiAs, authFile, expect, seedWorkspace, test, type Seed, projectLink, newItemControl } from "./fixtures";
 
 test.use({ storageState: authFile("alice") });
 
@@ -52,7 +52,7 @@ test.describe("as a member", () => {
   test.use({ storageState: authFile("bob") });
   test("members see no import entry", async ({ page }) => {
     await page.goto(seed.url);
-    await expect(page.getByRole("button", { name: "Yeni tapşırıq" })).toBeVisible();
+    await expect(newItemControl(page)).toBeVisible();
     // The project menu exists for members (Təkrarlanan), without the import entry.
     await page.getByLabel("Digər əməliyyatlar").click();
     await expect(page.getByRole("link", { name: "Təkrarlanan" })).toBeVisible();

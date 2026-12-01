@@ -139,3 +139,17 @@ export async function projectLink(page: Page, name: string): Promise<void> {
   if (!(await link.isVisible())) await page.getByLabel("Digər əməliyyatlar").click();
   await link.click();
 }
+
+/** The control that adds an item: the table's add row on a desktop, the + button on phones. */
+export function newItemControl(page: Page) {
+  return page.locator("[data-add-row]").or(page.getByRole("button", { name: "Yeni tapşırıq", exact: true }));
+}
+
+/** Opens the full new item form (type, assignee, due date, required fields). */
+export async function openNewItemForm(page: Page): Promise<void> {
+  await newItemControl(page).first().click();
+  const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
+  const full = page.getByRole("button", { name: "Ətraflı forma" });
+  await expect(dialog.or(full)).toBeVisible();
+  if (await full.isVisible()) await full.click();
+}

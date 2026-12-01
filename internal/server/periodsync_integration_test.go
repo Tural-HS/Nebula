@@ -1,0 +1,153 @@
+package server
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// Period sync (ADR-0080): a lease row (LEAS) is the source of its policy
+// items (ACME): created, updated, renewed one-way from the row.
+func TestPeriodSync(t *testing.T) {
+	e := newP1Env(t)
+	e.setup()
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/projects", map[string]any{"key": "LEAS", "name": "Leases"})
+	leas := "/api/v1/workspaces/acme/projects/LEAS/items"
+	sel := func(key string, labels ...string) map[string]string {
+		var choices []any
+		for _, l := range labels {
+			choices = append(choices, map[string]any{"label": l})
+		}
+		b := e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": key, "name": key, "type": "select", "options": map[string]any{"choices": choices}}).Body
+		ids := map[string]string{}
+		for _, c := range b["options"].(map[string]any)["choices"].([]any) {
+			m := c.(map[string]any)
+			ids[m["label"].(string)] = m["id"].(string)
+		}
+		return ids
+	}
+	kind := sel("kind", "KASKO", "MTPL")
+	pIns := sel("p_ins", "Qala", "Ateshgah")
+	kIns := sel("k_ins", "Qala", "Ateshgah")
+	mIns := sel("m_ins", "Ateshgah", "Qala")
+	for _, f := range []map[string]any{{"key": "p_end", "name": "End", "type": "date"}, {"key": "k_end", "name": "KASKO end", "type": "date"}} {
+		e.must(201, "alice", "POST", fieldsPath, f)
+	}
+	for _, k := range []string{"kind", "p_ins", "p_end", "k_ins", "m_ins", "k_end"} {
+		e.must(200, "alice", "PUT", bindPath("task", k), map[string]any{})
+	}
+	acmeID := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/projects/ACME", nil).Body["id"]
+	rules := "/api/v1/workspaces/acme/projects/LEAS/rules"
+	cfg := map[string]any{"project": acmeID, "group_field": "kind", "columns": []string{"p_ins", "p_end"}, "sync": true, "end": "p_end",
+		"map": []any{
+			map[string]any{"field": "k_end", "group": kind["KASKO"], "from": "p_end"},
+			map[string]any{"field": "k_ins", "group": kind["KASKO"], "from": "p_ins"},
+			map[string]any{"field": "m_ins", "group": kind["MTPL"], "from": "p_ins"},
+		}}
+	bad := map[string]any{}
+	for k, v := range cfg {
+		bad[k] = v
+	}
+	bad["end"] = "k_end" // not a mapped period field
+	e.must(422, "alice", "PUT", rules, map[string]any{"periods": bad})
+	e.must(200, "alice", "PUT", rules, map[string]any{"periods": cfg})
+
+	policies := func() []map[string]any {
+		var out []map[string]any
+		for _, it := range e.must(200, "alice", "GET", items, nil).Body["items"].([]any) {
+			out = append(out, it.(map[string]any))
+		}
+		return out
+	}
+	ofKind := func(k string) []map[string]any {
+		var out []map[string]any
+		for _, p := range policies() {
+			if p["fields"].(map[string]any)["kind"] == kind[k] {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+
+	lease := e.must(201, "alice", "POST", leas, map[string]any{"title": "Lease 1", "fields": map[string]any{"k_end": "2026-12-31", "k_ins": kIns["Qala"]}}).Body
+	e.drain()
+	t.Run("a new row creates only the periods it has values for", func(t *testing.T) {
+		k := ofKind("KASKO")
+		if len(k) != 1 || len(ofKind("MTPL")) != 0 {
+			t.Fatalf("policies: %v", policies())
+		}
+		f := k[0]["fields"].(map[string]any)
+		if f["p_end"] != "2026-12-31" || f["p_ins"] != pIns["Qala"] || k[0]["title"] != "Lease 1" {
+			t.Fatalf("KASKO policy: %v %v", k[0]["title"], f)
+		}
+		if n := e.count(`SELECT count(*) FROM item_links WHERE target_id = $1::uuid AND type = 'relates'`, lease["id"]); n != 1 {
+			t.Fatalf("links: %d", n)
+		}
+	})
+
+	t.Run("a row edit updates the current period, a select moves by label", func(t *testing.T) {
+		e.must(200, "alice", "PATCH", leas+"/1", map[string]any{"version": 1, "fields": map[string]any{"k_ins": kIns["Ateshgah"], "m_ins": mIns["Qala"]}})
+		e.drain()
+		k := ofKind("KASKO")
+		if len(k) != 1 || k[0]["fields"].(map[string]any)["p_ins"] != pIns["Ateshgah"] {
+			t.Fatalf("KASKO after edit: %v", k)
+		}
+		m := ofKind("MTPL")
+		if len(m) != 1 || m[0]["fields"].(map[string]any)["p_ins"] != pIns["Qala"] {
+			t.Fatalf("MTPL: %v", m)
+		}
+	})
+
+	t.Run("a later end date starts the next period", func(t *testing.T) {
+		e.must(200, "alice", "PATCH", leas+"/1", map[string]any{"version": 2, "fields": map[string]any{"k_end": "2027-12-31"}})
+		e.drain()
+		k := ofKind("KASKO")
+		if len(k) != 2 {
+			t.Fatalf("KASKO periods: %v", k)
+		}
+		var open, closed int
+		for _, p := range k {
+			cat := p["status"].(map[string]any)["category"]
+			end := p["fields"].(map[string]any)["p_end"]
+			switch {
+			case cat == "done" && end == "2026-12-31":
+				closed++
+			case cat == "todo" && end == "2027-12-31":
+				open++
+			}
+		}
+		if open != 1 || closed != 1 {
+			t.Fatalf("periods: %v", k)
+		}
+		pt := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/projects/LEAS/periods", nil).Body
+		if pt["years"] != 2.0 {
+			t.Fatalf("years: %v", pt["years"])
+		}
+	})
+
+	t.Run("a resync changes nothing", func(t *testing.T) {
+		var ws uuid.UUID
+		if err := e.pool.QueryRow(context.Background(), `SELECT workspace_id FROM items WHERE id = $1::uuid`, lease["id"]).Scan(&ws); err != nil {
+			t.Fatal(err)
+		}
+		n, err := e.st.SyncPeriods(context.Background(), ws, uuid.MustParse(lease["id"].(string)))
+		if err != nil || n != 0 {
+			t.Fatalf("resync: %d %v", n, err)
+		}
+	})
+
+	t.Run("period edits never flow back", func(t *testing.T) {
+		k := ofKind("KASKO")
+		for _, p := range k {
+			if p["status"].(map[string]any)["category"] == "todo" {
+				e.must(200, "alice", "PATCH", items+"/"+strconv.Itoa(int(p["number"].(float64))), map[string]any{"version": p["version"], "fields": map[string]any{"p_ins": pIns["Qala"]}})
+			}
+		}
+		e.drain()
+		if f := e.must(200, "alice", "GET", leas+"/1", nil).Body["fields"].(map[string]any); f["k_ins"] != kIns["Ateshgah"] {
+			t.Fatalf("row changed: %v", f)
+		}
+	})
+}

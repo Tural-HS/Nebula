@@ -1,4 +1,4 @@
-import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
+import { apiAs, authFile, expect, seedWorkspace, test, type Seed, newItemControl } from "./fixtures";
 
 test.use({ storageState: authFile("bob") });
 
@@ -13,7 +13,7 @@ test.beforeAll(async () => {
 test("a guest can read but not change anything", async ({ page }) => {
   await page.goto(seed.url);
   await expect(page.getByRole("row").filter({ hasText: "Yalnız oxumaq üçün" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Yeni tapşırıq" })).toHaveCount(0);
+  await expect(newItemControl(page)).toHaveCount(0);
   await expect(page.getByText("yalnız oxuma hüququnuz var")).toBeVisible();
 
   await page.goto(seed.url + "?item=1");

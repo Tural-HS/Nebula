@@ -1,4 +1,4 @@
-import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
+import { apiAs, authFile, expect, seedWorkspace, test, type Seed, openNewItemForm } from "./fixtures";
 
 test.use({ storageState: authFile("alice") });
 
@@ -37,7 +37,7 @@ test("admin configures a required field and an automation; both take effect", as
 
   // 4. The UI enforces the required field when creating a bug.
   await page.goto(seed.url);
-  await page.getByRole("button", { name: "Yeni tapşırıq" }).click();
+  await openNewItemForm(page);
   const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
   await dialog.getByLabel("Başlıq").fill("Prod çökdü");
   await dialog.getByLabel("Tip").selectOption({ label: "Bug" });
