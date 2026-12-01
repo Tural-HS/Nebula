@@ -12,3 +12,27 @@ vulnerabilities:
       Caddy master already has x/net v0.62.0. If there is no release by 2026-12-15, build Caddy v2.11.9
       with xcaddy and `--replace golang.org/x/net=golang.org/x/net@v0.62.0` instead of extending this.
     expired_at: 2026-12-31
+  - id: CVE-2026-119373
+    statement: >-
+      sqlite-libs 3.34.1-11.el9_8 in the Keycloak 26.8.2 base image (UBI9-micro, no package manager; the
+      fix 3.34.1-12.el9_9 is not in any Keycloak image yet, latest 26.8.2-3 of 2026-11-19). Only rpm uses
+      sqlite there; Keycloak (Java, PostgreSQL) never opens SQLite files and the container is read-only
+      without a shell. Remove when quay.io/keycloak/keycloak ships a rebuild with sqlite-libs >= 12.el9_9
+      (repin the digest in deploy/production/keycloak/Dockerfile). Accepted 2026-12-01.
+    expired_at: 2026-12-15
+  - id: CVE-2026-119379
+    statement: >-
+      sqlite-libs 3.34.1-11.el9_8 in the Keycloak 26.8.2 base image (UBI9-micro, no package manager; the
+      fix 3.34.1-12.el9_9 is not in any Keycloak image yet, latest 26.8.2-3 of 2026-11-19). Only rpm uses
+      sqlite there; Keycloak (Java, PostgreSQL) never opens SQLite files and the container is read-only
+      without a shell. Remove when quay.io/keycloak/keycloak ships a rebuild with sqlite-libs >= 12.el9_9
+      (repin the digest in deploy/production/keycloak/Dockerfile). Accepted 2026-12-01.
+    expired_at: 2026-12-15
+  - id: CVE-2026-119586
+    statement: >-
+      sqlite-libs 3.34.1-11.el9_8 in the Keycloak 26.8.2 base image (UBI9-micro, no package manager; the
+      fix 3.34.1-12.el9_9 is not in any Keycloak image yet, latest 26.8.2-3 of 2026-11-19). Only rpm uses
+      sqlite there; Keycloak (Java, PostgreSQL) never opens SQLite files and the container is read-only
+      without a shell. Remove when quay.io/keycloak/keycloak ships a rebuild with sqlite-libs >= 12.el9_9
+      (repin the digest in deploy/production/keycloak/Dockerfile). Accepted 2026-12-01.
+    expired_at: 2026-12-15
