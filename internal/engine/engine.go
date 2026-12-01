@@ -575,6 +575,17 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 		}
 	}
 
+	// create_linked (ADR-0079): items in other projects linked to the new
+	// item, e.g. a lease's KASKO and MTPL policies.
+	for _, a := range rule.Actions {
+		if a.Type != store.ActionCreateLinked || ev.Action != store.TriggerItemCreated {
+			continue
+		}
+		if err := e.createLinked(actx, log, wsID, item, a); err != nil {
+			return err
+		}
+	}
+
 	for i, a := range rule.Actions {
 		if a.Type != store.ActionSendEmail {
 			continue

@@ -235,7 +235,7 @@ func (s *Store) AddItemLink(ctx context.Context, p AddLinkParams) (ItemLink, err
 			}
 			return err
 		}
-		if err := linkEvents(ctx, tx, p.WorkspaceID, p.Viewer.UserID, "link.added", id, stored, src, dst, nil); err != nil {
+		if err := linkEvents(ctx, tx, p.WorkspaceID, p.Viewer.UserID, "link.added", id, stored, src, dst); err != nil {
 			return err
 		}
 		link, err = scanLink(tx.QueryRow(ctx, linkSelect+`l.id = $3`, p.WorkspaceID, item.id, id))
@@ -251,16 +251,13 @@ func (s *Store) AddItemLink(ctx context.Context, p AddLinkParams) (ItemLink, err
 // copied into the payload: events reach webhooks and feeds of people who
 // may not see the other item; feeds resolve them per viewer (ItemActivity).
 func linkEvents(ctx context.Context, tx pgx.Tx, wsID, actorID uuid.UUID, action string, linkID uuid.UUID,
-	stored string, src, dst uuid.UUID, extra map[string]any) error {
+	stored string, src, dst uuid.UUID) error {
 	for _, side := range []struct {
 		item, other uuid.UUID
 		isSource    bool
 	}{{src, dst, true}, {dst, src, false}} {
 		payload := map[string]any{"link_id": linkID, "type": seenFrom(stored, side.isSource), "other_item_id": side.other,
 			"source": side.isSource}
-		for k, v := range extra {
-			payload[k] = v
-		}
 		if err := appendEvent(ctx, tx, wsID, actorID, "item", side.item, action, payload); err != nil {
 			return err
 		}
@@ -290,7 +287,7 @@ func (s *Store) RemoveItemLink(ctx context.Context, wsID, projectID uuid.UUID, n
 		if err != nil {
 			return err
 		}
-		return linkEvents(ctx, tx, wsID, v.UserID, "link.removed", linkID, stored, src, dst, nil)
+		return linkEvents(ctx, tx, wsID, v.UserID, "link.removed", linkID, stored, src, dst)
 	})
 }
 

@@ -24,11 +24,12 @@ const (
 
 // Action types.
 const (
-	ActionSetStatus   = "set_status"
-	ActionSetAssignee = "set_assignee"
-	ActionSetField    = "set_field"
-	ActionSendEmail   = "send_email"
-	ActionCopyFields  = "copy_fields" // ADR-0056
+	ActionSetStatus    = "set_status"
+	ActionSetAssignee  = "set_assignee"
+	ActionSetField     = "set_field"
+	ActionSendEmail    = "send_email"
+	ActionCopyFields   = "copy_fields"   // ADR-0056
+	ActionCreateLinked = "create_linked" // ADR-0079
 )
 
 const (
@@ -62,6 +63,7 @@ type Condition struct {
 //	{"type": "set_field", "key": "severity", "value": "c1"}
 //	{"type": "send_email", "to": ["assignee", "reporter", "ops@example.com"], "subject": "...", "body": "..."}
 //	{"type": "copy_fields", "project": "MAH", "match": "nv_number", "fields": ["balance", "monthly_payment"]}
+//	{"type": "create_linked", "project": "SIG", "key": "policy_kind", "value": "<choice id>", "fields": ["nv_number"]}
 type Action struct {
 	Type     string          `json:"type"`
 	StatusID *uuid.UUID      `json:"status_id,omitempty"`
@@ -176,6 +178,8 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			dup += ":" + a.Key
 		case ActionCopyFields:
 			dup += ":" + a.Project // one copy per target project
+		case ActionCreateLinked:
+			dup += ":" + a.Project + ":" + a.Key + ":" + string(a.Value) // one item per kind
 		}
 		if a.Type != ActionSendEmail && seen[dup] {
 			return invalid(path, "duplicate %s action", a.Type)
@@ -263,8 +267,12 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			if err := validateCopyFields(ctx, q, wsID, path, a); err != nil {
 				return err
 			}
+		case ActionCreateLinked:
+			if err := validateCreateLinked(ctx, q, wsID, path, in.Trigger, a); err != nil {
+				return err
+			}
 		default:
-			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields")
+			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked")
 		}
 	}
 	return nil

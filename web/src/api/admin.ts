@@ -108,7 +108,7 @@ export interface Condition {
 }
 
 export interface RuleAction {
-  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields";
+  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked";
   status_id?: string;
   user_id?: string | null;
   key?: string;
@@ -116,7 +116,9 @@ export interface RuleAction {
   to?: string[];
   subject?: string;
   body?: string;
-  /** copy_fields (ADR-0056): target project key, match field, copied fields. */
+  /** copy_fields (ADR-0056): target project key, match field, copied fields;
+   * create_linked (ADR-0079): target project key and copied fields, with
+   * key/value the fixed field of the new item. */
   project?: string;
   match?: string;
   fields?: string[];

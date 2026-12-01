@@ -310,7 +310,7 @@ func linkRenewal(ctx context.Context, tx pgx.Tx, ws, oldID, succ uuid.UUID) erro
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		if err := linkEvents(ctx, tx, ws, uuid.Nil, "link.added", id, LinkRelates, succ, other, nil); err != nil {
+		if err := linkEvents(ctx, tx, ws, uuid.Nil, "link.added", id, LinkRelates, succ, other); err != nil {
 			return err
 		}
 	}

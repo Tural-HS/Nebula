@@ -198,26 +198,9 @@ func (s *Store) CreateCopyTarget(ctx context.Context, wsID, projectID uuid.UUID,
 		if exists {
 			return nil
 		}
-		var typeKey string
-		err := tx.QueryRow(ctx, `SELECT t.key FROM items i JOIN item_types t ON t.id = i.item_type_id
-			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL AND t.archived_at IS NULL
-			GROUP BY t.key ORDER BY count(*) DESC, t.key LIMIT 1`, wsID, projectID).Scan(&typeKey)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		bound := map[string]bool{}
-		rows, err := tx.Query(ctx, `SELECT f.key FROM item_type_fields b
-			JOIN item_types t ON t.id = b.item_type_id JOIN field_definitions f ON f.id = b.field_id
-			WHERE t.workspace_id = $1 AND t.key = COALESCE(NULLIF($2, ''), 'task') AND f.archived_at IS NULL`, wsID, typeKey)
+		typeKey, bound, err := targetType(ctx, tx, wsID, projectID)
 		if err != nil {
 			return err
-		}
-		keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		for _, k := range keys {
-			bound[k] = true
 		}
 		values := map[string]json.RawMessage{}
 		for _, k := range append([]string{match}, fields...) {
@@ -238,4 +221,32 @@ func (s *Store) CreateCopyTarget(ctx context.Context, wsID, projectID uuid.UUID,
 		return err
 	})
 	return item, created, err
+}
+
+// targetType is the item type an automation creates items of in a project:
+// the one most of its live items have (empty: the workspace default), and
+// the fields that type uses.
+func targetType(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID) (string, map[string]bool, error) {
+	var typeKey string
+	err := tx.QueryRow(ctx, `SELECT t.key FROM items i JOIN item_types t ON t.id = i.item_type_id
+		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL AND t.archived_at IS NULL
+		GROUP BY t.key ORDER BY count(*) DESC, t.key LIMIT 1`, wsID, projectID).Scan(&typeKey)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT f.key FROM item_type_fields b
+		JOIN item_types t ON t.id = b.item_type_id JOIN field_definitions f ON f.id = b.field_id
+		WHERE t.workspace_id = $1 AND t.key = COALESCE(NULLIF($2, ''), 'task') AND f.archived_at IS NULL`, wsID, typeKey)
+	if err != nil {
+		return "", nil, err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", nil, err
+	}
+	bound := map[string]bool{}
+	for _, k := range keys {
+		bound[k] = true
+	}
+	return typeKey, bound, nil
 }

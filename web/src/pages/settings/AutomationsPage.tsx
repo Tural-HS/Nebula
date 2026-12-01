@@ -78,7 +78,7 @@ function Automations({ ws }: { ws: string }) {
             </label>
             <span className="font-medium">{r.name}</span>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              {ta.triggers[r.trigger]} · {r.conditions.length} / {r.actions.map((a) => (a.type === "copy_fields" ? `${ta.actionTypes[a.type]} (${copySummary(a.project, a.fields, fieldName)})` : ta.actionTypes[a.type])).join(", ")}
+              {ta.triggers[r.trigger]} · {r.conditions.length} / {r.actions.map((a) => (a.type === "copy_fields" || a.type === "create_linked" ? `${ta.actionTypes[a.type]} (${copySummary(a.project, a.type === "create_linked" ? [a.key ?? ""] : a.fields, fieldName)})` : ta.actionTypes[a.type])).join(", ")}
             </span>
             <span className="ml-auto flex gap-2">
               <Button variant="ghost" onClick={() => { setEditing(r); }}>{ta.editRule}</Button>
@@ -161,6 +161,8 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
           return { type: "send_email", to: recipients(a.to), subject: a.subject, body: a.body };
         case "copy_fields":
           return { type: "copy_fields", project: a.project, match: a.match, fields: a.fields.filter((k) => k !== a.match), ...(a.create ? { create: true } : {}) };
+        case "create_linked":
+          return { type: "create_linked", project: a.project, key: a.key, value: fieldValue(fieldByKey.get(a.key), a.text), fields: a.fields.filter((k) => k !== a.key) };
       }
     }),
   });
@@ -258,6 +260,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
                 </>
               )}
               {a.type === "copy_fields" && <CopyFieldsEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
+              {a.type === "create_linked" && <CreateLinkedEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "send_email" && (
                 <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
                   <Input aria-label={ta.emailTo} placeholder={ta.emailToHint} value={a.to} onChange={(e) => { setActs(update(acts, i, { to: e.target.value })); }} />
@@ -335,6 +338,55 @@ function CopyFieldsEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onCha
         {ta.copyCreate}
       </label>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.copyHint}</p>
+    </div>
+  );
+}
+
+/** create_linked (ADR-0079): target project, the new item's fixed field
+ * value and the fields copied to it. */
+function CreateLinkedEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onChange: (patch: Partial<ActRow>) => void }) {
+  const copyable = copyableFields(ctx.fields, row.key);
+  const full = row.fields.length >= MAX_COPY_FIELDS;
+  return (
+    <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.copyProject}
+          <Select value={row.project} className="w-56" onChange={(e) => { onChange({ project: e.target.value }); }}>
+            <option value="">—</option>
+            {ctx.projects.map((p) => <option key={p.key} value={p.key}>{`${p.key} · ${p.name}`}</option>)}
+          </Select>
+        </label>
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.linkedKey}
+          <Select value={row.key} className="w-56" onChange={(e) => { onChange({ key: e.target.value, text: "", fields: row.fields.filter((k) => k !== e.target.value) }); }}>
+            <option value="">—</option>
+            {ctx.fields.filter((f) => !f.archived && f.type !== "formula").map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
+          </Select>
+        </label>
+        {row.key && (
+          <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            {ta.linkedValue}
+            <ValueInput field={"fields." + row.key} value={row.text} ctx={ctx} onChange={(v) => { onChange({ text: v }); }} />
+          </div>
+        )}
+      </div>
+      <fieldset>
+        <legend className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">{ta.linkedFields} ({row.fields.length}/{MAX_COPY_FIELDS})</legend>
+        <div className="flex max-h-48 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">
+          {copyable.map((f) => {
+            const checked = row.fields.includes(f.key);
+            return (
+              <label key={f.key} className="flex items-center gap-1.5 text-sm">
+                <input type="checkbox" className="accent-brand-600" checked={checked} disabled={!checked && full}
+                  onChange={() => { onChange({ fields: toggleKey(row.fields, f.key) }); }} />
+                {f.name}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.linkedHint}</p>
     </div>
   );
 }
