@@ -7,17 +7,21 @@ import { useToast } from "../components/toast-context";
 import { Button, Dialog, FieldError, Input, Label, Select } from "../components/ui";
 import { t } from "../i18n";
 
-export function CreateItemDialog({ ws, project, open, onClose, onCreated }: {
+export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType }: {
   ws: string; project: string; open: boolean; onClose: () => void; onCreated: (item: Item) => void;
+  /** The type a new item starts with: the project's main one (default: task). */
+  defaultType?: string | undefined;
 }) {
   return (
     <Dialog open={open} onClose={onClose} title={t.newItem}>
-      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} />
+      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} />
     </Dialog>
   );
 }
 
-function CreateItemForm({ ws, project, onClose, onCreated }: { ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void }) {
+function CreateItemForm({ ws, project, onClose, onCreated, defaultType }: {
+  ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string;
+}) {
   const types = useItemTypes(ws);
   const members = useMembers(ws);
   const assignable = useAssignable(ws, project);
@@ -25,7 +29,7 @@ function CreateItemForm({ ws, project, onClose, onCreated }: { ws: string; proje
   const create = useCreateItem(ws, project);
   const toast = useToast();
   const [title, setTitle] = useState("");
-  const [typeKey, setTypeKey] = useState("task");
+  const [typeKey, setTypeKey] = useState(defaultType);
   const [assignee, setAssignee] = useState("");
   const [due, setDue] = useState("");
   const [values, setValues] = useState<Record<string, FieldValue>>({});

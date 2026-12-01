@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Item, ItemType, Status } from "../api/types";
-import { buildColumns, columnCount, dropTargets, flattenPages, initials, otherColumn, pickTargetStatus, typesInUse, type BoardColumn } from "./board";
+import { buildColumns, columnCount, dropTargets, flattenPages, initials, mainTypeKey, otherColumn, pickTargetStatus, typesInUse, type BoardColumn } from "./board";
 
 const todo: Status = { id: "s-todo", name: "To Do", category: "todo" };
 const prog: Status = { id: "s-prog", name: "In Progress", category: "in_progress" };
@@ -146,5 +146,15 @@ describe("typesInUse", () => {
   it("shows every type for an empty project or before counts load", () => {
     expect(typesInUse([bugType, taskType], {})).toEqual([bugType, taskType]);
     expect(typesInUse([bugType, taskType], undefined)).toEqual([bugType, taskType]);
+  });
+});
+
+describe("mainTypeKey", () => {
+  const it_ = (key: string) => ({ type: { key } });
+  it("picks the type most items have", () => {
+    expect(mainTypeKey([it_("task"), it_("lizinq"), it_("lizinq")])).toBe("lizinq");
+  });
+  it("is undefined for an empty project", () => {
+    expect(mainTypeKey([])).toBeUndefined();
   });
 });

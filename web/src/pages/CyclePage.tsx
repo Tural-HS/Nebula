@@ -45,7 +45,7 @@ export function CyclePage() {
       ]}
     >
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-5xl p-4 md:p-6">
+        <div className={cn("mx-auto p-4 md:p-6", month ? "max-w-none" : "max-w-5xl")}>
           <h1 className="text-lg font-semibold">{tcy.title}</h1>
           <p className="mt-1 mb-6 max-w-3xl text-sm text-zinc-500 dark:text-zinc-400">{tcy.intro}</p>
           {body}
@@ -54,6 +54,9 @@ export function CyclePage() {
     </Layout>
   );
 }
+
+/** A month table cell: one line, the row's hover and divider. */
+const CELL = "border-b border-zinc-200 px-3 py-1.5 whitespace-nowrap group-hover:bg-zinc-50 dark:border-zinc-800 dark:group-hover:bg-zinc-800";
 
 /** Fields a close can work on: active and not computed. */
 function usableFields(fields: FieldDefinition[] | undefined): FieldDefinition[] {
@@ -393,33 +396,35 @@ function Snapshot({ ws, project, period, onBack }: { ws: string; project: string
           <DownloadButton ws={ws} project={project} period={period} format="csv" />
         </span>
       </div>
-      <div className="overflow-x-auto rounded-xl ring-1 ring-zinc-200 dark:ring-zinc-800">
-        <table className="min-w-full text-sm">
-          <thead className="bg-zinc-100 text-left text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+      {/* The month table scrolls both ways inside the page; the header row
+          and the name column stay in view (a name is never broken mid-word). */}
+      <div className="max-h-[calc(100dvh-13rem)] overflow-auto rounded-xl ring-1 ring-zinc-200 dark:ring-zinc-800">
+        <table className="min-w-full border-separate border-spacing-0 text-sm">
+          <thead className="sticky top-0 z-20 bg-zinc-100 text-left text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
             <tr>
-              <th scope="col" className="px-2 py-1.5 font-medium">{tcy.key}</th>
-              <th scope="col" className="sticky left-0 bg-zinc-100 px-2 py-1.5 font-medium dark:bg-zinc-800">{tcy.name}</th>
-              <th scope="col" className="px-2 py-1.5 font-medium">{tcy.status}</th>
-              {cols.map((f) => <th key={f.key} scope="col" className={cn("px-2 py-1.5 font-medium whitespace-nowrap", f.type === "number" && "text-right")}>{f.name}</th>)}
+              <th scope="col" className="sticky left-0 z-10 min-w-56 border-r border-zinc-200 bg-zinc-100 px-3 py-2 font-medium dark:border-zinc-700 dark:bg-zinc-800">{tcy.name}</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">{tcy.key}</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">{tcy.status}</th>
+              {cols.map((f) => <th key={f.key} scope="col" className={cn("px-3 py-2 font-medium whitespace-nowrap", f.type === "number" && "text-right")}>{f.name}</th>)}
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200 bg-white dark:divide-zinc-800 dark:bg-zinc-900">
+          <tbody className="bg-white dark:bg-zinc-900">
             {snap.data.items.map((r) => (
-              <tr key={r.number}>
-                <td className="px-2 py-1 text-xs text-zinc-500 tabular-nums">{project}-{r.number}</td>
-                <th scope="row" className="sticky left-0 max-w-64 bg-white px-2 py-1 text-left font-normal [overflow-wrap:anywhere] dark:bg-zinc-900">{r.title}</th>
-                <td className="px-2 py-1 whitespace-nowrap">{r.status_name || statusName.get(r.status_id) || ""}</td>
-                {cols.map((f) => <td key={f.key} className={cn("px-2 py-1", f.type === "number" && "text-right whitespace-nowrap tabular-nums")}>{cell(f, r.fields[f.key])}</td>)}
+              <tr key={r.number} className="group">
+                <th scope="row" className="sticky left-0 z-10 max-w-80 min-w-56 border-r border-b border-zinc-200 bg-white px-3 py-1.5 text-left font-normal group-hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:group-hover:bg-zinc-800">{r.title}</th>
+                <td className={cn(CELL, "text-xs text-zinc-500 tabular-nums")}>{project}-{r.number}</td>
+                <td className={CELL}>{r.status_name || statusName.get(r.status_id) || ""}</td>
+                {cols.map((f) => <td key={f.key} className={cn(CELL, f.type === "number" && "text-right tabular-nums")}>{cell(f, r.fields[f.key])}</td>)}
               </tr>
             ))}
           </tbody>
           {cols.some((f) => f.type === "number") && (
-            <tfoot className="bg-zinc-50 font-semibold dark:bg-zinc-800/60">
+            <tfoot className="sticky bottom-0 z-20 bg-zinc-50 font-semibold dark:bg-zinc-800">
               <tr>
-                <td className="px-2 py-1.5" />
-                <th scope="row" className="sticky left-0 bg-zinc-50 px-2 py-1.5 text-left dark:bg-zinc-800">{tcy.total}</th>
+                <th scope="row" className="sticky left-0 z-10 border-r border-zinc-200 bg-zinc-50 px-3 py-2 text-left dark:border-zinc-700 dark:bg-zinc-800">{tcy.total}</th>
                 <td />
-                {cols.map((f) => <td key={f.key} className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{f.type === "number" ? withUnit(amountText(sum(f), f), f) : ""}</td>)}
+                <td />
+                {cols.map((f) => <td key={f.key} className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{f.type === "number" ? withUnit(amountText(sum(f), f), f) : ""}</td>)}
               </tr>
             </tfoot>
           )}

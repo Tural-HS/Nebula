@@ -21,7 +21,7 @@ import { tm } from "../i18n-mobile";
 import { tc } from "../i18n-calendar";
 import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
-import { flattenPages, typesInUse } from "../lib/board";
+import { flattenPages, mainTypeKey, typesInUse } from "../lib/board";
 import { SummaryBar } from "../components/SummaryBar";
 import { PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
 import { usePeriodSave } from "../components/usePeriodSave";
@@ -677,6 +677,7 @@ export function ItemsPage() {
         open={creating}
         onClose={() => { setCreating(false); }}
         onCreated={(it) => { setParam("item", String(it.number)); }}
+        defaultType={mainTypeKey(all)}
       />
     </Layout>
   );

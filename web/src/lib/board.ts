@@ -28,6 +28,19 @@ export function typesInUse(types: readonly ItemType[], byStatus: Readonly<Record
   return used.length > 0 ? used : types;
 }
 
+/** The item type most of the loaded items have: a new item of the project
+ * starts with it (a lease register creates leases, not tasks). */
+export function mainTypeKey(items: readonly { type: { key: string } }[]): string | undefined {
+  const counts = new Map<string, number>();
+  let best: string | undefined;
+  for (const it of items) {
+    const n = (counts.get(it.type.key) ?? 0) + 1;
+    counts.set(it.type.key, n);
+    if (best === undefined || n > (counts.get(best) ?? 0)) best = it.type.key;
+  }
+  return best;
+}
+
 /**
  * Builds the board's columns from the workspace's item types.
  *
