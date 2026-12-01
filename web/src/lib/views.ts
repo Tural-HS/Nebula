@@ -46,7 +46,7 @@ export const BUILTIN_COLUMNS = ["key", "title", "type", "status", "assignee", "d
 export type BuiltinColumn = (typeof BUILTIN_COLUMNS)[number];
 /** The table before saved views existed. */
 export const DEFAULT_COLUMNS: readonly string[] = ["key", "title", "type", "status", "assignee", "updated_at"];
-export const MAX_COLUMNS = 30;
+export const MAX_COLUMNS = 40;
 /** Number columns whose totals one request may ask for (server: store.MaxSumFields). */
 export const MAX_SUM_FIELDS = 10;
 

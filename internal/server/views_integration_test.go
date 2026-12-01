@@ -165,7 +165,7 @@ func TestSavedViewsValidation(t *testing.T) {
 	e.setup()
 	plan := e.viewSetup()
 	daveID := e.must(200, "dave", "GET", "/api/v1/me", nil).Body["id"].(string)
-	many := make([]string, 31)
+	many := make([]string, 41)
 	for i := range many {
 		many[i] = fmt.Sprintf("field.f%d", i)
 	}
