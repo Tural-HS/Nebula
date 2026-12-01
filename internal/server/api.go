@@ -74,6 +74,8 @@ func (a *api) routes(r chi.Router) {
 		a.invitationAdminRoutes(r)
 		r.Get("/", a.getWorkspace)
 		r.With(requireRole(store.RoleAdmin)).Patch("/", a.updateWorkspace)
+		r.With(requireRole(store.RoleAdmin)).Get("/notify-email", a.getNotifyEmail)
+		r.With(requireRole(store.RoleAdmin)).Put("/notify-email", a.putNotifyEmail)
 		a.workspaceLifecycleRoutes(r)
 		r.Get("/item-types", a.listItemTypes)
 		a.configRoutes(r)

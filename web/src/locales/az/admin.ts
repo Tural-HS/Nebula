@@ -58,6 +58,8 @@ export const ta = {
     digestHint: "Bu saatda bu gün son tarixi olan və gecikmiş tapşırıqların siyahısı webhook-lara (məs. Mattermost kanalına) göndərilir; layihəyə bağlı webhook yalnız öz layihələrini alır. Heç nə yoxdursa, heç nə göndərilmir.",
     digestDaysOff: "İstirahət günləri və bayramlarda da göndər",
     digestDaysOffHint: "Söndürülübsə, istirahət günlərində xülasə gəlmir. Hər iki halda istirahət gününə düşən son tarixlər bir gün əvvəl göstərilir.",
+    notifyEmail: "Bildiriş mailləri yalnız bu ünvana",
+    notifyEmailHint: "Doldurulsa, bütün bildiriş mailləri (xatırlatmalar, ad günləri, təyinatlar, qeyd edilmələr) yalnız bu ünvana gedir, şəxsi ünvanlara yox. Dəvət mailləri istisnadır. Boş = hər kəs öz ünvanına alır.",
   },
   roleHelp: "Qonaq: yalnız oxuyur · Üzv: tapşırıqlarla işləyir · Admin: ayarları idarə edir · Sahib: hər şey, sahib təyin etmək daxil",
   email: "Email",

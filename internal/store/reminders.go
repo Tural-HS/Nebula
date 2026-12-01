@@ -186,8 +186,35 @@ func (s *Store) runDateReminder(ctx context.Context, projectID uuid.UUID) (int, 
 			}
 		}
 		n = len(hits)
+		if n > 0 {
+			// One mail a day with all of them, to the workspace's
+			// notification address (ADR-0078); the job finds it at send time.
+			m := AnniversaryMail{WorkspaceID: wsID, FieldName: fieldName, On: today.Format(time.DateOnly)}
+			for _, h := range hits {
+				m.Items = append(m.Items, AnniversaryLine{ItemID: h.id, Date: h.date})
+			}
+			if err := enqueueJob(ctx, tx, JobAnniversaryMail, m, 8,
+				"anm:"+projectID.String()+":"+today.Format(time.DateOnly)); err != nil {
+				return err
+			}
+		}
 		_, err = tx.Exec(ctx, `UPDATE date_reminders SET last_sent = $2 WHERE project_id = $1`, projectID, today)
 		return err
 	})
 	return n, err
+}
+
+// AnniversaryMail is the payload of a JobAnniversaryMail job (ADR-0078):
+// one project's yearly dates of the day, e.g. its customers' birthdays.
+type AnniversaryMail struct {
+	WorkspaceID uuid.UUID         `json:"workspace_id"`
+	FieldName   string            `json:"field_name"`
+	On          string            `json:"on"`
+	Items       []AnniversaryLine `json:"items"`
+}
+
+// AnniversaryLine is one item of an AnniversaryMail.
+type AnniversaryLine struct {
+	ItemID uuid.UUID `json:"item_id"`
+	Date   string    `json:"date"`
 }

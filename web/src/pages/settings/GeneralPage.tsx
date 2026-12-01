@@ -1,4 +1,7 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+
+import { api, path } from "../../api/client";
 
 import { useAdminApi } from "../../api/admin";
 import { useProjects, useWorkspace } from "../../api/hooks";
@@ -40,9 +43,41 @@ function General({ ws }: { ws: string }) {
       {workspace.data.home_projects !== undefined && (
         <HomeLinksPicker key={workspace.data.home_projects.join()} ws={ws} saved={workspace.data.home_projects} />
       )}
+      <NotifyEmailCard ws={ws} />
       {/* Hidden if the API predates archiving (ADR-0039, migration 00031). */}
       {workspace.data.archived_at !== undefined && <WorkspaceDangerZone ws={ws} workspace={workspace.data} />}
     </div>
+  );
+}
+
+/** One address for all notification mail (ADR-0078); invitations excepted. */
+function NotifyEmailCard({ ws }: { ws: string }) {
+  const qc = useQueryClient();
+  const fb = useFeedback();
+  const key = ["ws", ws, "notify-email"];
+  const current = useQuery({ queryKey: key, queryFn: () => api<{ notify_email: string | null }>("GET", path`/workspaces/${ws}/notify-email`) });
+  const save = useMutation({
+    mutationFn: (v: string | null) => api<{ notify_email: string | null }>("PUT", path`/workspaces/${ws}/notify-email`, { notify_email: v }),
+    onSuccess: (d) => { qc.setQueryData(key, d); },
+  });
+  if (!current.data) return null; // older API or not an admin
+  return <NotifyEmailForm key={current.data.notify_email ?? ""} saved={current.data.notify_email} pending={save.isPending}
+    onSave={(v) => { save.mutate(v, { onSuccess: fb.ok(), onError: fb.fail }); }} />;
+}
+
+function NotifyEmailForm({ saved, pending, onSave }: { saved: string | null; pending: boolean; onSave: (v: string | null) => void }) {
+  const [value, setValue] = useState(saved ?? "");
+  return (
+    <Card>
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); onSave(value.trim() || null); }}>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">{ta.general.notifyEmail}</span>
+          <Input type="email" value={value} maxLength={254} className="w-72" placeholder="team@example.com" onChange={(e) => { setValue(e.target.value); }} />
+          <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{ta.general.notifyEmailHint}</span>
+        </label>
+        <Button type="submit" variant="primary" disabled={pending || value.trim() === (saved ?? "")}>{t.save}</Button>
+      </form>
+    </Card>
   );
 }
 

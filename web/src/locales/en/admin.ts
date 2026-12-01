@@ -60,6 +60,8 @@ export const ta = {
     digestHint: "At this hour, the items due today and the overdue items are sent to webhooks (e.g. a Mattermost channel); a webhook limited to projects gets only those. If there is nothing, nothing is sent.",
     digestDaysOff: "Also send on days off and holidays",
     digestDaysOffHint: "When off, no digest on days off. Either way, items due on a day off are listed a day early.",
+    notifyEmail: "Send all notification mail to this address only",
+    notifyEmailHint: "When set, all notification mail (reminders, birthdays, assignments, mentions) goes only here, never to people's own addresses. Invitations are excepted. Empty = everyone gets their own.",
   },
   roleHelp: "Guest: read only · Member: works with items · Admin: manages settings · Owner: everything, including assigning owners",
   email: "Email",

@@ -193,7 +193,9 @@ func queueInvitationEmail(ctx context.Context, q querier, wsID, id uuid.UUID, to
 		"Link 7 gün etibarlıdır və yalnız bir dəfə istifadə oluna bilər.\n"+
 		"Bu dəvəti gözləmirdinizsə, sadəcə bu məktubu nəzərə almayın.\n",
 		inviter, wsName, roleNamesAz[role], to, link)
-	return enqueueJob(ctx, q, JobSendEmail, emailPayload(wsID, []string{to}, subject, body), 8,
+	payload := emailPayload(wsID, []string{to}, subject, body)
+	payload.Account = true // the invitee's own address, never the notification address (ADR-0078)
+	return enqueueJob(ctx, q, JobSendEmail, payload, 8,
 		invitationEmailDedupeSalt+id.String()+":"+time.Now().UTC().Format(time.RFC3339Nano))
 }
 

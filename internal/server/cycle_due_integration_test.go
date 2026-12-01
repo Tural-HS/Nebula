@@ -175,7 +175,13 @@ func TestCycleDueDatesDailyStep(t *testing.T) {
 
 	// Unpaid at the close: carried.
 	e.must(200, "alice", "PATCH", items+"/2", map[string]any{"version": get("2")["version"], "fields": map[string]any{"paid": false}})
-	if cl := e.must(201, "alice", "POST", cyclePath+"/close", map[string]any{}).Body; cl["carried"] != 1.0 {
+	// Item 1's due date was filled for November 2026: once that is last
+	// month (a run in December 2026), it is unpaid at the close as well.
+	wantCarried := 1.0
+	if ymd(thisMonth.AddDate(0, -1, 0))[:7] == "2026-11" {
+		wantCarried = 2
+	}
+	if cl := e.must(201, "alice", "POST", cyclePath+"/close", map[string]any{}).Body; cl["carried"] != wantCarried {
 		t.Fatalf("close: %v", cl)
 	}
 	if it := get("2"); it["due_date"] != lateDue || it["fields"].(map[string]any)["balance"] != 40.0 {

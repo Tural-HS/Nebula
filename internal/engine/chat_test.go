@@ -242,3 +242,15 @@ func TestAzDate(t *testing.T) {
 		}
 	}
 }
+
+func TestAnniversaryTail(t *testing.T) {
+	if got := anniversaryTail("Ad günü", "1980-12-01", "2026-12-01"); got != "Ad günü: 01.12.1980 (46 yaş)" {
+		t.Fatalf("tail: %q", got)
+	}
+	if got := anniversaryTail("Ad günü", "2026-12-01", "2026-12-01"); got != "Ad günü: 01.12.2026" {
+		t.Fatalf("no age: %q", got)
+	}
+	if yearsOn("x", "2026-12-01") != 0 || yearsOn("1800-01-01", "2026-01-01") != 0 {
+		t.Fatal("implausible ages must be 0")
+	}
+}

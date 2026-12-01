@@ -21,6 +21,9 @@ const (
 	// JobDateReminderMail mails one day's date reminders of a project to its
 	// reminder address as a single message (ADR-0070).
 	JobDateReminderMail = "date_reminder.mail"
+	// JobAnniversaryMail mails one day's yearly dates (birthdays) of a
+	// project to the workspace's notification address (ADR-0078).
+	JobAnniversaryMail = "anniversary.mail"
 )
 
 // Job is a unit of background work claimed by a worker.

@@ -150,6 +150,10 @@ type EmailJob struct {
 	To          []string   `json:"to"`
 	Subject     string     `json:"subject"`
 	Body        string     `json:"body"`
+	// Account mail (invitations) always goes to its own recipient; other
+	// mail goes to the workspace's notification address when one is set
+	// (ADR-0078).
+	Account bool `json:"account,omitempty"`
 }
 
 func emailPayload(wsID uuid.UUID, to []string, subject, body string) EmailJob {

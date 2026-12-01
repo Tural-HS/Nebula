@@ -87,6 +87,9 @@ func RenderChat(ev store.Event, c ChatContext) string {
 		return c.overdueDigest(ev)
 	case store.EventDateReminder:
 		lines = append(lines, fmt.Sprintf("⏳ %s%s — %s", ref, title, dateReminderTail(ev.Payload)))
+	case store.EventItemAnniversary:
+		lines = append(lines, fmt.Sprintf("🎂 Bu gün %s%s — %s", ref, title,
+			anniversaryTail(str(ev.Payload["field_name"]), str(ev.Payload["date"]), str(ev.Payload["on"]))))
 	case "period.closed":
 		line := fmt.Sprintf("📅 %s: %s bağlandı — %s tapşırıq tarixçəyə yazıldı, %s yeniləndi",
 			escapeChat(str(ev.Payload["project_name"])), escapeChat(azMonth(str(ev.Payload["period"]))),
@@ -282,6 +285,56 @@ func daysLeft(n int) string {
 		return fmt.Sprintf("%d gün keçib", -n)
 	}
 	return "bu gün"
+}
+
+// anniversaryTail: "Ad günü: 01.12.1980 (46 yaş)"; the age only for a
+// plausible year.
+func anniversaryTail(field, date, on string) string {
+	tail := fmt.Sprintf("%s: %s", escapeChat(field), escapeChat(dotDate(date)))
+	if age := yearsOn(date, on); age > 0 {
+		tail += fmt.Sprintf(" (%d yaş)", age)
+	}
+	return tail
+}
+
+// yearsOn is the whole years from date to on (both YYYY-MM-DD); 0 when
+// either is not a date or the result is not 1–130.
+func yearsOn(date, on string) int {
+	d, err1 := time.Parse(time.DateOnly, date)
+	o, err2 := time.Parse(time.DateOnly, on)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	n := o.Year() - d.Year()
+	if n < 1 || n > 130 {
+		return 0
+	}
+	return n
+}
+
+// anniversariesMail is the plain-text email of a day's yearly dates.
+func anniversariesMail(items []store.Item, dates []string, field, on, wsSlug, publicURL string) (string, string) {
+	subject := fmt.Sprintf("🎂 Bu gün: %s (%d)", field, len(items))
+	if len(items) == 1 {
+		subject = fmt.Sprintf("🎂 Bu gün: %s — %s %s", field, items[0].Key, items[0].Title)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s — bu gün (%s):\n\n", field, dotDate(on))
+	for i, it := range items {
+		line := fmt.Sprintf("• %s %s — %s", it.Key, it.Title, dotDate(dates[i]))
+		if age := yearsOn(dates[i], on); age > 0 {
+			line += fmt.Sprintf(" (%d yaş)", age)
+		}
+		b.WriteString(line + "\n")
+		project, num, _ := strings.Cut(it.Key, "-")
+		if n, err := strconv.ParseInt(num, 10, 64); err == nil {
+			if u := ItemURL(publicURL, wsSlug, store.ItemLabel{ProjectKey: project, Number: n}); u != "" {
+				fmt.Fprintf(&b, "  %s\n", u)
+			}
+		}
+	}
+	b.WriteString("\n— Nebula")
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(subject), b.String()
 }
 
 // dotDate renders "2026-12-07" as "07.12.2026"; anything else as it is.

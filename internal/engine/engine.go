@@ -63,6 +63,7 @@ func (e *Engine) Handlers() map[string]worker.Handler {
 		store.JobSendEmail:           e.sendEmail,
 		store.JobCreateNotifications: e.createNotifications,
 		store.JobDateReminderMail:    e.dateReminderMail,
+		store.JobAnniversaryMail:     e.anniversaryMail,
 	}
 }
 
@@ -140,6 +141,45 @@ func (e *Engine) dateReminderMail(ctx context.Context, j store.Job) error {
 	}
 	subject, body := dateRemindersMail(lines, slug, e.PublicURL)
 	return e.Store.EnqueueEmail(ctx, m.WorkspaceID, []string{m.To}, truncate(subject, 300), body, fmt.Sprintf("drs:%d", j.ID))
+}
+
+// anniversaryMail sends one day's yearly dates (e.g. customers' birthdays)
+// as one message to the workspace's notification address (ADR-0078); without
+// one, nothing is mailed (the app and Mattermost still have them).
+func (e *Engine) anniversaryMail(ctx context.Context, j store.Job) error {
+	m, err := decode[store.AnniversaryMail](j)
+	if err != nil {
+		return err
+	}
+	addr, err := e.Store.NotifyEmail(ctx, m.WorkspaceID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && addr == nil) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var items []store.Item
+	var dates []string
+	for _, l := range m.Items {
+		it, err := e.Store.ItemByID(ctx, m.WorkspaceID, l.ItemID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		items = append(items, it)
+		dates = append(dates, l.Date)
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	slug, err := e.Store.WorkspaceSlug(ctx, m.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	subject, body := anniversariesMail(items, dates, m.FieldName, m.On, slug, e.PublicURL)
+	return e.Store.EnqueueEmail(ctx, m.WorkspaceID, []string{*addr}, truncate(subject, 300), body, fmt.Sprintf("ans:%d", j.ID))
 }
 
 // ---------------------------------------------------------------------------
@@ -692,6 +732,17 @@ func (e *Engine) sendEmail(ctx context.Context, j store.Job) error {
 		if !active {
 			e.Logger.Info("email of an archived or deleted workspace dropped", "job_id", j.ID, "workspace_id", wsID)
 			return nil
+		}
+	}
+	// One notification address (ADR-0078): every mail but account mail goes
+	// only there, once.
+	if wsID != uuid.Nil && !m.Account {
+		addr, err := e.Store.NotifyEmail(ctx, wsID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if addr != nil {
+			m.To = []string{*addr}
 		}
 	}
 	route, err := e.mailRouter().For(ctx, wsID)
