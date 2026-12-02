@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 // One notification address (ADR-0078): every mail but invitations goes only
@@ -20,50 +21,76 @@ func TestNotifyEmailAndBirthdays(t *testing.T) {
 	}
 
 	// The default "notify on reassignment" rule mails the new assignee: it
-	// goes to the notification address instead.
+	// is held for the daily combined mail (ADR-0081), nothing goes out yet.
 	carolID := e.must(200, "carol", "GET", "/api/v1/me", nil).Body["id"]
 	e.must(201, "alice", "POST", items, map[string]any{"title": "Ad günü bu gün"}) // ACME-1
 	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": 1, "assignee_id": carolID})
 	e.drain()
-	msgs := e.mail.messages()
-	if len(msgs) == 0 {
-		t.Fatal("no mail sent")
+	if msgs := e.mail.messages(); len(msgs) != 0 {
+		t.Fatalf("mail sent before the daily mail: %d", len(msgs))
 	}
-	for _, m := range msgs {
-		if len(m.To) != 1 || m.To[0] != "ops@example.com" {
-			t.Fatalf("mail not redirected: %+v", m.To)
-		}
+	if n := e.count(`SELECT count(*) FROM mail_digest`); n == 0 {
+		t.Fatal("assignment mail not held")
 	}
 
-	// Birthdays: one mail a day listing them, to the notification address.
+	// Birthdays join the same day's mail.
 	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "bday", "name": "Ad günü", "type": "date"})
 	e.must(200, "alice", "PUT", bindPath("task", "bday"), map[string]any{"required": false})
-	e.must(200, "alice", "PATCH", ws, map[string]any{"overdue_digest_hour": 0})
+	e.must(200, "alice", "PATCH", ws, map[string]any{"overdue_digest_hour": 0, "overdue_digest_minute": 0})
 	today := e.wsToday("acme")
 	born := today.AddDate(-40, 0, 0).Format("2006-01-02")
 	v := e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
 	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"bday": born}})
 	e.must(200, "alice", "PUT", "/api/v1/workspaces/acme/projects/ACME/date-reminder", map[string]any{"field": "bday"})
-	before := len(e.mail.messages())
 	if n, err := e.st.EmitDateReminders(ctx); err != nil || n != 1 {
 		t.Fatalf("anniversaries: %d %v", n, err)
 	}
 	e.drain()
 	e.drain()
-	msgs = e.mail.messages()[before:]
-	var bday []string
-	for _, m := range msgs {
-		if strings.HasPrefix(m.Subject, "🎂") {
-			bday = append(bday, m.To[0]+"|"+m.Subject+"|"+m.Body)
-		}
+	if msgs := e.mail.messages(); len(msgs) != 0 {
+		t.Fatalf("mail sent before the daily mail: %d", len(msgs))
 	}
-	if len(bday) != 1 || !strings.HasPrefix(bday[0], "ops@example.com|🎂 Bu gün: Ad günü — ACME-1 Ad günü bu gün") ||
-		!strings.Contains(bday[0], "(40 yaş)") {
-		t.Fatalf("birthday mail: %q", bday)
+
+	// One combined mail, once a day (00:15 is past in any test run but the
+	// first quarter hour after midnight).
+	if e.wsNow("acme").Hour() == 0 && e.wsNow("acme").Minute() < 15 {
+		t.Skip("too close to midnight in the workspace time zone")
+	}
+	if n, err := e.st.FlushMailDigests(ctx); err != nil || n != 1 {
+		t.Fatalf("flush: %d %v", n, err)
+	}
+	if n, err := e.st.FlushMailDigests(ctx); err != nil || n != 0 {
+		t.Fatalf("second flush the same day: %d %v", n, err)
+	}
+	e.drain()
+	msgs := e.mail.messages()
+	if len(msgs) != 1 {
+		t.Fatalf("daily mails: %d", len(msgs))
+	}
+	m := msgs[0]
+	if len(m.To) != 1 || m.To[0] != "ops@example.com" || !strings.HasPrefix(m.Subject, "📬 Nebula") {
+		t.Fatalf("daily mail: %v %q", m.To, m.Subject)
+	}
+	if !strings.Contains(m.Body, "🎂 Bu gün: Ad günü — ACME-1 Ad günü bu gün") || !strings.Contains(m.Body, "(40 yaş)") ||
+		!strings.Contains(m.Body, "ACME-1") {
+		t.Fatalf("daily mail body: %q", m.Body)
+	}
+	if n := e.count(`SELECT count(*) FROM mail_digest`); n != 0 {
+		t.Fatalf("held mail left: %d", n)
+	}
+
+	// Mail held after today's mail waits for tomorrow's.
+	v = e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "assignee_id": nil})
+	v = e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "assignee_id": carolID})
+	e.drain()
+	if n, err := e.st.FlushMailDigests(ctx); err != nil || n != 0 || len(e.mail.messages()) != 1 {
+		t.Fatalf("a second mail today: %d %v", n, err)
 	}
 
 	// Invitations still go to the person invited.
-	before = len(e.mail.messages())
+	before := len(e.mail.messages())
 	e.must(201, "alice", "POST", ws+"/invitations", map[string]any{"email": "erin@example.com", "role": "member"})
 	e.drain()
 	if inv := e.mail.messages()[before:]; len(inv) != 1 || inv[0].To[0] != "erin@example.com" {
@@ -74,4 +101,14 @@ func TestNotifyEmailAndBirthdays(t *testing.T) {
 	if got := e.must(200, "alice", "PUT", ws+"/notify-email", map[string]any{"notify_email": nil}).Body; got["notify_email"] != nil {
 		t.Fatalf("cleared: %v", got)
 	}
+}
+
+// wsNow is the wall clock in the workspace's time zone.
+func (e *p1env) wsNow(slug string) time.Time {
+	e.t.Helper()
+	var d time.Time
+	if err := e.pool.QueryRow(context.Background(), `SELECT (now() AT TIME ZONE timezone)::timestamp FROM workspaces WHERE slug = $1`, slug).Scan(&d); err != nil {
+		e.t.Fatal(err)
+	}
+	return d
 }

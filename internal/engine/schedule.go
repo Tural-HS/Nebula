@@ -81,6 +81,14 @@ func (e *Engine) Tick(ctx context.Context) {
 	} else if n > 0 {
 		e.Logger.Info("date due reminders emitted", "count", n)
 	}
+	// One combined notification mail a day (ADR-0081).
+	if n, err := e.Store.FlushMailDigests(ctx); err != nil {
+		if ctx.Err() == nil {
+			e.Logger.Error("mail digest", "error", err)
+		}
+	} else if n > 0 {
+		e.Logger.Info("daily notification mail queued", "workspaces", n)
+	}
 	// Payment due dates of monthly cycles (ADR-0055): fills missing due
 	// dates and rolls paid late items. Before the digest, so it lists them.
 	if n, err := e.Store.EmitCycleDueDates(ctx, time.Now()); err != nil {

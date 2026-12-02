@@ -753,6 +753,10 @@ func (e *Engine) sendEmail(ctx context.Context, j store.Job) error {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		if addr != nil && !m.Digest {
+			// One mail a day (ADR-0081): held for the combined mail.
+			return e.Store.HoldDigestMail(ctx, wsID, m.Subject, m.Body)
+		}
 		if addr != nil {
 			m.To = []string{*addr}
 		}

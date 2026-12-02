@@ -171,6 +171,8 @@ type EmailJob struct {
 	// mail goes to the workspace's notification address when one is set
 	// (ADR-0078).
 	Account bool `json:"account,omitempty"`
+	// Digest: the daily combined mail itself (ADR-0081), sent as is.
+	Digest bool `json:"digest,omitempty"`
 }
 
 func emailPayload(wsID uuid.UUID, to []string, subject, body string) EmailJob {
