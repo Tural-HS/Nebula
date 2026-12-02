@@ -51,7 +51,6 @@ export function YearSelect({ years, year }: { years: number; year: number }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const id = useId();
-  if (years < 2) return null;
   return (
     <div className="flex items-center gap-2 px-1 pb-2 text-sm">
       <label htmlFor={id} className="text-zinc-600 dark:text-zinc-300">{tlg.yearFilter}</label>
@@ -64,7 +63,8 @@ export function YearSelect({ years, year }: { years: number; year: number }) {
           void navigate(`?${p.toString()}`);
         }}
         className="rounded-md bg-white px-2 py-1 ring-1 ring-zinc-300 pointer-coarse:min-h-11 dark:bg-zinc-900 dark:ring-zinc-700">
-        {Array.from({ length: years }, (_, i) => i + 1).map((y) => <option key={y} value={y}>{tlg.yearTab(y)}</option>)}
+        {/* Year 2 is always offered, empty until the first renewal. */}
+        {Array.from({ length: Math.max(years, 2) }, (_, i) => i + 1).map((y) => <option key={y} value={y}>{tlg.yearTab(y)}</option>)}
       </select>
     </div>
   );
