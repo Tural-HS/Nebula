@@ -16,7 +16,10 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 # The stock binary carries file capabilities (cap_net_bind_service+ep). Under no-new-privileges and
 # cap_drop ALL such a binary cannot be executed, so strip them; port 80/443 binding comes from the
 # namespaced sysctl net.ipv4.ip_unprivileged_port_start=0 in compose instead.
-RUN apk add --no-cache --virtual .setcap libcap-setcap \
+# The base image lags Alpine security fixes (busybox CVE-2026-140044, OpenSSL CVE-2026-107494 and
+# CVE-2026-124709 in caddy:2.11.9-alpine): take the fixed packages until a newer base is published.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libssl3 libcrypto3 \
+ && apk add --no-cache --virtual .setcap libcap-setcap \
  && setcap -r /usr/bin/caddy \
  && apk del .setcap \
  && mkdir -p /data/caddy /config/caddy \

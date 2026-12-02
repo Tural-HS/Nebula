@@ -23,6 +23,7 @@ func (a *api) automationRoutes(r chi.Router) {
 		r.Patch("/webhooks/{webhookID}", a.updateWebhook)
 		r.Delete("/webhooks/{webhookID}", a.deleteWebhook)
 		r.Post("/webhooks/{webhookID}/rotate-secret", a.rotateWebhookSecret)
+		r.Post("/webhooks/{webhookID}/duplicate", a.duplicateWebhook)
 		r.Get("/webhooks/{webhookID}/deliveries", a.listDeliveries)
 
 		r.Get("/automations", a.listRules)
@@ -65,6 +66,33 @@ func (a *api) createWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	// The secret is returned exactly once; it cannot be read back later.
 	// Slack-format webhooks are not signed and have none.
+	var shown *string
+	if secret != "" {
+		shown = &secret
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"webhook": hook, "secret": shown})
+}
+
+// duplicateWebhook copies a webhook's address into a new webhook with its
+// own events and projects (ADR-0082), e.g. one chat channel getting all
+// changes of one project and only reminders of others.
+func (a *api) duplicateWebhook(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.uuidParam(w, r, "webhookID")
+	if !ok {
+		return
+	}
+	var body struct {
+		Events     []string    `json:"events"`
+		ProjectIDs []uuid.UUID `json:"project_ids"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	hook, secret, err := a.store.DuplicateWebhook(r.Context(), workspaceFrom(r).ID, principal(r).UserID, id, body.Events, body.ProjectIDs, a.checkWebhookURL)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	var shown *string
 	if secret != "" {
 		shown = &secret

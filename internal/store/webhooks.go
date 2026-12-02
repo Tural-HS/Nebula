@@ -530,3 +530,19 @@ func (s *Store) RecordDelivery(ctx context.Context, d WebhookDelivery, webhookID
 		return err
 	})
 }
+
+// DuplicateWebhook creates a webhook to the same address as webhook id,
+// with its own events and projects (ADR-0082). The address is decrypted and
+// sealed again for the new row on the server: a chat webhook URL is a
+// credential that never needs to leave it. The new webhook has its own
+// signing secret, returned once for the nebula format.
+func (s *Store) DuplicateWebhook(ctx context.Context, wsID, actorID, id uuid.UUID, events []string, projectIDs []uuid.UUID, check URLValidator) (Webhook, string, error) {
+	src, err := s.WebhookTarget(ctx, id)
+	if err != nil {
+		return Webhook{}, "", err
+	}
+	if src.WorkspaceID != wsID {
+		return Webhook{}, "", ErrNotFound
+	}
+	return s.CreateWebhook(ctx, wsID, actorID, src.URL, src.Format, events, projectIDs, check)
+}
