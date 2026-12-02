@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/types";
 import { SignalCell, StatusText } from "../components/Signals";
@@ -114,7 +114,7 @@ export interface TableSelection {
   toggleAll: () => void;
 }
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, sort, onSort, density = "normal", widthScope, footer }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -147,6 +147,10 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   footer?: ReactNode;
   /** Cells shown in place of a column's own value (ADR-0077: year overlay). */
   overlay?: ((it: Item, col: string) => ReactNode) | undefined;
+  /** Copies of columns (ADR-0083: a column group per period year): the
+   * column a copy shows (cells, editing, width) and its header. A copy has
+   * no filter menu and no total. */
+  alias?: { base: (col: string) => string; header: (col: string) => string | undefined } | undefined;
   sort?: ItemSort | undefined;
   onSort?: ((s: ItemSort) => void) | undefined;
   /** Row height and text size, chosen per browser (lib/density). */
@@ -219,13 +223,14 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   // Dragged widths (desktop only; phones keep the fitted layout).
   const resizable = widthScope !== undefined && !compact;
   const [widths, setWidth] = useColumnWidths(resizable ? widthScope : undefined);
+  const baseOf = useCallback((c: string) => alias?.base(c) ?? c, [alias]);
   const { grid, firstWidth, colWidths } = useMemo(() => {
     const tracks = columns.map((c): [string, number] => {
       const w = resizable ? widths[c] : undefined;
       if (w !== undefined && c !== columns[0]) return c === "title" ? [`minmax(${String(w)}rem,1fr)`, w] : [`${String(w)}rem`, w];
       return c === SIGNALS && !columns.includes("due_date") ? ["17.75rem", 17.75]
         : c === "title" && withFacts ? ["minmax(14rem,1fr)", 14] // the facts line needs the room
-        : track(c, isFieldColumn(c) ? fields.get(fieldKey(c)) : undefined, compact);
+        : track(baseOf(c), isFieldColumn(baseOf(c)) ? fields.get(fieldKey(baseOf(c))) : undefined, compact);
     });
     const base = tracks.map(([, w]) => w);
     // The first column also holds the row checkbox: 2 rem wider.
@@ -237,7 +242,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const rem = tracks.reduce((n, [, w]) => n + w, 0) + 0.375 * (tracks.length - 1) + 1; // gaps and padding
     const g: CSSProperties = { gridTemplateColumns: tracks.map(([t]) => t).join(" "), minWidth: `${String(rem)}rem` };
     return { grid: g, firstWidth: tracks[0]?.[1] ?? 0, colWidths: base };
-  }, [columns, fields, compact, select, withFacts, resizable, widths]);
+  }, [columns, fields, compact, select, withFacts, resizable, widths, baseOf]);
   // Desktop: the key and the title both stay while the table scrolls sideways
   // (phones already pin the title, which carries the key).
   const pinTitle = columns[0] === "key" && columns[1] === "title";
@@ -250,7 +255,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         ? { className: cn(sticky, PINNED_FILL, TITLE_PIN), style: { left: `${String(firstWidth)}rem` } }
         : { className: false, style: undefined };
   const line = (i: number) => (i === 0 ? false : pinTitle && i === 1 ? COL_LINE_PINNED : COL_LINE);
-  const header = (c: string) => (c === SIGNALS ? tlg.signals : columnHeader(c, fields));
+  const header = (c: string) => (c === SIGNALS ? tlg.signals : alias?.header(c) ?? columnHeader(baseOf(c), fields));
   // Number and money columns: right-aligned tabular figures with a total.
   const numeric = (c: string) => isFieldColumn(c) && isAmount(fields.get(fieldKey(c)));
   const isBoolCol = (c: string) => isFieldColumn(c) && valueType(fields.get(fieldKey(c))) === "boolean";
@@ -485,7 +490,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                           {factCols.length > 0 && facts(it)}
                         </span>
                       ) : (
-                        overlay?.(it, c) ?? lateCell(it, c, cell(it, c))
+                        overlay?.(it, c) ?? lateCell(it, baseOf(c), cell(it, baseOf(c)))
                       )}
                     </span>
                   ))}
@@ -509,7 +514,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                 >
                   {columns.map((c, i) => {
                     const over = c === "title" ? undefined : overlay?.(it, c);
-                    const kind = edit && over === undefined ? inlineKind(c, fields) : null;
+                    const kind = edit && over === undefined ? inlineKind(baseOf(c), fields) : null;
                     return (
                       <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, line(i), i === 0 && select && "flex items-center gap-2")}>
                         {i === 0 && select && (
@@ -528,11 +533,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                         ) : over !== undefined ? (
                           over
                         ) : kind && edit ? (
-                          <InlineCell item={it} col={c} kind={kind} label={header(c)} edit={edit} fields={fields}>
-                            {lateCell(it, c, cell(it, c))}
+                          <InlineCell item={it} col={baseOf(c)} kind={kind} label={header(c)} edit={edit} fields={fields}>
+                            {lateCell(it, baseOf(c), cell(it, baseOf(c)))}
                           </InlineCell>
                         ) : (
-                          lateCell(it, c, cell(it, c))
+                          lateCell(it, baseOf(c), cell(it, baseOf(c)))
                         )}
                       </span>
                     );

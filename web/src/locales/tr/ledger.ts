@@ -25,7 +25,6 @@ export const tlg = {
   savePromise: "Kaydet (bitiş tarihi de değişir)",
   listNav: "Listede gezinme",
   yearTabs: "Yıllar",
-  yearFilter: "Yıl",
   mainTable: "Ana tablo",
   yearTab: (n: number) => `${String(n)}. yıl`,
   keyColumn: "Anahtar",

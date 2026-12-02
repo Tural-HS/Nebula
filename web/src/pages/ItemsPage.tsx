@@ -23,9 +23,9 @@ import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
 import { SummaryBar } from "../components/SummaryBar";
-import { PeriodValue, PeriodYearTable, YearSelect, YearTabs } from "../components/PeriodYears";
+import { PeriodValue, PeriodYearTable, YearToggles, YearTabs } from "../components/PeriodYears";
 import { usePeriodSave } from "../components/usePeriodSave";
-import { renewalWatches, yearOf } from "../lib/periods";
+import { parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
@@ -132,40 +132,37 @@ export function ItemsPage() {
   const rules = useProjectRules(ws, project);
   // Year tabs (ADR-0075): ?year=N shows that year of the linked periods.
   const periodsConfig = rules.data?.periods ?? null;
-  // With a column map (ADR-0077) the table keeps its layout: year 1 is the
-  // default and only the mapped cells change from year to year.
-  // A synced config (ADR-0080) feeds the periods from the row: the table
-  // shows the row's own values, the year tabs the period history.
+  // With a column map (ADR-0077, ADR-0083) the table is one table: the
+  // mapped columns repeat once per year, side by side, and each year's
+  // group can be hidden (?hideyears=1,2). A synced config (ADR-0080) feeds
+  // the periods from the row: a row's newest year shows (and edits) the
+  // row's own values, older years the period history.
   const overlayMode = (periodsConfig?.map?.length ?? 0) > 0;
-  const year = periodsConfig ? yearOf(params.get("year"), overlayMode) : 0;
+  const year = periodsConfig && !overlayMode ? yearOf(params.get("year"), false) : 0;
   const periodTable = usePeriodTable(ws, project, periodsConfig !== null);
   const periodProjectKey = projects.data?.find((p) => p.id === periodsConfig?.project)?.key ?? "";
   const periodRules = useProjectRules(ws, periodProjectKey);
   const savePeriod = usePeriodSave(ws, project, periodProjectKey);
+  const yearCount = Math.max(periodTable.data?.years ?? 0, 2);
+  const hiddenYears = useMemo(() => new Set((params.get("hideyears") ?? "").split(",").map(Number).filter((n) => n > 0)), [params]);
   const yearOverlay = useMemo(() => {
     if (!overlayMode || !periodsConfig?.map) return undefined;
     const byField = new Map(periodsConfig.map.map((m) => [m.field, m]));
-    const byRow = new Map<number, Map<string, PeriodCell>>();
-    // A synced row (ADR-0080) is its current period: its newest year shows
-    // (and edits) the row's own values, older years the period history.
-    const newest = new Map<string, number>();
+    const cells = new Map<string, PeriodCell>(); // row:group:year
+    const newest = new Map<string, number>(); // row:group
     for (const c of periodTable.data?.cells ?? []) {
+      cells.set(`${String(c.row)}:${c.group}:${String(c.year)}`, c); // oldest first: the newest of a year wins
       const k = `${String(c.row)}:${c.group}`;
       newest.set(k, Math.max(newest.get(k) ?? 0, c.year));
     }
-    for (const c of periodTable.data?.cells ?? []) {
-      if (c.year !== year) continue;
-      const m = byRow.get(c.row) ?? new Map<string, PeriodCell>();
-      m.set(c.group, c); // cells come oldest first: the newest of a year wins
-      byRow.set(c.row, m);
-    }
-    const ownValue = (row: number, group: string) => {
+    const ownValue = (row: number, group: string, y: number) => {
       if (!periodsConfig.sync) return false;
       const last = newest.get(`${String(row)}:${group}`) ?? 0;
-      return last === year || (last === 0 && year === 1);
+      return last === y || (last === 0 && y === 1);
     };
-    return { byField, byRow, ownValue, loaded: periodTable.data !== undefined, watches: renewalWatches(periodRules.data) };
-  }, [overlayMode, periodsConfig, periodTable.data, year, periodRules.data]);
+    const cellOf = (row: number, group: string, y: number) => cells.get(`${String(row)}:${group}:${String(y)}`);
+    return { byField, cellOf, ownValue, loaded: periodTable.data !== undefined, watches: renewalWatches(periodRules.data) };
+  }, [overlayMode, periodsConfig, periodTable.data, periodRules.data]);
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
   const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
@@ -418,6 +415,24 @@ export function ItemsPage() {
       ))}
     </Select>
   );
+  // One group of the mapped columns per open year, side by side (ADR-0083).
+  const tableColumns = useMemo(() => {
+    if (!yearOverlay) return columns;
+    const mapped = columns.filter((c) => isFieldColumn(c) && yearOverlay.byField.has(fieldKey(c)));
+    if (mapped.length === 0) return columns;
+    const last = columns.indexOf(mapped[mapped.length - 1] ?? "");
+    const groups = Array.from({ length: yearCount }, (_, i) => i + 1).filter((y) => !hiddenYears.has(y))
+      .flatMap((y) => mapped.map((c) => (y === 1 ? c : yearColumn(y, c))));
+    return [...columns.slice(0, last + 1).filter((c) => !mapped.includes(c)), ...groups, ...columns.slice(last + 1)];
+  }, [columns, yearOverlay, yearCount, hiddenYears]);
+  const yearAlias = useMemo(() => yearOverlay && {
+    base: (c: string) => parseYearColumn(c).col,
+    header: (c: string) => {
+      const { year: y, col } = parseYearColumn(c);
+      if (!isFieldColumn(col) || !yearOverlay.byField.has(fieldKey(col))) return undefined;
+      return `${fields.get(fieldKey(col))?.name ?? fieldKey(col)} · ${tlg.yearTab(y)}`;
+    },
+  }, [yearOverlay, fields]);
   const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
   // What the table shows, all pages (ADR-0040).
   const exportMenu = (inline: boolean) => <ExportMenu inline={inline} ws={ws} project={project} filters={filters} columns={columns} />;
@@ -638,7 +653,7 @@ export function ItemsPage() {
             // the header (and its open menu) instead of swapping to an empty page.
             <div className="flex h-full flex-col">
               {periodsConfig && (overlayMode
-                ? <YearSelect years={periodTable.data?.years ?? 0} year={year} />
+                ? <YearToggles years={yearCount} hidden={hiddenYears} />
                 : <YearTabs years={periodTable.data?.years ?? 0} year={year} main />)}
               {year > 0 && periodsConfig && !overlayMode ? (
                 <div className="min-h-0 flex-1">
@@ -656,7 +671,7 @@ export function ItemsPage() {
               <div className={cn("min-h-0", all.length > 0 && "flex-1")}>
                 <ItemTable
                   items={all}
-                  columns={columns}
+                  columns={tableColumns}
                   fields={fields}
                   members={memberById}
                   sums={totals.data?.sums}
@@ -677,14 +692,16 @@ export function ItemsPage() {
                   lateFields={lateFields}
                   renewals={renewals}
                   overlay={yearOverlay && ((it, col) => {
-                    const m = isFieldColumn(col) ? yearOverlay.byField.get(fieldKey(col)) : undefined;
-                    if (!m || yearOverlay.ownValue(it.number, m.group)) return undefined;
+                    const { year: y, col: base } = parseYearColumn(col);
+                    const m = isFieldColumn(base) ? yearOverlay.byField.get(fieldKey(base)) : undefined;
+                    if (!m || yearOverlay.ownValue(it.number, m.group, y)) return undefined;
                     if (!yearOverlay.loaded) return <span className="text-zinc-400 dark:text-zinc-500">…</span>;
                     return (
-                      <PeriodValue c={yearOverlay.byRow.get(it.number)?.get(m.group)} fieldKey={m.from} fields={fields} members={memberById}
-                        canEdit={canEdit} watch={yearOverlay.watches.get(m.from)} onSave={savePeriod} label={fields.get(m.field)?.name} />
+                      <PeriodValue c={yearOverlay.cellOf(it.number, m.group, y)} fieldKey={m.from} fields={fields} members={memberById}
+                        canEdit={canEdit} watch={yearOverlay.watches.get(m.from)} onSave={savePeriod} label={yearAlias?.header(col)} />
                     );
                   })}
+                  alias={yearAlias}
                   statuses={tableStatuses}
                   statusFilter={state.status}
                   onStatusFilter={(status) => { applyState({ status }); }}

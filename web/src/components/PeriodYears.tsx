@@ -5,7 +5,7 @@
 // lists the rows with the period fields grouped by kind. A period cell edits
 // its period item in place (ADR-0076).
 import { Fragment, useId, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import type { PeriodCell, PeriodsConfig, ProjectRules } from "../api/hooks";
 import { FieldEditor } from "./FieldEditor";
@@ -45,27 +45,36 @@ export function YearTabs({ years, year, main }: { years: number; year: number; m
   );
 }
 
-/** A compact year filter for a mapped table (ADR-0077/0080): the table
- * stays the same and only the mapped cells show the chosen year. */
-export function YearSelect({ years, year }: { years: number; year: number }) {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const id = useId();
+/** Show or hide each year's column group of a mapped table (ADR-0083):
+ * all years are open by default; ?hideyears=2 hides year 2. */
+export function YearToggles({ years, hidden }: { years: number; hidden: ReadonlySet<number> }) {
+  const [params, setParams] = useSearchParams();
+  const toggle = (y: number) => {
+    const next = new Set(hidden);
+    if (next.has(y)) next.delete(y);
+    else next.add(y);
+    const p = new URLSearchParams(params);
+    if (next.size > 0) p.set("hideyears", [...next].sort((a, b) => a - b).join(","));
+    else p.delete("hideyears");
+    setParams(p, { replace: true });
+  };
   return (
-    <div className="flex items-center gap-2 px-1 pb-2 text-sm">
-      <label htmlFor={id} className="text-zinc-600 dark:text-zinc-300">{tlg.yearFilter}</label>
-      <select id={id} value={year}
-        onChange={(e) => {
-          const p = new URLSearchParams(params);
-          const y = Number(e.target.value);
-          if (y > 1) p.set("year", String(y));
-          else p.delete("year");
-          void navigate(`?${p.toString()}`);
-        }}
-        className="rounded-md bg-white px-2 py-1 ring-1 ring-zinc-300 pointer-coarse:min-h-11 dark:bg-zinc-900 dark:ring-zinc-700">
-        {/* Year 2 is always offered, empty until the first renewal. */}
-        {Array.from({ length: Math.max(years, 2) }, (_, i) => i + 1).map((y) => <option key={y} value={y}>{tlg.yearTab(y)}</option>)}
-      </select>
+    <div role="group" aria-label={tlg.yearTabs} className="flex flex-wrap items-center gap-1 px-1 pb-2 text-sm">
+      {Array.from({ length: years }, (_, i) => i + 1).map((y) => {
+        const open = !hidden.has(y);
+        return (
+          <button key={y} type="button" aria-pressed={open} onClick={() => { toggle(y); }}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ring-1 pointer-coarse:min-h-11",
+              open
+                ? "bg-brand-50 font-medium text-brand-800 ring-brand-300 dark:bg-brand-950/40 dark:text-brand-200 dark:ring-brand-700"
+                : "text-zinc-600 ring-zinc-300 hover:bg-zinc-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800",
+            )}>
+            <span aria-hidden>{open ? "▾" : "▸"}</span>
+            {tlg.yearTab(y)}
+          </button>
+        );
+      })}
     </div>
   );
 }

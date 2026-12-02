@@ -23,3 +23,16 @@ export function renewalWatches(rules: ProjectRules | undefined): Map<string, Ren
   for (const r of rules?.reminders ?? []) if (r.status_field && r.done) out.set(r.field, { statusField: r.status_field, done: r.done });
   return out;
 }
+
+// A mapped column's copy for a later year (ADR-0083): "y2:field.kasko_end".
+// Year 1 is the column itself.
+const YEAR_COLUMN = /^y(\d+):(.+)$/;
+
+export function yearColumn(year: number, col: string): string {
+  return year <= 1 ? col : `y${String(year)}:${col}`;
+}
+
+export function parseYearColumn(col: string): { year: number; col: string } {
+  const m = YEAR_COLUMN.exec(col);
+  return m?.[1] && m[2] ? { year: Number(m[1]), col: m[2] } : { year: 1, col };
+}
