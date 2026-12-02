@@ -46,3 +46,27 @@ export function parseClosedYear(col: string): number | undefined {
   const m = /^years:(\d+)$/.exec(col);
   return m?.[1] ? Number(m[1]) : undefined;
 }
+
+// How many year groups a mapped table shows (ADR-0083): at least three,
+// more when the periods reach further or the viewer added one ("+ İl",
+// kept per browser and project).
+export const MIN_YEARS = 3;
+export const MAX_YEARS = 10;
+const YEARS_KEY = "nebula.years.";
+
+export function storedYears(scope: string): number {
+  try {
+    const n = Number(localStorage.getItem(YEARS_KEY + scope));
+    return Number.isInteger(n) && n > 0 ? Math.min(n, MAX_YEARS) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function storeYears(scope: string, n: number): void {
+  try {
+    localStorage.setItem(YEARS_KEY + scope, String(Math.min(n, MAX_YEARS)));
+  } catch {
+    // private mode or blocked storage: the added year lasts until reload
+  }
+}

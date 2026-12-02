@@ -110,6 +110,10 @@ test("with a column map the lease table keeps its layout and only mapped cells c
   await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 2-ci il" })).toBeVisible();
   await expect(row.getByRole("button", { name: "KASKO bitmə (icarə) · 1-ci il: 4 dek 2026" })).toBeVisible();
   await expect(row.getByRole("button", { name: /KASKO bitmə \(icarə\) · 2-ci il: \d+ dek 2027/ })).toBeVisible();
+  // Three years by default; "+ İl" adds one more.
+  await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 3-cü il" })).toBeVisible();
+  await page.getByRole("button", { name: "İl əlavə et" }).click();
+  await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 4-cü il" })).toBeVisible();
   const year1 = page.getByRole("button", { name: "1-ci il", exact: true });
   await expect(year1).toHaveAttribute("aria-expanded", "true");
   await year1.click();

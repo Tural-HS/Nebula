@@ -15,7 +15,7 @@ sonra cədvəlin üstündəki "İl" seçimi ilə açılırdı. Bir anda yalnız 
 | Qərar | Səbəb | Alternativ və niyə yox |
 |---|---|---|
 | Xəritəli sütunlar hər il üçün yan-yana təkrarlanır: 1-ci il sütunun özüdür, sonrakılar `y2:field.x` surətləri; başlıq "Ad · 2-ci il" | Bir cədvəl, eyni sıralama, eyni sətir; sütun seçimi və görünüş dəyişmir | İl seçimi: illəri müqayisə etmək olmur; ayrıca cədvəl: iki yerə baxmaq lazımdır |
-| Ən azı 2 il göstərilir; hələ yenilənməmiş sığortada 2-ci il boşdur ("—") | İstifadəçi sütunların yerini əvvəlcədən görür | Yalnız mövcud illər: 2-ci il ilk yenilənməyə qədər görünmür |
+| Ən azı 3 il göstərilir (boş illər "—"); son ilin zolağındakı "+ İl" bir il əlavə edir (ən çox 10, brauzerdə layihə üzrə yadda saxlanır) | İstifadəçi sütunların yerini əvvəlcədən görür, lazım olanda artırır | Yalnız mövcud illər: gələcək illər ilk yenilənməyə qədər görünmür; serverdə saxlamaq: hər kəs üçün eyni say, server dəyişikliyi |
 | Başlıqların üstündə il zolağı ("▾ 1-ci il"): aç/bağla oradadır; bağlı il dar "▸ 2" zolağı kimi qalır (`?hideyears=1,2`, URL-də) | İl bir dəfə yazılır, sütun adları qısa qalır; bağlı il itmir | Cədvəlin üstündə ayrıca düymələr (v0.4.32): il ilə sütun arasında əlaqə görünmür, başlıqlar uzanır |
 | Cüt illər açıq bənövşəyi fonla, hər ilin ilk sütunu sol xətt ilə ayrılır | İllər bir baxışda seçilir | Yalnız rəng: ilin adı görünmür |
 | Sinxron sətirdə ən yeni il sətirin öz dəyəridir (sətirdə redaktə), köhnə illər sığorta tarixçəsindən | ADR-0080 ilə eyni mənbə qaydası | — |

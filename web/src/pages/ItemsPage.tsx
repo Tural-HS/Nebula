@@ -25,7 +25,7 @@ import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/boar
 import { SummaryBar } from "../components/SummaryBar";
 import { PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
 import { usePeriodSave } from "../components/usePeriodSave";
-import { closedYearColumn, parseClosedYear, parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
+import { MAX_YEARS, MIN_YEARS, closedYearColumn, storeYears, storedYears, parseClosedYear, parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
@@ -143,7 +143,9 @@ export function ItemsPage() {
   const periodProjectKey = projects.data?.find((p) => p.id === periodsConfig?.project)?.key ?? "";
   const periodRules = useProjectRules(ws, periodProjectKey);
   const savePeriod = usePeriodSave(ws, project, periodProjectKey);
-  const yearCount = Math.max(periodTable.data?.years ?? 0, 2);
+  const yearsScope = `${ws}/${project}`;
+  const [addedYears, setAddedYears] = useState(() => storedYears(yearsScope));
+  const yearCount = Math.min(Math.max(periodTable.data?.years ?? 0, MIN_YEARS, addedYears), MAX_YEARS);
   const hiddenYears = useMemo(() => new Set((params.get("hideyears") ?? "").split(",").map(Number).filter((n) => n > 0)), [params]);
   const yearOverlay = useMemo(() => {
     if (!overlayMode || !periodsConfig?.map) return undefined;
@@ -456,8 +458,13 @@ export function ItemsPage() {
         return { key: String(y), label: tlg.yearTab(y), open: closed === undefined, tint: y % 2 === 0 };
       },
       onToggle: toggleYear,
+      onAdd: yearCount < MAX_YEARS ? () => {
+        setAddedYears(yearCount + 1);
+        storeYears(yearsScope, yearCount + 1);
+      } : undefined,
+      addLabel: tlg.addYear,
     };
-  }, [yearOverlay, fields, toggleYear]);
+  }, [yearOverlay, fields, toggleYear, yearCount, yearsScope]);
   const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
   // What the table shows, all pages (ADR-0040).
   const exportMenu = (inline: boolean) => <ExportMenu inline={inline} ws={ws} project={project} filters={filters} columns={columns} />;

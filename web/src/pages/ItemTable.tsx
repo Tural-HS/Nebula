@@ -133,17 +133,23 @@ export interface ColumnAlias {
   label: (col: string) => string | undefined;
   group: (col: string) => ColumnGroup | undefined;
   onToggle: (key: string) => void;
+  /** Adds a group (one more year), shown at the end of the last group. */
+  onAdd?: (() => void) | undefined;
+  addLabel?: string | undefined;
 }
 
 /** A tinted group cell fills its row height and the column gap. */
 const GROUP_TINT = "-mx-[3px] flex items-center self-stretch bg-violet-50 px-[3px] dark:bg-violet-950/40";
+const COL_LINE_TINT = "relative before:pointer-events-none before:absolute before:-inset-y-10 before:left-0 before:w-px before:bg-zinc-400 dark:before:bg-zinc-600";
 const GROUP_EDGE = "border-l-2 border-violet-300 dark:border-violet-700";
 
 /** A grouped cell's classes: the group's first column carries the edge
  * line (with room before the text); a tinted group fills the gaps. */
 function groupCell(start: boolean, tint: boolean): string {
   if (start) return cn("flex items-center self-stretch pl-[5px]", GROUP_EDGE, tint ? "-mx-[3px] bg-violet-50 pr-[3px] dark:bg-violet-950/40" : "-ml-[3px]");
-  return tint ? GROUP_TINT : "";
+  // Inside a group the usual column line stays; a tinted cell is widened
+  // over the gap, so its line sits on its own left edge.
+  return tint ? cn(GROUP_TINT, COL_LINE_TINT) : COL_LINE;
 }
 
 export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer }: {
@@ -463,6 +469,13 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   <span aria-hidden className="w-3 shrink-0 text-center">{g.open ? "▾" : "▸"}</span>
                   <span className={cn(g.open ? "truncate" : "sr-only")}>{g.label}</span>
                 </button>
+                {alias.onAdd && !columns.slice(i + span).some((x) => groupOf(x) !== undefined) && (
+                  <button type="button" onClick={alias.onAdd} title={alias.addLabel} aria-label={alias.addLabel}
+                    className="ml-auto flex shrink-0 items-center gap-0.5 rounded px-1.5 font-medium text-brand-700 hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-brand-500 pointer-coarse:min-h-11 dark:text-brand-300 dark:hover:bg-zinc-800">
+                    <span aria-hidden>+</span>
+                    {g.open && <span>{tlg.yearShort}</span>}
+                  </button>
+                )}
               </span>
             );
           })}
