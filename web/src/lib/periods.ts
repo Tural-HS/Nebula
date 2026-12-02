@@ -36,3 +36,13 @@ export function parseYearColumn(col: string): { year: number; col: string } {
   const m = YEAR_COLUMN.exec(col);
   return m?.[1] && m[2] ? { year: Number(m[1]), col: m[2] } : { year: 1, col };
 }
+
+// A closed year's strip column (ADR-0083): "years:2".
+export function closedYearColumn(year: number): string {
+  return `years:${String(year)}`;
+}
+
+export function parseClosedYear(col: string): number | undefined {
+  const m = /^years:(\d+)$/.exec(col);
+  return m?.[1] ? Number(m[1]) : undefined;
+}

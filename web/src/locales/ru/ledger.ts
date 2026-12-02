@@ -25,6 +25,8 @@ export const tlg = {
   savePromise: "Сохранить (срок тоже изменится)",
   listNav: "Переход по списку",
   yearTabs: "Годы",
+  closeYear: (y: string) => `Скрыть: ${y}`,
+  openYear: (y: string) => `Показать: ${y}`,
   mainTable: "Основная таблица",
   yearTab: (n: number) => `${String(n)}-й год`,
   keyColumn: "Ключ",

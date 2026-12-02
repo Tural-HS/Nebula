@@ -102,18 +102,20 @@ test("with a column map the lease table keeps its layout and only mapped cells c
   await alice.dispose();
 
   await page.goto(`/w/${seed.ws}/p/LS?cols=key,title,field.ls_kasko_end`);
-  // One table: each year's mapped columns side by side, each group can be hidden.
+  // One table: each year's mapped columns side by side under a year band;
+  // a closed year is a narrow strip that opens it again (ADR-0083).
   await expect(page.getByRole("navigation", { name: "İllər" })).toHaveCount(0);
-  const years = page.getByRole("group", { name: "İllər" });
   const row = page.getByRole("row", { name: /Müştəri A/ });
   await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 1-ci il" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 2-ci il" })).toBeVisible();
   await expect(row.getByRole("button", { name: "KASKO bitmə (icarə) · 1-ci il: 4 dek 2026" })).toBeVisible();
   await expect(row.getByRole("button", { name: /KASKO bitmə \(icarə\) · 2-ci il: \d+ dek 2027/ })).toBeVisible();
-  await years.getByRole("button", { name: "1-ci il" }).click();
-  await expect(years.getByRole("button", { name: "1-ci il" })).toHaveAttribute("aria-pressed", "false");
+  const year1 = page.getByRole("button", { name: "1-ci il", exact: true });
+  await expect(year1).toHaveAttribute("aria-expanded", "true");
+  await year1.click();
+  await expect(year1).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 1-ci il" })).toHaveCount(0);
-  await years.getByRole("button", { name: "1-ci il" }).click();
+  await year1.click();
   await expect(page.getByRole("columnheader", { name: "KASKO bitmə (icarə) · 1-ci il" })).toBeVisible();
   // Edited in place: it goes to the year-2 policy.
   await row.getByRole("button", { name: /KASKO bitmə \(icarə\) · 2-ci il/ }).click();

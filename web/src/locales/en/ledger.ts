@@ -25,6 +25,8 @@ export const tlg = {
   savePromise: "Save (also sets the due date)",
   listNav: "Move through the list",
   yearTabs: "Years",
+  closeYear: (y: string) => `Hide ${y}`,
+  openYear: (y: string) => `Show ${y}`,
   mainTable: "Main table",
   yearTab: (n: number) => `Year ${String(n)}`,
   keyColumn: "Key",

@@ -16,11 +16,13 @@ sonra cədvəlin üstündəki "İl" seçimi ilə açılırdı. Bir anda yalnız 
 |---|---|---|
 | Xəritəli sütunlar hər il üçün yan-yana təkrarlanır: 1-ci il sütunun özüdür, sonrakılar `y2:field.x` surətləri; başlıq "Ad · 2-ci il" | Bir cədvəl, eyni sıralama, eyni sətir; sütun seçimi və görünüş dəyişmir | İl seçimi: illəri müqayisə etmək olmur; ayrıca cədvəl: iki yerə baxmaq lazımdır |
 | Ən azı 2 il göstərilir; hələ yenilənməmiş sığortada 2-ci il boşdur ("—") | İstifadəçi sütunların yerini əvvəlcədən görür | Yalnız mövcud illər: 2-ci il ilk yenilənməyə qədər görünmür |
-| Hər ilin qrupu düymə ilə açılıb bağlanır (`?hideyears=1,2`, URL-də) | Sadə, paylaşıla bilən, görünüş kimi saxlanmır | Görünüşdə saxlamaq: server dəyişikliyi lazımdır |
+| Başlıqların üstündə il zolağı ("▾ 1-ci il"): aç/bağla oradadır; bağlı il dar "▸ 2" zolağı kimi qalır (`?hideyears=1,2`, URL-də) | İl bir dəfə yazılır, sütun adları qısa qalır; bağlı il itmir | Cədvəlin üstündə ayrıca düymələr (v0.4.32): il ilə sütun arasında əlaqə görünmür, başlıqlar uzanır |
+| Cüt illər açıq bənövşəyi fonla, hər ilin ilk sütunu sol xətt ilə ayrılır | İllər bir baxışda seçilir | Yalnız rəng: ilin adı görünmür |
 | Sinxron sətirdə ən yeni il sətirin öz dəyəridir (sətirdə redaktə), köhnə illər sığorta tarixçəsindən | ADR-0080 ilə eyni mənbə qaydası | — |
 | Surət sütunda filtr menyusu və cəm yoxdur | Filtr və cəm sətirin öz dəyəri üzrədir, ilin dəyəri üzrə deyil | — |
 
 ## Nəticələr
 
-- `ItemTable`-ın `alias` parametri: surət sütun üçün əsas sütun (xana, redaktə, en) və başlıq.
+- `ItemTable`-ın `alias` parametri: surət sütun üçün əsas sütun (xana, redaktə, en), qısa başlıq, tam ad
+  (ekran oxuyucu üçün "Ad · 2-ci il"), qrup (il zolağı, rəng) və aç/bağla.
 - "İl" seçimi (v0.4.30–v0.4.31) və `?year=` xəritəli layihədə yoxdur; xəritəsiz layihələrdə il düymələri qalır.

@@ -45,40 +45,6 @@ export function YearTabs({ years, year, main }: { years: number; year: number; m
   );
 }
 
-/** Show or hide each year's column group of a mapped table (ADR-0083):
- * all years are open by default; ?hideyears=2 hides year 2. */
-export function YearToggles({ years, hidden }: { years: number; hidden: ReadonlySet<number> }) {
-  const [params, setParams] = useSearchParams();
-  const toggle = (y: number) => {
-    const next = new Set(hidden);
-    if (next.has(y)) next.delete(y);
-    else next.add(y);
-    const p = new URLSearchParams(params);
-    if (next.size > 0) p.set("hideyears", [...next].sort((a, b) => a - b).join(","));
-    else p.delete("hideyears");
-    setParams(p, { replace: true });
-  };
-  return (
-    <div role="group" aria-label={tlg.yearTabs} className="flex flex-wrap items-center gap-1 px-1 pb-2 text-sm">
-      {Array.from({ length: years }, (_, i) => i + 1).map((y) => {
-        const open = !hidden.has(y);
-        return (
-          <button key={y} type="button" aria-pressed={open} onClick={() => { toggle(y); }}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ring-1 pointer-coarse:min-h-11",
-              open
-                ? "bg-brand-50 font-medium text-brand-800 ring-brand-300 dark:bg-brand-950/40 dark:text-brand-200 dark:ring-brand-700"
-                : "text-zinc-600 ring-zinc-300 hover:bg-zinc-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800",
-            )}>
-            <span aria-hidden>{open ? "▾" : "▸"}</span>
-            {tlg.yearTab(y)}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** One period field: its value (with renewal colours), editable in place. */
 export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSave, label }: {
   c: PeriodCell | undefined;

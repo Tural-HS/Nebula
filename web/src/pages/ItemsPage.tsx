@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
@@ -23,9 +23,9 @@ import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
 import { SummaryBar } from "../components/SummaryBar";
-import { PeriodValue, PeriodYearTable, YearToggles, YearTabs } from "../components/PeriodYears";
+import { PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
 import { usePeriodSave } from "../components/usePeriodSave";
-import { parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
+import { closedYearColumn, parseClosedYear, parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
@@ -35,7 +35,7 @@ import { AddRow } from "../components/AddRow";
 import { CreateItemDialog } from "./CreateItemDialog";
 import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
-import { ItemTable, type TableSelection } from "./ItemTable";
+import { ItemTable, type ColumnAlias, type TableSelection } from "./ItemTable";
 import type { InlineEdit } from "../lib/inline";
 import { ColumnPicker, FilterPicker, Popover, ViewSwitcher } from "./ViewTools";
 import { ExportMenu } from "./ExportMenu";
@@ -421,18 +421,43 @@ export function ItemsPage() {
     const mapped = columns.filter((c) => isFieldColumn(c) && yearOverlay.byField.has(fieldKey(c)));
     if (mapped.length === 0) return columns;
     const last = columns.indexOf(mapped[mapped.length - 1] ?? "");
-    const groups = Array.from({ length: yearCount }, (_, i) => i + 1).filter((y) => !hiddenYears.has(y))
-      .flatMap((y) => mapped.map((c) => (y === 1 ? c : yearColumn(y, c))));
+    // A closed year leaves a narrow strip that opens it again.
+    const groups = Array.from({ length: yearCount }, (_, i) => i + 1)
+      .flatMap((y) => (hiddenYears.has(y) ? [closedYearColumn(y)] : mapped.map((c) => yearColumn(y, c))));
     return [...columns.slice(0, last + 1).filter((c) => !mapped.includes(c)), ...groups, ...columns.slice(last + 1)];
   }, [columns, yearOverlay, yearCount, hiddenYears]);
-  const yearAlias = useMemo(() => yearOverlay && {
-    base: (c: string) => parseYearColumn(c).col,
-    header: (c: string) => {
+  const toggleYear = useCallback((key: string) => {
+    const y = Number(key);
+    const next = new Set(hiddenYears);
+    if (next.has(y)) next.delete(y);
+    else next.add(y);
+    setParams((prev) => {
+      const p = new URLSearchParams(prev);
+      if (next.size > 0) p.set("hideyears", [...next].sort((a, b) => a - b).join(","));
+      else p.delete("hideyears");
+      return p;
+    }, { replace: true });
+  }, [hiddenYears, setParams]);
+  const yearAlias = useMemo((): ColumnAlias | undefined => {
+    if (!yearOverlay) return undefined;
+    const mappedYear = (c: string) => {
       const { year: y, col } = parseYearColumn(c);
-      if (!isFieldColumn(col) || !yearOverlay.byField.has(fieldKey(col))) return undefined;
-      return `${fields.get(fieldKey(col))?.name ?? fieldKey(col)} · ${tlg.yearTab(y)}`;
-    },
-  }, [yearOverlay, fields]);
+      return isFieldColumn(col) && yearOverlay.byField.has(fieldKey(col)) ? { y, col } : undefined;
+    };
+    const name = (col: string) => fields.get(fieldKey(col))?.name ?? fieldKey(col);
+    return {
+      base: (c) => parseYearColumn(c).col,
+      header: (c) => { const m = mappedYear(c); return m && name(m.col); },
+      label: (c) => { const m = mappedYear(c); return m && `${name(m.col)} · ${tlg.yearTab(m.y)}`; },
+      group: (c) => {
+        const closed = parseClosedYear(c);
+        const y = closed ?? mappedYear(c)?.y;
+        if (y === undefined) return undefined;
+        return { key: String(y), label: tlg.yearTab(y), open: closed === undefined, tint: y % 2 === 0 };
+      },
+      onToggle: toggleYear,
+    };
+  }, [yearOverlay, fields, toggleYear]);
   const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
   // What the table shows, all pages (ADR-0040).
   const exportMenu = (inline: boolean) => <ExportMenu inline={inline} ws={ws} project={project} filters={filters} columns={columns} />;
@@ -653,7 +678,7 @@ export function ItemsPage() {
             // the header (and its open menu) instead of swapping to an empty page.
             <div className="flex h-full flex-col">
               {periodsConfig && (overlayMode
-                ? <YearToggles years={yearCount} hidden={hiddenYears} />
+                ? null
                 : <YearTabs years={periodTable.data?.years ?? 0} year={year} main />)}
               {year > 0 && periodsConfig && !overlayMode ? (
                 <div className="min-h-0 flex-1">
@@ -698,7 +723,7 @@ export function ItemsPage() {
                     if (!yearOverlay.loaded) return <span className="text-zinc-400 dark:text-zinc-500">…</span>;
                     return (
                       <PeriodValue c={yearOverlay.cellOf(it.number, m.group, y)} fieldKey={m.from} fields={fields} members={memberById}
-                        canEdit={canEdit} watch={yearOverlay.watches.get(m.from)} onSave={savePeriod} label={yearAlias?.header(col)} />
+                        canEdit={canEdit} watch={yearOverlay.watches.get(m.from)} onSave={savePeriod} label={yearAlias?.label(col)} />
                     );
                   })}
                   alias={yearAlias}

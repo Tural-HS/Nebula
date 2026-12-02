@@ -114,6 +114,38 @@ export interface TableSelection {
   toggleAll: () => void;
 }
 
+/** A column group (ADR-0083): one period year's columns, or the narrow
+ * strip a closed year leaves behind. */
+export interface ColumnGroup {
+  key: string;
+  label: string;
+  open: boolean;
+  /** A tinted background, to tell the group apart from its neighbours. */
+  tint: boolean;
+}
+
+export interface ColumnAlias {
+  /** The column a copy shows: cells, editing and width. */
+  base: (col: string) => string;
+  /** The visible header, short (the group band names the year). */
+  header: (col: string) => string | undefined;
+  /** The full name, for screen readers and edit buttons. */
+  label: (col: string) => string | undefined;
+  group: (col: string) => ColumnGroup | undefined;
+  onToggle: (key: string) => void;
+}
+
+/** A tinted group cell fills its row height and the column gap. */
+const GROUP_TINT = "-mx-[3px] flex items-center self-stretch bg-violet-50 px-[3px] dark:bg-violet-950/40";
+const GROUP_EDGE = "border-l-2 border-violet-300 dark:border-violet-700";
+
+/** A grouped cell's classes: the group's first column carries the edge
+ * line (with room before the text); a tinted group fills the gaps. */
+function groupCell(start: boolean, tint: boolean): string {
+  if (start) return cn("flex items-center self-stretch pl-[5px]", GROUP_EDGE, tint ? "-mx-[3px] bg-violet-50 pr-[3px] dark:bg-violet-950/40" : "-ml-[3px]");
+  return tint ? GROUP_TINT : "";
+}
+
 export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer }: {
   items: Item[];
   columns: string[];
@@ -150,7 +182,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   /** Copies of columns (ADR-0083: a column group per period year): the
    * column a copy shows (cells, editing, width) and its header. A copy has
    * no filter menu and no total. */
-  alias?: { base: (col: string) => string; header: (col: string) => string | undefined } | undefined;
+  alias?: ColumnAlias | undefined;
   sort?: ItemSort | undefined;
   onSort?: ((s: ItemSort) => void) | undefined;
   /** Row height and text size, chosen per browser (lib/density). */
@@ -226,6 +258,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   const baseOf = useCallback((c: string) => alias?.base(c) ?? c, [alias]);
   const { grid, firstWidth, colWidths } = useMemo(() => {
     const tracks = columns.map((c): [string, number] => {
+      if (alias?.group(c)?.open === false) return ["2rem", 2] as [string, number];
       const w = resizable ? widths[c] : undefined;
       if (w !== undefined && c !== columns[0]) return c === "title" ? [`minmax(${String(w)}rem,1fr)`, w] : [`${String(w)}rem`, w];
       return c === SIGNALS && !columns.includes("due_date") ? ["17.75rem", 17.75]
@@ -242,7 +275,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const rem = tracks.reduce((n, [, w]) => n + w, 0) + 0.375 * (tracks.length - 1) + 1; // gaps and padding
     const g: CSSProperties = { gridTemplateColumns: tracks.map(([t]) => t).join(" "), minWidth: `${String(rem)}rem` };
     return { grid: g, firstWidth: tracks[0]?.[1] ?? 0, colWidths: base };
-  }, [columns, fields, compact, select, withFacts, resizable, widths, baseOf]);
+  }, [columns, fields, compact, select, withFacts, resizable, widths, baseOf, alias]);
   // Desktop: the key and the title both stay while the table scrolls sideways
   // (phones already pin the title, which carries the key).
   const pinTitle = columns[0] === "key" && columns[1] === "title";
@@ -256,6 +289,15 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         : { className: false, style: undefined };
   const line = (i: number) => (i === 0 ? false : pinTitle && i === 1 ? COL_LINE_PINNED : COL_LINE);
   const header = (c: string) => (c === SIGNALS ? tlg.signals : alias?.header(c) ?? columnHeader(baseOf(c), fields));
+  const fullHeader = (c: string) => alias?.label(c) ?? header(c);
+  // Column groups (ADR-0083): a band above the headers, one span per group.
+  const groupOf = (c: string) => alias?.group(c);
+  const hasGroups = alias !== undefined && columns.some((c) => groupOf(c) !== undefined);
+  const groupStart = (i: number) => {
+    const g = groupOf(columns[i] ?? "");
+    return g !== undefined && (i === 0 || groupOf(columns[i - 1] ?? "")?.key !== g.key);
+  };
+  const tintOf = (c: string) => groupOf(c)?.tint === true;
   // Number and money columns: right-aligned tabular figures with a total.
   const numeric = (c: string) => isFieldColumn(c) && isAmount(fields.get(fieldKey(c)));
   const isBoolCol = (c: string) => isFieldColumn(c) && valueType(fields.get(fieldKey(c))) === "boolean";
@@ -403,14 +445,45 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     : undefined;
 
   return (
-    <div ref={scrollRef} className="h-full scroll-pt-10 scroll-pb-10 overflow-auto" role="table" aria-rowcount={items.length} onKeyDown={moveFocus}>
-      <div role="row" style={grid} className={cn(ROW, "sticky top-0 z-[2] h-10 border-b border-zinc-400 bg-brand-50 text-2xs font-semibold text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300")}>
+    <div ref={scrollRef} className={cn("h-full scroll-pb-10 overflow-auto", hasGroups ? "scroll-pt-[4.25rem]" : "scroll-pt-10")} role="table" aria-rowcount={items.length} onKeyDown={moveFocus}>
+      {hasGroups && (
+        <div role="row" style={grid} className={cn(ROW, "sticky top-0 z-[2] h-7 pointer-coarse:h-11 bg-brand-50 text-xs font-semibold text-zinc-700 dark:bg-zinc-900 dark:text-zinc-200")}>
+          {columns.map((c, i) => {
+            const g = groupOf(c);
+            if (g && !groupStart(i)) return null;
+            if (!g) return <span key={c} role="columnheader" aria-hidden style={pin(i, STICKY_LEFT_HEAD).style} className={cn("self-stretch", pin(i, STICKY_LEFT_HEAD).className)} />;
+            let span = 1;
+            while (groupOf(columns[i + span] ?? "")?.key === g.key) span++;
+            return (
+              <span key={c} role="columnheader" aria-colspan={span} style={{ gridColumn: `span ${String(span)}` }}
+                className={cn("-mx-[3px] flex items-center self-stretch border-b-2 px-[3px]", g.tint ? "border-violet-300 bg-violet-100 dark:border-violet-700 dark:bg-violet-950/60" : "border-brand-300 dark:border-brand-700", GROUP_EDGE)}>
+                <button type="button" aria-expanded={g.open} onClick={() => { alias.onToggle(g.key); }}
+                  title={g.open ? tlg.closeYear(g.label) : tlg.openYear(g.label)}
+                  className="flex min-w-0 items-center gap-1 rounded px-1 hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-brand-500 pointer-coarse:min-h-11 dark:hover:bg-zinc-800">
+                  <span aria-hidden className="w-3 shrink-0 text-center">{g.open ? "▾" : "▸"}</span>
+                  <span className={cn(g.open ? "truncate" : "sr-only")}>{g.label}</span>
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <div role="row" style={grid} className={cn(ROW, "sticky z-[2] h-10 border-b border-zinc-400 bg-brand-50 text-2xs font-semibold text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300", hasGroups ? "top-7 pointer-coarse:top-11" : "top-0")}>
         {columns.map((c, i) => {
+          const grp = groupOf(c);
+          if (grp && !grp.open) {
+            return (
+              <span key={c} role="columnheader" aria-label={grp.label}
+                className={cn("-mx-[3px] flex items-center justify-center self-stretch px-[3px] text-zinc-500 tabular-nums dark:text-zinc-400", grp.tint && "bg-violet-50 dark:bg-violet-950/40", GROUP_EDGE)}>
+                {grp.key}
+              </span>
+            );
+          }
           const def = isFieldColumn(c) ? fields.get(fieldKey(c)) : undefined;
           const menu = def && onFilter && (filterKind(def) || (onSort && isSortable(def))) ? def : undefined;
           const clamp = cn("line-clamp-2 leading-tight [overflow-wrap:break-word]", numeric(c) && "text-right", isBoolCol(c) && "text-center");
           return (
-          <span key={c} role="columnheader" title={c === SIGNALS ? tlg.signalsHint : header(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn(menu ? "flex items-center gap-1" : pin(i, STICKY_LEFT_HEAD).className ? "truncate" : clamp, pin(i, STICKY_LEFT_HEAD).className, line(i), i === 0 && select && "flex items-center gap-2")}>
+          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={c === SIGNALS ? tlg.signalsHint : fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn(menu ? "flex items-center gap-1" : pin(i, STICKY_LEFT_HEAD).className ? "truncate" : clamp, pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "flex items-center gap-2")}>
             {i === 0 && select && (
               <input
                 type="checkbox"
@@ -446,7 +519,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
               </>
             ) : c === "title" && keyInTitle ? `${columnHeader("key", fields)} / ${header(c)}` : header(c)}
             {resizable && i > 0 && (
-              <ColumnResizer label={header(c)} width={colWidths[i] ?? MIN_WIDTH} onChange={(w) => { setWidth(c, w); }} />
+              <ColumnResizer label={fullHeader(c)} width={colWidths[i] ?? MIN_WIDTH} onChange={(w) => { setWidth(c, w); }} />
             )}
           </span>
           );
@@ -480,8 +553,10 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   }}
                   className={cn(ROW, rowText, "group h-full w-full cursor-pointer border-b border-zinc-300 text-left tabular-nums hover:bg-brand-50/80 dark:border-zinc-700 dark:hover:bg-zinc-800/60")}
                 >
-                  {columns.map((c, i) => (
-                    <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, line(i))}>
+                  {columns.map((c, i) => groupOf(c)?.open === false ? (
+                    <span key={c} role="cell" className={cn(groupOf(c)?.tint && GROUP_TINT, GROUP_EDGE)} />
+                  ) : (
+                    <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, groupOf(c) ? groupCell(groupStart(i), tintOf(c)) : line(i))}>
                       {c === "title" ? (
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <button type="button" data-row={row.index} className="flex min-w-0 max-w-full text-left" onClick={() => { onOpen(it.number); }}>
@@ -513,10 +588,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   )}
                 >
                   {columns.map((c, i) => {
+                    if (groupOf(c)?.open === false) return <span key={c} role="cell" className={cn(tintOf(c) && GROUP_TINT, GROUP_EDGE)} />;
                     const over = c === "title" ? undefined : overlay?.(it, c);
                     const kind = edit && over === undefined ? inlineKind(baseOf(c), fields) : null;
                     return (
-                      <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, line(i), i === 0 && select && "flex items-center gap-2")}>
+                      <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, groupOf(c) ? groupCell(groupStart(i), tintOf(c)) : line(i), i === 0 && select && "flex items-center gap-2")}>
                         {i === 0 && select && (
                           <input
                             type="checkbox"
@@ -533,7 +609,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                         ) : over !== undefined ? (
                           over
                         ) : kind && edit ? (
-                          <InlineCell item={it} col={baseOf(c)} kind={kind} label={header(c)} edit={edit} fields={fields}>
+                          <InlineCell item={it} col={baseOf(c)} kind={kind} label={fullHeader(c)} edit={edit} fields={fields}>
                             {lateCell(it, baseOf(c), cell(it, baseOf(c)))}
                           </InlineCell>
                         ) : (
