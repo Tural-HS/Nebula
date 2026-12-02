@@ -5,7 +5,7 @@
 // lists the rows with the period fields grouped by kind. A period cell edits
 // its period item in place (ADR-0076).
 import { Fragment, useId, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { PeriodCell, PeriodsConfig, ProjectRules } from "../api/hooks";
 import { FieldEditor } from "./FieldEditor";
@@ -42,6 +42,31 @@ export function YearTabs({ years, year, main }: { years: number; year: number; m
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** A compact year filter for a mapped table (ADR-0077/0080): the table
+ * stays the same and only the mapped cells show the chosen year. */
+export function YearSelect({ years, year }: { years: number; year: number }) {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const id = useId();
+  if (years < 2) return null;
+  return (
+    <div className="flex items-center gap-2 px-1 pb-2 text-sm">
+      <label htmlFor={id} className="text-zinc-600 dark:text-zinc-300">{tlg.yearFilter}</label>
+      <select id={id} value={year}
+        onChange={(e) => {
+          const p = new URLSearchParams(params);
+          const y = Number(e.target.value);
+          if (y > 1) p.set("year", String(y));
+          else p.delete("year");
+          void navigate(`?${p.toString()}`);
+        }}
+        className="rounded-md bg-white px-2 py-1 ring-1 ring-zinc-300 pointer-coarse:min-h-11 dark:bg-zinc-900 dark:ring-zinc-700">
+        {Array.from({ length: years }, (_, i) => i + 1).map((y) => <option key={y} value={y}>{tlg.yearTab(y)}</option>)}
+      </select>
+    </div>
   );
 }
 

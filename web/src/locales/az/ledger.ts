@@ -23,6 +23,7 @@ export const tlg = {
   savePromise: "Saxla (son tarix də dəyişir)",
   listNav: "Siyahıda keçid",
   yearTabs: "İllər",
+  yearFilter: "İl",
   mainTable: "Əsas cədvəl",
   yearTab: (n: number) => {
     const last = n % 10;

@@ -38,6 +38,9 @@ type ChatContext struct {
 	// PublicURL is the web UI base URL, for links to items that are not the
 	// event's own entity (digest entries). "" = no links.
 	PublicURL string
+	// Fields are the definitions of the custom fields an item.updated event
+	// changed, so the message shows their names and new values.
+	Fields map[string]store.FieldDefinition
 	// Approvers who may still decide on an approval.requested event (display
 	// names, at most maxChatApprovers) and how many there are in all.
 	Approvers      []string
@@ -135,7 +138,7 @@ func (c ChatContext) itemUpdated(ev store.Event, ref, title, who string) []strin
 			title = " " + quote(t)
 		}
 	}
-	var lines, other []string
+	var lines, values, other []string
 	keys := make([]string, 0, len(changes))
 	for k := range changes {
 		keys = append(keys, k)
@@ -162,16 +165,102 @@ func (c ChatContext) itemUpdated(ev store.Event, ref, title, who string) []strin
 		case "description":
 			other = append(other, "təsvir")
 		default:
-			other = append(other, escapeChat(strings.TrimPrefix(k, "fields.")))
+			key := strings.TrimPrefix(k, "fields.")
+			def, ok := c.Fields[key]
+			if !ok {
+				other = append(other, escapeChat(key))
+				continue
+			}
+			from, okFrom := fieldValue(def, ch["from"])
+			to, okTo := fieldValue(def, ch["to"])
+			if okFrom && okTo {
+				values = append(values, fmt.Sprintf("%s: %s → %s", escapeChat(def.Name), from, to))
+			} else {
+				other = append(other, escapeChat(def.Name))
+			}
 		}
 	}
-	if len(other) > 0 {
+	switch {
+	case len(values) > 0:
+		line := fmt.Sprintf("✏️ %s%s: %s", ref, title, strings.Join(values, "; "))
+		if len(other) > 0 {
+			line += fmt.Sprintf("; həmçinin %s", strings.Join(other, ", "))
+		}
+		lines = append(lines, line+" — "+who)
+	case len(other) > 0:
 		lines = append(lines, fmt.Sprintf("✏️ %s%s yeniləndi (%s) — %s", ref, title, strings.Join(other, ", "), who))
 	}
 	if len(lines) == 0 {
 		lines = append(lines, fmt.Sprintf("✏️ %s%s yeniləndi — %s", ref, title, who))
 	}
 	return lines
+}
+
+// fieldValue renders a short field value for a chat line: choice labels,
+// dates, numbers and yes/no. ok is false for types whose values stay out
+// of chat (free text, money, users, links).
+func fieldValue(def store.FieldDefinition, v any) (string, bool) {
+	if v == nil {
+		return "boş", true
+	}
+	label := func(id string) string {
+		for _, ch := range def.Options.Choices {
+			if ch.ID == id {
+				return escapeChat(ch.Label)
+			}
+		}
+		return "?"
+	}
+	switch def.Type {
+	case store.FieldSelect:
+		id, ok := v.(string)
+		if !ok {
+			return "", false
+		}
+		if id == "" {
+			return "boş", true
+		}
+		return label(id), true
+	case store.FieldMultiSelect:
+		ids, ok := v.([]any)
+		if !ok {
+			return "", false
+		}
+		if len(ids) == 0 {
+			return "boş", true
+		}
+		out := make([]string, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, label(str(id)))
+		}
+		return strings.Join(out, ", "), true
+	case store.FieldDate:
+		d, ok := v.(string)
+		if !ok {
+			return "", false
+		}
+		return escapeChat(dotDate(d)), true
+	case store.FieldNumber:
+		f, ok := v.(float64)
+		if !ok {
+			return "", false
+		}
+		n := strconv.FormatFloat(f, 'f', -1, 64)
+		if def.Options.Unit != "" {
+			n += " " + escapeChat(def.Options.Unit)
+		}
+		return n, true
+	case store.FieldBoolean:
+		b, ok := v.(bool)
+		if !ok {
+			return "", false
+		}
+		if b {
+			return "bəli", true
+		}
+		return "xeyr", true
+	}
+	return "", false
 }
 
 // overdueTail renders "3 gün gecikir (20.11.2026) — Bob Developer".
@@ -595,6 +684,26 @@ func (e *Engine) chatContext(ctx context.Context, ev store.Event) (ChatContext, 
 		}
 	}
 	users = append(users, uuids(ev.Payload["mentions"])...)
+	if changes, ok := ev.Payload["changes"].(map[string]any); ok && ev.Action == "item.updated" {
+		changed := map[string]bool{}
+		for k := range changes {
+			if key, ok := strings.CutPrefix(k, "fields."); ok {
+				changed[key] = true
+			}
+		}
+		if len(changed) > 0 {
+			defs, err := e.Store.ListFields(ctx, ev.WorkspaceID)
+			if err != nil {
+				return c, err
+			}
+			c.Fields = map[string]store.FieldDefinition{}
+			for _, d := range defs {
+				if changed[d.Key] {
+					c.Fields[d.Key] = d
+				}
+			}
+		}
+	}
 	if isApprovalEvent(ev.Action) {
 		for _, k := range []string{"requested_by", "on_behalf_of"} {
 			if id, ok := uuidOf(ev.Payload[k]); ok {

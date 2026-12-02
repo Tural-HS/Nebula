@@ -102,12 +102,13 @@ test("with a column map the lease table keeps its layout and only mapped cells c
   await alice.dispose();
 
   await page.goto(`/w/${seed.ws}/p/LS?cols=key,title,field.ls_kasko_end`);
-  const years = page.getByRole("navigation", { name: "İllər" });
-  await expect(years.getByRole("link", { name: "Əsas cədvəl" })).toHaveCount(0);
-  await expect(years.getByRole("link", { name: "1-ci il" })).toHaveAttribute("aria-current", "page");
+  // One table with a year filter, no tabs.
+  await expect(page.getByRole("navigation", { name: "İllər" })).toHaveCount(0);
+  const year = page.getByRole("combobox", { name: "İl" });
+  await expect(year).toHaveValue("1");
   const row = page.getByRole("row", { name: /Müştəri A/ });
   await expect(row.getByRole("button", { name: "KASKO bitmə (icarə): 4 dek 2026" })).toBeVisible();
-  await years.getByRole("link", { name: "2-ci il" }).click();
+  await year.selectOption({ label: "2-ci il" });
   await expect(row.getByRole("button", { name: /KASKO bitmə \(icarə\): \d+ dek 2027/ })).toBeVisible();
   // Edited in place: it goes to the year-2 policy.
   await row.getByRole("button", { name: /KASKO bitmə \(icarə\)/ }).click();

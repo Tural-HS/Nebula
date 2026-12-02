@@ -95,6 +95,22 @@ func TestRenderChat(t *testing.T) {
 		{"other fields", ev("item.updated", map[string]any{
 			"changes": map[string]any{"title": map[string]any{}, "fields.sev_level": map[string]any{}},
 		}), c, "✏️ " + link + " “Başlıq” yeniləndi (sev\\_level, başlıq) — Alice Developer"},
+		{"field values", ev("item.updated", map[string]any{
+			"changes": map[string]any{
+				"fields.mtpl_status": map[string]any{"from": "c1", "to": "c2"},
+				"fields.mtpl_end":    map[string]any{"from": nil, "to": "2027-01-05"},
+				"fields.notes":       map[string]any{"from": "a", "to": "b"},
+			},
+		}), func() ChatContext {
+			d := c
+			d.Fields = map[string]store.FieldDefinition{
+				"mtpl_status": {Key: "mtpl_status", Name: "İcbari status", Type: store.FieldSelect,
+					Options: store.FieldOptions{Choices: []store.Choice{{ID: "c1", Label: "Gözlənilir"}, {ID: "c2", Label: "Tamamlandı"}}}},
+				"mtpl_end": {Key: "mtpl_end", Name: "İcbari bitmə", Type: store.FieldDate},
+				"notes":    {Key: "notes", Name: "Qeyd", Type: store.FieldLongText},
+			}
+			return d
+		}(), "✏️ " + link + " “Başlıq”: İcbari bitmə: boş → 05.01.2027; İcbari status: Gözlənilir → Tamamlandı; həmçinin Qeyd — Alice Developer"},
 		{"comment with mention", ev("comment.created", map[string]any{
 			"excerpt":  fmt.Sprintf("Hey <@%s> and <@%s>, see [x](http://evil)", bob, carol),
 			"mentions": []any{bob.String(), carol.String()},
