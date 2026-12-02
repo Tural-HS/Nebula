@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # PostgreSQL 19 (Debian 13) + pgBackRest from the PGDG repository that the official image already
 # configures. Build: docker build -t nebula-postgres:<version> deploy/production/postgres
-FROM postgres:19.0-trixie@sha256:766ddae4967301b9802b341bb596905f11dd5c558149690a7a4d80c2f61bbcf9
+FROM postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
 ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
 # Debian security updates on top of the pinned base (the release Trivy gate fails on fixable
