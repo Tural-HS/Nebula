@@ -64,6 +64,7 @@ func (e *Engine) Handlers() map[string]worker.Handler {
 		store.JobCreateNotifications: e.createNotifications,
 		store.JobDateReminderMail:    e.dateReminderMail,
 		store.JobAnniversaryMail:     e.anniversaryMail,
+		store.JobOverdueDigestMail:   e.overdueDigestMail,
 		store.JobSyncPeriods:         e.syncPeriods,
 	}
 }
@@ -181,6 +182,36 @@ func (e *Engine) anniversaryMail(ctx context.Context, j store.Job) error {
 	}
 	subject, body := anniversariesMail(items, dates, m.FieldName, m.On, slug, e.PublicURL)
 	return e.Store.EnqueueEmail(ctx, m.WorkspaceID, []string{*addr}, truncate(subject, 300), body, fmt.Sprintf("ans:%d", j.ID))
+}
+
+// overdueDigestMail mails the daily due/overdue digest to the workspace's
+// notification address (ADR-0081); without one, nothing is mailed.
+func (e *Engine) overdueDigestMail(ctx context.Context, j store.Job) error {
+	p, err := decode[struct {
+		EventID int64 `json:"event_id"`
+	}](j)
+	if err != nil {
+		return err
+	}
+	ev, err := e.Store.GetEvent(ctx, p.EventID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	addr, err := e.Store.NotifyEmail(ctx, ev.WorkspaceID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && addr == nil) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	subject, body := overdueDigestMail(ev, e.PublicURL)
+	if body == "" {
+		return nil
+	}
+	return e.Store.EnqueueEmail(ctx, ev.WorkspaceID, []string{*addr}, truncate(subject, 300), body, fmt.Sprintf("odm:%d", j.ID))
 }
 
 // ---------------------------------------------------------------------------

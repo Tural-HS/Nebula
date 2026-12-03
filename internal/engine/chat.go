@@ -308,6 +308,60 @@ func (c ChatContext) overdueDigest(ev store.Event) string {
 	return b.String()
 }
 
+// overdueDigestMail is the plain-text email of the daily digest: the same
+// lists as the chat message, each entry with its link on the next line.
+func overdueDigestMail(ev store.Event, publicURL string) (string, string) {
+	c := ChatContext{PublicURL: publicURL}
+	var b strings.Builder
+	counts := []string{}
+	section := func(heading, short, listKey, totalKey string, tail func(map[string]any) string) {
+		entries, _ := ev.Payload[listKey].([]any)
+		total, _ := ev.Payload[totalKey].(float64)
+		n := max(int(total), len(entries))
+		if n == 0 {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "%s (%d):\n", heading, n)
+		shown := 0
+		for _, x := range entries {
+			it, ok := x.(map[string]any)
+			if !ok {
+				continue
+			}
+			line := "• " + str(it["key"])
+			if t := str(it["title"]); t != "" {
+				line += " " + t
+			}
+			b.WriteString(line + " — " + plainChat(tail(it)) + "\n")
+			if u := c.digestURL(ev.WorkspaceSlug, it); u != "" {
+				b.WriteString("  " + u + "\n")
+			}
+			shown++
+		}
+		if rest := n - shown; rest > 0 {
+			fmt.Fprintf(&b, "…və daha %d\n", rest)
+		}
+		counts = append(counts, fmt.Sprintf("%s %d", short, n))
+	}
+	section("📅 Bu gün son tarix", "bu gün", "today", "today_total", todayTail)
+	section("🗓️ İstirahət günündə son tarix", "istirahət günündə", "ahead", "ahead_total", aheadTail)
+	section("⚠️ Gecikmədə olanlar", "gecikmədə", "items", "total", overdueTail)
+	if b.Len() == 0 {
+		return "", ""
+	}
+	b.WriteString("\n— Nebula")
+	return "📋 Son tarixlər: " + strings.Join(counts, ", "), b.String()
+}
+
+// plainChat undoes escapeChat's markdown escapes for plain-text mail.
+func plainChat(s string) string {
+	return strings.NewReplacer("\\\\", "\\", "\\*", "*", "\\_", "_", "\\~", "~", "\\`", "`", "\\[", "[", "\\]", "]",
+		"\\(", "(", "\\)", ")", "\\|", "|", "&lt;", "<", "&gt;", ">", "&amp;", "&", wordJoiner, "").Replace(s)
+}
+
 // digestSection appends a heading and its entries while b stays under limit.
 func (c ChatContext) digestSection(ev store.Event, b *strings.Builder, heading string, entries []any, total int,
 	tail func(map[string]any) string, limit int) {

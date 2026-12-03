@@ -119,3 +119,29 @@ func TestFilterDigestAhead(t *testing.T) {
 		t.Fatal("nothing for SEC: no digest")
 	}
 }
+
+func TestOverdueDigestMail(t *testing.T) {
+	ev := store.Event{Action: store.ActionOverdueDigest, WorkspaceSlug: "acme", Payload: map[string]any{
+		"today":       []any{map[string]any{"key": "MAH-6", "project": "MAH", "title": "Aidə", "assignee_name": "Nazira"}},
+		"today_total": float64(1),
+		"items": []any{map[string]any{"key": "MAH-36", "project": "MAH", "title": "Zaur", "days_overdue": float64(55),
+			"due_date": "2026-10-09", "assignee_name": "Nazira"}},
+		"total": float64(1),
+	}}
+	subject, body := overdueDigestMail(ev, "https://nebula.example.com")
+	if subject != "📋 Son tarixlər: bu gün 1, gecikmədə 1" {
+		t.Errorf("subject %q", subject)
+	}
+	for _, want := range []string{
+		"📅 Bu gün son tarix (1):\n• MAH-6 Aidə — Nazira\n  https://nebula.example.com/w/acme/p/MAH?item=6\n",
+		"⚠️ Gecikmədə olanlar (1):\n• MAH-36 Zaur — 55 gün gecikir (09.10.2026) — Nazira\n",
+		"— Nebula",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	if s, b := overdueDigestMail(store.Event{Payload: map[string]any{}}, ""); s != "" || b != "" {
+		t.Errorf("empty digest mailed: %q %q", s, b)
+	}
+}

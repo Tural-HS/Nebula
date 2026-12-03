@@ -111,6 +111,21 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			}
 		}
 
+		// The daily due/overdue digest reaches the notification address too
+		// (ADR-0081), not only chat.
+		if e.Action == ActionOverdueDigest {
+			var mailed bool
+			if err := tx.QueryRow(ctx, `SELECT notify_email IS NOT NULL FROM workspaces WHERE id = $1`, e.WorkspaceID).Scan(&mailed); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if mailed {
+				if err := enqueueJob(ctx, tx, JobOverdueDigestMail, map[string]any{"event_id": e.ID}, 8,
+					fmt.Sprintf("odm:%d", e.ID)); err != nil {
+					return err
+				}
+			}
+		}
+
 		// Period sync (ADR-0080): a row of a synced project feeds its
 		// period items, whoever changed it. A month close only touches
 		// monthly fields and is not a reason to resync.

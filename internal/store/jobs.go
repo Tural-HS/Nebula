@@ -24,6 +24,10 @@ const (
 	// JobAnniversaryMail mails one day's yearly dates (birthdays) of a
 	// project to the workspace's notification address (ADR-0078).
 	JobAnniversaryMail = "anniversary.mail"
+	// JobOverdueDigestMail mails the daily due/overdue digest to the
+	// workspace's notification address (ADR-0081): it joins that day's
+	// combined mail.
+	JobOverdueDigestMail = "overdue_digest.mail"
 	// JobSyncPeriods writes a changed row's fields to its period items
 	// (ADR-0080).
 	JobSyncPeriods = "periods.sync"

@@ -26,3 +26,9 @@ içində gəlməlidir".
 - Mattermost, tətbiqdaxili bildirişlər və webhook-lar dəyişmir — dərhal gedir.
 - Bilinən məhdudiyyət: bildiriş ünvanı silinəndə saxlanmış, hələ göndərilməmiş hissələr göndərilmir (ünvan yenidən
   qoyulanda növbəti maildə gedir).
+
+## Əlavə (v0.4.35)
+
+Gündəlik son tarix xülasəsi (`workspace.overdue_digest`, 09:30) əvvəl yalnız webhook-lara (Mattermost) gedirdi.
+Bildiriş ünvanı varsa, xülasə həm də mail kimi (`overdue_digest.mail` işi) saxlanır və 09:45-dəki birləşmiş mailə
+düşür.

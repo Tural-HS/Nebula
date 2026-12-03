@@ -40,11 +40,16 @@ func TestNotifyEmailAndBirthdays(t *testing.T) {
 	today := e.wsToday("acme")
 	born := today.AddDate(-40, 0, 0).Format("2006-01-02")
 	v := e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
-	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"bday": born}})
+	e.must(200, "alice", "PATCH", items+"/1", map[string]any{"version": v, "fields": map[string]any{"bday": born}, "due_date": today.Format("2006-01-02")})
 	e.must(200, "alice", "PUT", "/api/v1/workspaces/acme/projects/ACME/date-reminder", map[string]any{"field": "bday"})
 	if n, err := e.st.EmitDateReminders(ctx); err != nil || n != 1 {
 		t.Fatalf("anniversaries: %d %v", n, err)
 	}
+	// The due/overdue digest joins it too, not only chat.
+	if n, err := e.st.EmitOverdueDigests(ctx); err != nil || n != 1 {
+		t.Fatalf("overdue digest: %d %v", n, err)
+	}
+	e.drain()
 	e.drain()
 	e.drain()
 	if msgs := e.mail.messages(); len(msgs) != 0 {
@@ -72,7 +77,7 @@ func TestNotifyEmailAndBirthdays(t *testing.T) {
 		t.Fatalf("daily mail: %v %q", m.To, m.Subject)
 	}
 	if !strings.Contains(m.Body, "🎂 Bu gün: Ad günü — ACME-1 Ad günü bu gün") || !strings.Contains(m.Body, "(40 yaş)") ||
-		!strings.Contains(m.Body, "ACME-1") {
+		!strings.Contains(m.Body, "ACME-1") || !strings.Contains(m.Body, "📅 Bu gün son tarix (1):\n• ACME-1 Ad günü bu gün") {
 		t.Fatalf("daily mail body: %q", m.Body)
 	}
 	if n := e.count(`SELECT count(*) FROM mail_digest`); n != 0 {
