@@ -4,7 +4,7 @@ import type { ItemPatch } from "../api/hooks";
 import type { FieldDefinition, FieldValue, Item, Member } from "../api/types";
 import { fieldKey, isFieldColumn } from "./views";
 
-export type InlineKind = "status" | "assignee" | "due_date" | "select" | "user" | "number" | "money" | "text" | "date" | "url" | "email" | "boolean";
+export type InlineKind = "status" | "assignee" | "due_date" | "select" | "user" | "number" | "money" | "text" | "date" | "url" | "email" | "boolean" | "multi_select" | "long_text";
 
 export interface InlineEdit {
   ws: string;
@@ -26,6 +26,8 @@ const FIELD_KINDS: Partial<Record<FieldDefinition["type"], InlineKind>> = {
   url: "url",
   email: "email",
   boolean: "boolean", // one click toggles, with undo (ADR-0050)
+  multi_select: "multi_select", // a small dialog of check boxes (ADR-0084)
+  long_text: "long_text", // a small dialog with a text area (ADR-0084)
 };
 
 /** Which editor a column gets, or null when it is not edited inline. */

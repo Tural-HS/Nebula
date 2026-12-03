@@ -474,6 +474,14 @@ export function ItemsPage() {
       <option value="category">{t.groupCategory}</option>
     </Select>
   );
+  // A calendar places items by the due date or by a date field (ADR-0084).
+  const dateFields = [...fields.values()].filter((f) => f.type === "date" && !f.archived);
+  const dateSelect = (className: string) => dateFields.length > 0 && (
+    <Select aria-label={tc.dateBy} value={state.date} onChange={(e) => { applyState({ date: e.target.value }); }} className={className}>
+      <option value="">{tc.byDue}</option>
+      {dateFields.map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
+    </Select>
+  );
   const viewTabs = (
     // A segmented control: toggle buttons in a labelled group. Tab roles
     // promised arrow keys and a tab panel that were not there.
@@ -586,6 +594,7 @@ export function ItemsPage() {
                 )}
                 {view === "table" && exportMenu(false)}
                 {view === "board" && groupSelect("max-w-44")}
+                {view === "calendar" && dateSelect("max-w-44")}
                 {viewTabs}
                 {readOnly}
               </div>
@@ -613,6 +622,7 @@ export function ItemsPage() {
               {filterPicker(true)}
               {view !== "calendar" && <SheetGroup label={tv.sort}>{sortSelect("")}</SheetGroup>}
               {view === "board" && <SheetGroup label={t.groupBy}>{groupSelect("")}</SheetGroup>}
+              {view === "calendar" && dateFields.length > 0 && <SheetGroup label={tc.dateBy}>{dateSelect("")}</SheetGroup>}
               {view === "table" && columnPicker(true)}
               {view === "table" && exportMenu(true)}
               {readOnly}
@@ -643,6 +653,7 @@ export function ItemsPage() {
                 filters={filters}
                 month={month}
                 today={today}
+                dateField={dateFields.find((f) => f.key === state.date)}
                 onMonth={(m) => { setParam("cal", m === monthOf(today) ? null : m); }}
                 members={memberById}
                 canEdit={canEdit}

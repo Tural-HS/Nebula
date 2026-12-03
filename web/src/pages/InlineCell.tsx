@@ -4,7 +4,7 @@ import { useTransitions } from "../api/hooks";
 import type { FieldDefinition, Item, Status } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { MoneyEditor } from "../components/MoneyEditor";
-import { Input, Select } from "../components/ui";
+import { Button, Dialog, Input, Select, Textarea } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { overdueOn } from "../lib/calendar";
@@ -100,6 +100,37 @@ export function InlineCell({ item, col, kind, label, edit, fields, children }: {
           options={[{ value: "", label: "—" }, ...choices.map((c) => ({ value: c.id, label: c.label }))]}
           onDone={done}
           onCommit={(v) => { edit.commit(item, { fields: { [key]: v || null } }, { ...item, fields: { ...item.fields, [key]: v || null } }); }}
+        />
+      );
+    }
+    case "multi_select": {
+      const raw = item.fields[key];
+      const value = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+      const choices = (def?.options.choices ?? []).filter((c) => !c.archived || value.includes(c.id));
+      return (
+        <MultiEditor
+          title={aria}
+          value={value}
+          choices={choices}
+          onDone={done}
+          onCommit={(v) => {
+            const next = v.length > 0 ? v : null;
+            edit.commit(item, { fields: { [key]: next } }, { ...item, fields: { ...item.fields, [key]: next } });
+          }}
+        />
+      );
+    }
+    case "long_text": {
+      const value = draftOf(item.fields[key]);
+      return (
+        <LongTextEditor
+          title={aria}
+          value={value}
+          onDone={done}
+          onCommit={(s) => {
+            const next = s.trim() || null;
+            edit.commit(item, { fields: { [key]: next } }, { ...item, fields: { ...item.fields, [key]: next } });
+          }}
         />
       );
     }
@@ -237,6 +268,72 @@ function ChoiceEditor({ aria, value, options, onCommit, onDone }: {
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
     </Select>
+  );
+}
+
+/**
+ * A dialog for the cells that do not fit an input (ADR-0084): it opens over
+ * the table (the native top layer, so the row never clips it), Escape or
+ * "Ləğv et" closes it unchanged and "Yadda saxla" saves. Clicks and keys
+ * inside it stay out of the row, whose click opens the item.
+ */
+function CellDialog({ title, onSave, onDone, children }: { title: string; onSave: () => void; onDone: () => void; children: ReactNode }) {
+  return (
+    <span
+      onClick={(e) => { e.stopPropagation(); }}
+      onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}
+    >
+      <Dialog open onClose={onDone} title={title}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSave();
+            onDone();
+          }}
+        >
+          {children}
+          <div className="mt-4 flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onDone}>{t.cancel}</Button>
+            <Button type="submit" variant="primary">{t.save}</Button>
+          </div>
+        </form>
+      </Dialog>
+    </span>
+  );
+}
+
+function MultiEditor({ title, value, choices, onCommit, onDone }: {
+  title: string; value: string[]; choices: { id: string; label: string }[]; onCommit: (v: string[]) => void; onDone: () => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const same = draft.length === value.length && draft.every((x) => value.includes(x));
+  return (
+    <CellDialog title={title} onDone={onDone} onSave={() => { if (!same) onCommit(choices.map((c) => c.id).filter((id) => draft.includes(id))); }}>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="sr-only">{title}</legend>
+        {choices.map((c, i) => (
+          <label key={c.id} className="flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-zinc-100 pointer-coarse:min-h-11 dark:hover:bg-zinc-800">
+            <input
+              type="checkbox"
+              autoFocus={i === 0}
+              className="size-4 shrink-0 accent-brand-600"
+              checked={draft.includes(c.id)}
+              onChange={(e) => { setDraft(e.target.checked ? [...draft, c.id] : draft.filter((x) => x !== c.id)); }}
+            />
+            <span className="text-sm">{c.label}</span>
+          </label>
+        ))}
+      </fieldset>
+    </CellDialog>
+  );
+}
+
+function LongTextEditor({ title, value, onCommit, onDone }: { title: string; value: string; onCommit: (s: string) => void; onDone: () => void }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <CellDialog title={title} onDone={onDone} onSave={() => { if (draft.trim() !== value.trim()) onCommit(draft); }}>
+      <Textarea autoFocus aria-label={title} rows={6} value={draft} onChange={(e) => { setDraft(e.target.value); }} />
+    </CellDialog>
   );
 }
 

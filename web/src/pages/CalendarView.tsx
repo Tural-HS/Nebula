@@ -9,7 +9,7 @@ import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
 import { api, ApiError, path } from "../api/client";
 import { keys, useItems, type ItemFilters } from "../api/hooks";
-import type { Item, ItemPage, Member } from "../api/types";
+import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
@@ -29,6 +29,10 @@ import { dayLookup, type DayInfo } from "../lib/workdays";
 // without a due date are listed beside the grid. Drag a card to another day
 // (or onto the side list) to change or clear its due date. Phones get an
 // agenda list of the month instead of the grid (ADR-0019).
+// A calendar may use a date field instead (ADR-0084): then the project's
+// items load page by page up to the same cap, sit on their field's day,
+// a drop sets the field, and nothing is late (a plan has no due date, so
+// it never reaches the due-date digest).
 // ---------------------------------------------------------------------------
 
 const PAGE = 200;
@@ -42,14 +46,15 @@ const collision: CollisionDetection = (args) => {
   return under.length > 0 ? under : rectIntersection(args);
 };
 
-function useRangeItems(ws: string, project: string, filters: ItemFilters, from: string, to: string) {
-  const f: ItemFilters = { ...filters, sort: "due", dueFrom: from, dueTo: to };
+function useRangeItems(ws: string, project: string, filters: ItemFilters, from: string, to: string, byField: boolean) {
+  // By a date field every item is loaded (the server ranges due dates only).
+  const f: ItemFilters = byField ? { ...filters, sort: "number" } : { ...filters, sort: "due", dueFrom: from, dueTo: to };
   const q = useInfiniteQuery({
     // Under keys.items: every item mutation refreshes the calendar too.
     queryKey: [...keys.items(ws, project), "calendar", f],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
-      const p = new URLSearchParams({ limit: String(PAGE), sort: "due", due_from: from, due_to: to });
+      const p = new URLSearchParams(byField ? { limit: String(PAGE), sort: "number" } : { limit: String(PAGE), sort: "due", due_from: from, due_to: to });
       if (f.q.trim()) p.set("q", f.q.trim());
       if (f.assignee) p.set("assignee", f.assignee);
       if (f.due) p.set("due", f.due);
@@ -68,10 +73,12 @@ function useRangeItems(ws: string, project: string, filters: ItemFilters, from: 
   return { query: q, truncated: loaded >= CALENDAR_CAP && hasNextPage };
 }
 
-export function CalendarView({ ws, project, filters, month, today, onMonth, members, canEdit, compact, onOpen }: {
+export function CalendarView({ ws, project, filters, dateField, month, today, onMonth, members, canEdit, compact, onOpen }: {
   ws: string;
   project: string;
   filters: ItemFilters;
+  /** Place items by this date field instead of the due date (ADR-0084). */
+  dateField?: FieldDefinition | undefined;
   month: Month;
   /** Today in the workspace's time zone, YYYY-MM-DD. */
   today: string;
@@ -85,18 +92,22 @@ export function CalendarView({ ws, project, filters, month, today, onMonth, memb
   const grid = useMemo(() => monthGrid(month), [month]);
   const from = compact ? month + "-01" : grid.first;
   const to = compact ? (monthDays(month).at(-1) ?? grid.last) : grid.last;
-  const range = useRangeItems(ws, project, filters, from, to);
+  const byField = dateField !== undefined;
+  const range = useRangeItems(ws, project, filters, from, to, byField);
+  const words = byField
+    ? { none: tc.noValue(dateField.name), hint: tc.noValueHint(dateField.name), empty: tc.noValueEmpty(dateField.name), agendaEmpty: tc.agendaEmptyField(dateField.name) }
+    : { none: tc.noDue, hint: tc.noDueHint, empty: tc.noDueEmpty, agendaEmpty: tc.agendaEmpty };
   // Weekends and holidays come from the workspace calendar (ADR-0027); until
   // it loads (or if it fails) the default Saturday/Sunday weekend is shown.
   const workCal = useWorkCalendar(ws, from, to);
   const lookup = useMemo(() => dayLookup(workCal.data), [workCal.data]);
   // A due filter other than "none" leaves nothing undated to show.
   const showUndated = !filters.due || filters.due === "none";
-  const undatedQ = useItems(ws, project, { ...filters, due: "none", sort: "number" }, showUndated);
+  const undatedQ = useItems(ws, project, { ...filters, due: "none", sort: "number" }, showUndated && !byField);
   // Overdue items, whatever month they fell due in: every day they have
   // been late is marked in its band colour (ADR-0057). The first page (the
   // longest overdue first) is enough for a month view.
-  const showLate = !compact && (!filters.due || filters.due === "overdue");
+  const showLate = !compact && !byField && (!filters.due || filters.due === "overdue");
   const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate);
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
@@ -104,17 +115,25 @@ export function CalendarView({ ws, project, filters, month, today, onMonth, memb
 
   // An item moved by a drop is optimistically updated in whichever list
   // holds it, so sort both lists by their current due date.
-  const { dated, undated } = useMemo(() => {
+  // By a date field, each card is a copy dated by the field (and never
+  // late); `source` keeps the real item for a drop.
+  const { dated, undated, source } = useMemo(() => {
     const seen = new Set<string>();
+    const source = new Map<string, Item>();
     const all = [...flattenPages(range.query.data?.pages ?? []), ...flattenPages(undatedQ.data?.pages ?? [])].filter((it) => {
       if (seen.has(it.id)) return false;
       seen.add(it.id);
       return true;
+    }).map((it) => {
+      if (!dateField) return it;
+      source.set(it.id, it);
+      const v = it.fields[dateField.key];
+      return { ...it, due_date: typeof v === "string" && v !== "" ? v.slice(0, 10) : null, overdue: false };
     });
     const inRange = all.filter((it) => it.due_date !== null && it.due_date >= from && it.due_date <= to);
     inRange.sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.number - b.number);
-    return { dated: byDay(inRange), undated: showUndated ? all.filter((it) => it.due_date === null) : [] };
-  }, [range.query.data, undatedQ.data, from, to, showUndated]);
+    return { dated: byDay(inRange), undated: showUndated ? all.filter((it) => it.due_date === null) : [], source };
+  }, [range.query.data, undatedQ.data, from, to, showUndated, dateField]);
 
   const late = useMemo(
     () => (showLate ? lateDays(flattenPages(lateQ.data?.pages ?? []), grid.first, grid.last, today) : new Map<string, LateDay<Item>[]>()),
@@ -127,8 +146,21 @@ export function CalendarView({ ws, project, filters, month, today, onMonth, memb
     useSensor(KeyboardSensor, { keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
 
-  const move = (item: Item, due: string | null) => {
-    if (!canEdit || item.due_date === due) return;
+  const move = (shown: Item, due: string | null) => {
+    if (!canEdit || shown.due_date === due) return;
+    const real = source.get(shown.id);
+    if (dateField && real) {
+      const key = dateField.key;
+      update.mutate(
+        { item: real, patch: { fields: { [key]: due } }, optimistic: { ...real, fields: { ...real.fields, [key]: due } } },
+        {
+          onSuccess: (saved) => { toast("success", tc.movedField(saved.key, dateField.name, due ? formatDate(due) : "—")); },
+          onError: (err) => { toast("error", err instanceof ApiError && err.isConflict ? t.conflict : err instanceof ApiError ? err.message : t.errorGeneric); },
+        },
+      );
+      return;
+    }
+    const item = shown;
     update.mutate(
       { item, patch: { due_date: due }, optimistic: { ...item, due_date: due, overdue: overdueOn(item, due, today) } },
       {
@@ -174,7 +206,7 @@ export function CalendarView({ ws, project, filters, month, today, onMonth, memb
       <div className="flex h-full flex-col">
         {header}
         <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
-          {days.length === 0 && <p className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">{tc.agendaEmpty}</p>}
+          {days.length === 0 && <p className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">{words.agendaEmpty}</p>}
           {days.map((d) => (
             <section key={d} aria-labelledby={`agenda-${d}`} className="border-b border-zinc-200 dark:border-zinc-800">
               <h3 id={`agenda-${d}`} className={cn("sticky top-0 z-[1] bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-600 dark:bg-zinc-950 dark:text-zinc-400", d === today && "text-brand-700 dark:text-brand-400")}>
@@ -193,7 +225,7 @@ export function CalendarView({ ws, project, filters, month, today, onMonth, memb
           {showUndated && (
             <details className="border-b border-zinc-200 dark:border-zinc-800">
               <summary className="min-h-11 content-center px-3 text-sm font-medium">
-                {tc.noDue} ({undated.length}{undatedQ.hasNextPage ? "+" : ""})
+                {words.none} ({undated.length}{undatedQ.hasNextPage ? "+" : ""})
               </summary>
               <ul>
                 {undated.map((it) => (
@@ -252,6 +284,7 @@ export function CalendarView({ ws, project, filters, month, today, onMonth, memb
           </div>
           {showUndated && (
             <UndatedList
+              words={words}
               items={undated}
               hasMore={undatedQ.hasNextPage}
               loadingMore={undatedQ.isFetchingNextPage}
@@ -377,21 +410,22 @@ function DayCell({ day, inMonth, today, info, items, late, members, canEdit, onO
   );
 }
 
-function UndatedList({ items, hasMore, loadingMore, loadMore, members, canEdit, onOpen }: {
+function UndatedList({ words, items, hasMore, loadingMore, loadMore, members, canEdit, onOpen }: {
+  words: { none: string; hint: string; empty: string };
   items: Item[]; hasMore: boolean; loadingMore: boolean; loadMore: () => void; members: Map<string, Member>; canEdit: boolean; onOpen: (n: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: NO_DUE, disabled: !canEdit });
   return (
     <aside
       ref={setNodeRef}
-      aria-label={tc.noDue}
+      aria-label={words.none}
       data-testid="calendar-undated"
       className={cn("flex w-64 shrink-0 flex-col border-l border-zinc-200 dark:border-zinc-800 max-lg:w-52", isOver && "bg-brand-50 dark:bg-brand-950/40")}
     >
-      <h3 className="border-b border-zinc-200 px-3 py-2 text-sm font-medium dark:border-zinc-800">{tc.noDue}</h3>
-      {canEdit && <p className="px-3 pt-2 text-xs text-zinc-500 dark:text-zinc-400">{tc.noDueHint}</p>}
+      <h3 className="border-b border-zinc-200 px-3 py-2 text-sm font-medium dark:border-zinc-800">{words.none}</h3>
+      {canEdit && <p className="px-3 pt-2 text-xs text-zinc-500 dark:text-zinc-400">{words.hint}</p>}
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2">
-        {items.length === 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">{tc.noDueEmpty}</p>}
+        {items.length === 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">{words.empty}</p>}
         {items.map((it) => <DraggableCard key={it.id} item={it} members={members} canEdit={canEdit} onOpen={onOpen} />)}
         {hasMore && <Button onClick={loadMore} disabled={loadingMore}>{tc.loadMore}</Button>}
       </div>

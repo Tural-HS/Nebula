@@ -21,7 +21,9 @@ describe("inline editing", () => {
     expect(inlineKind("field.plan", fields)).toBe("select");
     expect(inlineKind("field.points", fields)).toBe("number");
     expect(inlineKind("field.paid", fields)).toBe("boolean");
-    for (const c of ["key", "title", "type", "created_at", "field.notes", "field.tags", "field.old", "field.missing"]) expect(inlineKind(c, fields)).toBeNull();
+    expect(inlineKind("field.tags", fields)).toBe("multi_select");
+    expect(inlineKind("field.notes", fields)).toBe("long_text");
+    for (const c of ["key", "title", "type", "created_at", "field.old", "field.missing"]) expect(inlineKind(c, fields)).toBeNull();
   });
 
   it("parses drafts", () => {

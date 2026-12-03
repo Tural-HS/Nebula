@@ -214,6 +214,8 @@ export interface ViewConfig {
   /** "number", "due", "title"/"-title" (ADR-0063) or a field sort: "field.<key>" / "-field.<key>" (ADR-0030). */
   sort: string;
   group_by: "status" | "category";
+  /** A calendar's date field (ADR-0084); absent: the due date. */
+  date_field?: string;
 }
 
 /** A saved view (ADR-0014): personal (owner only) or shared with the project. */

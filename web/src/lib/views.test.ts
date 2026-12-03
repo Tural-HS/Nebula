@@ -160,4 +160,15 @@ describe("calendar mode", () => {
     expect(stateFromView({ kind: "calendar", config: { filters: {}, columns: [], sort: "number", group_by: "status" } }).mode).toBe("calendar");
     expect(readState(new URLSearchParams("view=gantt")).mode).toBe("table");
   });
+
+  it("carries the date field of a calendar only (ADR-0084)", () => {
+    const s = readState(new URLSearchParams("view=calendar&date=smm_publish_date"));
+    expect(s.date).toBe("smm_publish_date");
+    expect(writeState(s).get("date")).toBe("smm_publish_date");
+    expect(viewFromState(s).config.date_field).toBe("smm_publish_date");
+    expect(stateFromView({ kind: "calendar", config: { filters: {}, columns: [], sort: "number", group_by: "status", date_field: "smm_publish_date" } }).date).toBe("smm_publish_date");
+    expect(readState(new URLSearchParams("date=smm_publish_date")).date).toBe(""); // a table has no date field
+    expect(readState(new URLSearchParams("view=calendar&date=Bad-Key")).date).toBe("");
+    expect(viewFromState({ ...s, mode: "table" }).config.date_field).toBeUndefined();
+  });
 });

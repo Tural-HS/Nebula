@@ -53,6 +53,10 @@ type ViewConfig struct {
 	Columns []string    `json:"columns"`  // table columns in order; empty = the default set
 	Sort    string      `json:"sort"`     // SortNumber or SortDue
 	GroupBy string      `json:"group_by"` // board grouping: "status" or "category"
+	// DateField places a calendar's items by a date field instead of the
+	// due date (ADR-0084), so a plan can be shown without due dates and
+	// therefore without the due-date digest. Empty: the due date.
+	DateField string `json:"date_field,omitempty"`
 }
 
 // View is a saved view as seen by one caller.
@@ -304,7 +308,7 @@ func viewChanges(a, b View) []string {
 func equalConfig(a, b ViewConfig) bool {
 	return a.Filters.Q == b.Filters.Q && a.Filters.Assignee == b.Filters.Assignee && a.Filters.Due == b.Filters.Due && a.Filters.Category == b.Filters.Category &&
 		slices.Equal(a.Filters.Status, b.Filters.Status) && mapsEqual(a.Filters.Fields, b.Filters.Fields) &&
-		slices.Equal(a.Columns, b.Columns) && a.Sort == b.Sort && a.GroupBy == b.GroupBy
+		slices.Equal(a.Columns, b.Columns) && a.Sort == b.Sort && a.GroupBy == b.GroupBy && a.DateField == b.DateField
 }
 
 func mapsEqual(a, b map[string]string) bool {
@@ -428,6 +432,23 @@ func validateView(ctx context.Context, q querier, v ViewCaller, view *View) erro
 		}
 		if n != len(fieldKeys) {
 			return invalid("config.columns", "unknown or archived field column")
+		}
+	}
+	if c.DateField != "" {
+		if view.Kind != ViewCalendar {
+			return invalid("config.date_field", "only a calendar has a date field")
+		}
+		var typ string
+		err := q.QueryRow(ctx, `SELECT field_type FROM field_definitions
+			WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL`, v.WorkspaceID, c.DateField).Scan(&typ)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("config.date_field", "unknown or archived field")
+		}
+		if err != nil {
+			return err
+		}
+		if typ != FieldDate {
+			return invalid("config.date_field", "must be a date field")
 		}
 	}
 	if c.Columns == nil {

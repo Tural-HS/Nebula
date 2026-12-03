@@ -26,6 +26,8 @@ export interface PageState {
   columns: string[]; // table columns in order
   sort: ItemSort;
   group: GroupBy;
+  /** The calendar's date field (ADR-0084): "" is the due date. */
+  date: string;
   /** Pending approvals (ADR-0026). Part of the link, not of saved views. */
   approval: ApprovalFilter;
   /** Only items with an open blocker (ADR-0028). Part of the link, not of saved views. */
@@ -56,7 +58,7 @@ const FIELD_KEY = /^[a-z][a-z0-9_]{0,62}$/;
 const COLUMN = /^(key|title|type|status|assignee|due_date|created_at|updated_at|field\.[a-z][a-z0-9_]{0,62})$/;
 
 /** URL parameters that make up the page state (others, like item, are kept). */
-const STATE_PARAMS = ["view", "q", "assignee", "due", "category", "status", "cols", "sort", "group", "approval", "blocked", "sla"];
+const STATE_PARAMS = ["view", "q", "assignee", "due", "category", "status", "cols", "sort", "group", "date", "approval", "blocked", "sla"];
 
 export const isFieldColumn = (c: string) => c.startsWith("field.");
 export const fieldKey = (c: string) => c.slice("field.".length);
@@ -65,7 +67,7 @@ const splitList = (v: string | null) => (v ? v.split(",").map((s) => s.trim()).f
 const uniqSorted = (xs: string[]) => [...new Set(xs)].sort();
 
 export function emptyState(): PageState {
-  return { mode: "table", q: "", assignee: "", due: "", status: [], fields: {}, columns: [...DEFAULT_COLUMNS], sort: "number", group: "status", approval: "", blocked: false, sla: "", category: "" };
+  return { mode: "table", q: "", assignee: "", due: "", status: [], fields: {}, columns: [...DEFAULT_COLUMNS], sort: "number", group: "status", date: "", approval: "", blocked: false, sla: "", category: "" };
 }
 
 /** Reads the page state from the URL, ignoring anything malformed. */
@@ -84,6 +86,8 @@ export function readState(p: URLSearchParams): PageState {
   if (cols.length > 0) s.columns = cols;
   s.sort = parseSort(p.get("sort"));
   if (p.get("group") === "category") s.group = "category";
+  const date = p.get("date") ?? "";
+  if (s.mode === "calendar" && FIELD_KEY.test(date)) s.date = date;
   s.approval = APPROVAL.find((a) => a === p.get("approval")) ?? "";
   s.blocked = p.get("blocked") === "true";
   s.sla = SLA.find((x) => x === p.get("sla")) ?? "";
@@ -109,6 +113,7 @@ export function writeState(s: PageState, base: URLSearchParams = new URLSearchPa
   if (!sameList(s.columns, DEFAULT_COLUMNS)) p.set("cols", s.columns.join(","));
   if (s.sort !== "number") p.set("sort", s.sort);
   if (s.group === "category") p.set("group", "category");
+  if (s.mode === "calendar" && s.date) p.set("date", s.date);
   if (s.approval) p.set("approval", s.approval);
   if (s.blocked) p.set("blocked", "true");
   if (s.sla) p.set("sla", s.sla);
@@ -140,6 +145,7 @@ export function stateFromView(v: Pick<SavedView, "kind" | "config">): PageState 
   if (v.config.columns.length > 0) s.columns = [...v.config.columns];
   s.sort = parseSort(v.config.sort);
   s.group = v.config.group_by === "category" ? "category" : "status";
+  if (v.kind === "calendar" && v.config.date_field) s.date = v.config.date_field;
   return s;
 }
 
@@ -151,7 +157,7 @@ export function viewFromState(s: PageState): { kind: Mode; config: ViewConfig } 
   if (s.category) filters.category = s.category;
   if (s.status.length > 0) filters.status = uniqSorted(s.status);
   if (Object.keys(s.fields).length > 0) filters.fields = { ...s.fields };
-  return { kind: s.mode, config: { filters, columns: [...s.columns], sort: s.sort, group_by: s.group } };
+  return { kind: s.mode, config: { filters, columns: [...s.columns], sort: s.sort, group_by: s.group, ...(s.mode === "calendar" && s.date ? { date_field: s.date } : {}) } };
 }
 
 /** The list filters for the API (the debounced search replaces s.q). */

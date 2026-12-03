@@ -207,6 +207,21 @@ func TestSavedViewsValidation(t *testing.T) {
 			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
 		}
 	}
+	// A calendar may place items by a date field instead of the due date (ADR-0084).
+	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "starts", "name": "Starts", "type": "date"})
+	for name, body := range map[string]map[string]any{
+		"date field on a table": {"name": "x", "kind": "table", "config": map[string]any{"date_field": "starts"}},
+		"unknown date field":    {"name": "x", "kind": "calendar", "config": map[string]any{"date_field": "nope"}},
+		"not a date field":      {"name": "x", "kind": "calendar", "config": map[string]any{"date_field": "plan"}},
+	} {
+		if r := e.call("carol", "POST", viewsPath, body); r.Status != 422 {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	cal := e.must(201, "alice", "POST", viewsPath, map[string]any{"name": "Plan", "kind": "calendar", "config": map[string]any{"date_field": "starts"}})
+	if got := cal.Body["config"].(map[string]any)["date_field"]; got != "starts" {
+		t.Errorf("date_field: %v", got)
+	}
 	// Archived fields cannot become new columns.
 	e.must(200, "alice", "PATCH", fieldsPath+"/remaining", map[string]any{"archived": true})
 	if r := e.call("carol", "POST", viewsPath, map[string]any{"name": "x", "config": map[string]any{"columns": []string{"field.remaining"}}}); r.Status != 422 {
