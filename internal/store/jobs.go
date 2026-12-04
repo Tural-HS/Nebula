@@ -59,12 +59,18 @@ func WithAutomation(ctx context.Context, ruleID uuid.UUID) context.Context {
 
 // enqueueJob inserts a job. A non-empty dedupeKey makes the insert idempotent.
 func enqueueJob(ctx context.Context, q querier, kind string, payload any, maxAttempts int, dedupeKey string) error {
+	return enqueueJobAt(ctx, q, kind, payload, maxAttempts, dedupeKey, nil)
+}
+
+// enqueueJobAt is enqueueJob for a job that must not run before runAt
+// (nil: now).
+func enqueueJobAt(ctx context.Context, q querier, kind string, payload any, maxAttempts int, dedupeKey string, runAt *time.Time) error {
 	var key any
 	if dedupeKey != "" {
 		key = dedupeKey
 	}
-	_, err := q.Exec(ctx, `INSERT INTO jobs (kind, payload, max_attempts, dedupe_key) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (dedupe_key) DO NOTHING`, kind, payload, maxAttempts, key)
+	_, err := q.Exec(ctx, `INSERT INTO jobs (kind, payload, max_attempts, dedupe_key, run_at) VALUES ($1, $2, $3, $4, COALESCE($5, now()))
+		ON CONFLICT (dedupe_key) DO NOTHING`, kind, payload, maxAttempts, key, runAt)
 	return err
 }
 

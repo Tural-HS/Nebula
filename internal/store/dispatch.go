@@ -64,7 +64,7 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			}
 			scope = &sc
 		}
-		rows, err := tx.Query(ctx, `SELECT id, events, project_ids FROM webhooks WHERE workspace_id = $1 AND is_active`, e.WorkspaceID)
+		rows, err := tx.Query(ctx, `SELECT id, events, project_ids, format FROM webhooks WHERE workspace_id = $1 AND is_active`, e.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -72,14 +72,19 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			id       uuid.UUID
 			events   []string
 			projects []uuid.UUID
+			format   string
 		}
 		hooks, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (hook, error) {
 			var h hook
-			return h, r.Scan(&h.id, &h.events, &h.projects)
+			return h, r.Scan(&h.id, &h.events, &h.projects, &h.format)
 		})
 		if err != nil {
 			return err
 		}
+		// Night hold (ADR-0085): chat messages of the night wait for the
+		// morning digest time. Resolved once, only for a chat webhook.
+		var hold *time.Time
+		holdKnown := false
 		for _, h := range hooks {
 			if !MatchEventOf(h.events, e) {
 				continue
@@ -96,8 +101,18 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			if !scope.Allows(h.projects) {
 				continue
 			}
-			if err := enqueueJob(ctx, tx, JobDeliverWebhook, map[string]any{"webhook_id": h.id, "event_id": e.ID}, 12,
-				fmt.Sprintf("wh:%s:%d", h.id, e.ID)); err != nil {
+			var runAt *time.Time
+			if h.format == WebhookFormatSlack {
+				if !holdKnown {
+					if hold, err = nightHoldUntil(ctx, tx, e.WorkspaceID); err != nil {
+						return err
+					}
+					holdKnown = true
+				}
+				runAt = hold
+			}
+			if err := enqueueJobAt(ctx, tx, JobDeliverWebhook, map[string]any{"webhook_id": h.id, "event_id": e.ID}, 12,
+				fmt.Sprintf("wh:%s:%d", h.id, e.ID), runAt); err != nil {
 				return err
 			}
 			webhooks++
@@ -298,4 +313,20 @@ func (s *Store) namesByID(ctx context.Context, query string, ids []uuid.UUID, ar
 		out[id] = name
 	}
 	return out, rows.Err()
+}
+
+// nightHoldUntil is when a chat message of an event happening now may be
+// delivered (ADR-0085): with the workspace's night hold on and its morning
+// digest set, an event between local midnight and the digest time waits
+// for the digest time; otherwise nil (deliver now).
+func nightHoldUntil(ctx context.Context, q querier, wsID uuid.UUID) (*time.Time, error) {
+	var until *time.Time
+	err := q.QueryRow(ctx, `SELECT CASE WHEN night_chat_hold AND overdue_digest_hour IS NOT NULL
+			AND (now() AT TIME ZONE timezone)::time < make_time(overdue_digest_hour, overdue_digest_minute, 0)
+		THEN ((now() AT TIME ZONE timezone)::date + make_time(overdue_digest_hour, overdue_digest_minute, 0)) AT TIME ZONE timezone END
+		FROM workspaces WHERE id = $1`, wsID).Scan(&until)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return until, err
 }

@@ -46,6 +46,9 @@ type Workspace struct {
 	// OverdueDigestDaysOff sends the digest on the calendar's days off too
 	// (ADR-0068); by default those days have none (ADR-0027).
 	OverdueDigestDaysOff bool `json:"overdue_digest_days_off"`
+	// NightChatHold delivers chat messages of events between local midnight
+	// and the digest time at the digest time (ADR-0085).
+	NightChatHold bool `json:"night_chat_hold"`
 	// Accent is the workspace colour key (ADR-0035); nil = the default teal.
 	Accent *string `json:"accent"`
 	// HomeProjects are the projects shown as links on every member's home
@@ -282,7 +285,7 @@ func installDefaultTemplate(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, tpl 
 	return wf, nil
 }
 
-const workspaceSelect = `SELECT w.id, w.slug, w.name, m.role, w.created_at, w.timezone, w.overdue_digest_hour, w.overdue_digest_minute, w.overdue_digest_days_off, w.accent, w.home_projects,
+const workspaceSelect = `SELECT w.id, w.slug, w.name, m.role, w.created_at, w.timezone, w.overdue_digest_hour, w.overdue_digest_minute, w.overdue_digest_days_off, w.night_chat_hold, w.accent, w.home_projects,
 		w.archived_at, w.deletion_requested_at IS NOT NULL
 	FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id`
 
@@ -526,6 +529,7 @@ type UpdateWorkspaceParams struct {
 	OverdueDigestHour    opt.Field[int]         // null turns the digest off
 	OverdueDigestMinute  opt.Field[int]         // 0-59 (ADR-0059)
 	OverdueDigestDaysOff opt.Field[bool]        // digest on days off too (ADR-0068)
+	NightChatHold        opt.Field[bool]        // night chat messages wait for the digest time (ADR-0085)
 	Accent               opt.Field[string]      // null or "teal" = the default colour
 	HomeProjects         opt.Field[[]uuid.UUID] // null or [] = no home links
 }
@@ -559,6 +563,9 @@ func (s *Store) UpdateWorkspace(ctx context.Context, wsID, actorID uuid.UUID, p 
 	}
 	if p.OverdueDigestMinute.Set && (p.OverdueDigestMinute.Null || p.OverdueDigestMinute.Value < 0 || p.OverdueDigestMinute.Value > 59) {
 		return invalid("overdue_digest_minute", "must be 0 to 59")
+	}
+	if p.NightChatHold.Set && p.NightChatHold.Null {
+		return invalid("night_chat_hold", "must be true or false")
 	}
 	if p.OverdueDigestDaysOff.Set && p.OverdueDigestDaysOff.Null {
 		return invalid("overdue_digest_days_off", "must be true or false")
@@ -612,16 +619,16 @@ func (s *Store) UpdateWorkspace(ctx context.Context, wsID, actorID uuid.UUID, p 
 		var curName, curTZ string
 		var curHour *int
 		var curMinute int
-		var curDaysOff bool
+		var curDaysOff, curHold bool
 		var curAccent *string
 		var curHome []uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT name, timezone, overdue_digest_hour, overdue_digest_minute, overdue_digest_days_off, accent, home_projects FROM workspaces WHERE id = $1 FOR UPDATE`, wsID).
-			Scan(&curName, &curTZ, &curHour, &curMinute, &curDaysOff, &curAccent, &curHome); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT name, timezone, overdue_digest_hour, overdue_digest_minute, overdue_digest_days_off, night_chat_hold, accent, home_projects FROM workspaces WHERE id = $1 FOR UPDATE`, wsID).
+			Scan(&curName, &curTZ, &curHour, &curMinute, &curDaysOff, &curHold, &curAccent, &curHome); err != nil {
 			return err
 		}
 		changes := map[string]any{}
 		newName, newTZ, newHour, newMinute, newAccent, newHome := curName, curTZ, curHour, curMinute, curAccent, curHome
-		newDaysOff := curDaysOff
+		newDaysOff, newHold := curDaysOff, curHold
 		if p.Name.Set && name != curName {
 			changes["name"] = diff(curName, name)
 			newName = name
@@ -649,6 +656,10 @@ func (s *Store) UpdateWorkspace(ctx context.Context, wsID, actorID uuid.UUID, p 
 			changes["overdue_digest_days_off"] = diff(curDaysOff, p.OverdueDigestDaysOff.Value)
 			newDaysOff = p.OverdueDigestDaysOff.Value
 		}
+		if p.NightChatHold.Set && p.NightChatHold.Value != curHold {
+			changes["night_chat_hold"] = diff(curHold, p.NightChatHold.Value)
+			newHold = p.NightChatHold.Value
+		}
 		if p.Accent.Set && !equalPtr(curAccent, accent) {
 			changes["accent"] = diff(accentKey(curAccent), accentKey(accent))
 			newAccent = accent
@@ -660,8 +671,8 @@ func (s *Store) UpdateWorkspace(ctx context.Context, wsID, actorID uuid.UUID, p 
 		if len(changes) == 0 {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE workspaces SET name = $1, timezone = $2, overdue_digest_hour = $3, accent = $4, home_projects = $5, overdue_digest_minute = $7, overdue_digest_days_off = $8 WHERE id = $6`,
-			newName, newTZ, newHour, newAccent, newHome, wsID, newMinute, newDaysOff); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE workspaces SET name = $1, timezone = $2, overdue_digest_hour = $3, accent = $4, home_projects = $5, overdue_digest_minute = $7, overdue_digest_days_off = $8, night_chat_hold = $9 WHERE id = $6`,
+			newName, newTZ, newHour, newAccent, newHome, wsID, newMinute, newDaysOff, newHold); err != nil {
 			return err
 		}
 		if _, ok := changes["timezone"]; ok {

@@ -200,6 +200,7 @@ function GeneralForm({ ws, workspace }: { ws: string; workspace: Workspace }) {
   const stored = workspace.overdue_digest_hour === null ? "" : `${String(workspace.overdue_digest_hour)}:${String(workspace.overdue_digest_minute ?? 0)}`;
   const [time, setTime] = useState(stored);
   const [daysOff, setDaysOff] = useState(workspace.overdue_digest_days_off ?? false);
+  const [nightHold, setNightHold] = useState(workspace.night_chat_hold ?? false);
   const times = digestTimes(stored);
 
   return (
@@ -211,7 +212,7 @@ function GeneralForm({ ws, workspace }: { ws: string; workspace: Workspace }) {
           adm.updateWorkspace.mutate(
             time === ""
               ? { name, timezone, overdue_digest_hour: null }
-              : { name, timezone, overdue_digest_hour: Number(time.split(":")[0]), overdue_digest_minute: Number(time.split(":")[1]), overdue_digest_days_off: daysOff },
+              : { name, timezone, overdue_digest_hour: Number(time.split(":")[0]), overdue_digest_minute: Number(time.split(":")[1]), overdue_digest_days_off: daysOff, night_chat_hold: nightHold },
             { onSuccess: fb.ok(), onError: fb.fail },
           );
         }}
@@ -241,6 +242,15 @@ function GeneralForm({ ws, workspace }: { ws: string; workspace: Workspace }) {
             <span>
               {ta.general.digestDaysOff}
               <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">{ta.general.digestDaysOffHint}</span>
+            </span>
+          </label>
+        )}
+        {time !== "" && workspace.night_chat_hold !== undefined && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 accent-brand-600" checked={nightHold} onChange={(e) => { setNightHold(e.target.checked); }} />
+            <span>
+              {ta.general.nightHold(clock(time))}
+              <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">{ta.general.nightHoldHint}</span>
             </span>
           </label>
         )}

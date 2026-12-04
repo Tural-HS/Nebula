@@ -59,6 +59,8 @@ export const ta = {
     digestHint: "Bu saatte bugün son tarihli ve gecikmiş görevler webhook'lara (ör. bir Mattermost kanalına) gönderilir; projelerle sınırlı bir webhook yalnızca kendi projelerini alır. Hiçbir şey yoksa gönderilmez.",
     digestDaysOff: "Tatil ve bayram günlerinde de gönder",
     digestDaysOffHint: "Kapalıysa tatil günlerinde özet gelmez. Her iki durumda da tatil gününe düşen son tarihler bir gün önce gösterilir.",
+    nightHold: (at: string) => `Gece (00:00–${at}) yapılan değişikliklerin sohbet mesajlarını ${at}'da gönder`,
+    nightHoldHint: "Mattermost/Slack mesajları sabaha kadar bekler; Nebula'da değişiklik hemen görünür.",
     notifyEmail: "Tüm bildirim e-postaları yalnızca bu adrese",
     notifyEmailHint: "Doldurulursa tüm bildirim e-postaları (hatırlatmalar, doğum günleri, atamalar, bahsetmeler) yalnızca buraya gider, kişisel adreslere gitmez. Davetler hariç. Boş = herkes kendi adresine alır.",
   },

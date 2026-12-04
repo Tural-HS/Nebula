@@ -314,6 +314,7 @@ func (a *api) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 		OverdueDigestHour    opt.Field[int]         `json:"overdue_digest_hour"`
 		OverdueDigestMinute  opt.Field[int]         `json:"overdue_digest_minute"`
 		OverdueDigestDaysOff opt.Field[bool]        `json:"overdue_digest_days_off"`
+		NightChatHold        opt.Field[bool]        `json:"night_chat_hold"`
 		Accent               opt.Field[string]      `json:"accent"`
 		HomeProjects         opt.Field[[]uuid.UUID] `json:"home_projects"`
 	}
@@ -322,7 +323,7 @@ func (a *api) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	ws := workspaceFrom(r)
 	if err := a.store.UpdateWorkspace(r.Context(), ws.ID, principal(r).UserID, store.UpdateWorkspaceParams{
-		Name: body.Name, Timezone: body.Timezone, OverdueDigestHour: body.OverdueDigestHour, OverdueDigestMinute: body.OverdueDigestMinute, OverdueDigestDaysOff: body.OverdueDigestDaysOff, Accent: body.Accent,
+		Name: body.Name, Timezone: body.Timezone, OverdueDigestHour: body.OverdueDigestHour, OverdueDigestMinute: body.OverdueDigestMinute, OverdueDigestDaysOff: body.OverdueDigestDaysOff, NightChatHold: body.NightChatHold, Accent: body.Accent,
 		HomeProjects: body.HomeProjects,
 	}); err != nil {
 		a.fail(w, r, err)
