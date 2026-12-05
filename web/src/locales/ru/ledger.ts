@@ -31,6 +31,8 @@ export const tlg = {
   openYear: (y: string) => `Показать: ${y}`,
   mainTable: "Основная таблица",
   yearTab: (n: number) => `${String(n)}-й год`,
+  startYear: "За этот год записи нет. Ввод здесь начинает этот год",
+  noYearYet: "За этот год записи нет. Сначала заполните предыдущий год",
   keyColumn: "Ключ",
   titleColumn: "Название",
   loadMore: "Загрузить ещё",

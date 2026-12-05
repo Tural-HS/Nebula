@@ -36,6 +36,8 @@ export const tlg = {
     const suffix = last !== 0 ? byDigit[last] : n % 100 === 0 ? "cü" : byTens[tens];
     return `${String(n)}-${suffix ?? "ci"} il`;
   },
+  startYear: "Bu il üçün qeyd yoxdur. Yazsanız, bu il başlayır",
+  noYearYet: "Bu il üçün qeyd yoxdur. Əvvəlcə əvvəlki ili doldurun",
   keyColumn: "Açar",
   titleColumn: "Ad",
   loadMore: "Daha çox",

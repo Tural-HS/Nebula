@@ -138,36 +138,8 @@ func convert(defs map[string]map[string]string, from, to string, v any) any {
 // syncGroup syncs one group (e.g. KASKO) of a row.
 func syncGroup(ctx context.Context, tx pgx.Tx, wsID, rowID uuid.UUID, title string, rowFields map[string]any,
 	cfg PeriodsConfig, group string, fs []syncedField, defs map[string]map[string]string) (int, error) {
-	want := map[string]any{}
-	hasValue := false
-	for _, f := range fs {
-		v := convert(defs, f.row, f.period, rowFields[f.row])
-		if s, ok := v.(string); ok && s == "" {
-			v = nil
-		}
-		want[f.period] = v
-		if v != nil {
-			hasValue = true
-		}
-	}
-
-	// The current period item: linked to the row, of this group, with no
-	// successor in its renewal chain; the newest if there are several.
-	var (
-		curID      uuid.UUID
-		curNumber  int64
-		curVersion int
-		curFields  map[string]any
-	)
-	err := tx.QueryRow(ctx, `
-		SELECT o.id, o.number, o.version, o.fields FROM item_links l
-		JOIN items o ON o.id = CASE WHEN l.source_id = $1 THEN l.target_id ELSE l.source_id END
-		WHERE (l.source_id = $1 OR l.target_id = $1) AND l.type = 'relates'
-		  AND o.project_id = $2 AND o.deleted_at IS NULL AND o.fields->>$3 = $4
-		  AND NOT EXISTS (SELECT 1 FROM date_renewals dr JOIN items n ON n.id = dr.new_item_id AND n.deleted_at IS NULL
-			WHERE dr.item_id = o.id)
-		ORDER BY o.created_at DESC, o.number DESC LIMIT 1 FOR UPDATE OF o`,
-		rowID, cfg.Project, cfg.GroupField, group).Scan(&curID, &curNumber, &curVersion, &curFields)
+	want, hasValue := groupValues(defs, fs, rowFields)
+	curID, curNumber, curVersion, curFields, err := currentPeriod(ctx, tx, rowID, cfg, group)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if !hasValue {
 			return 0, nil // nothing to keep yet: no empty period items
@@ -221,6 +193,133 @@ func syncGroup(ctx context.Context, tx pgx.Tx, wsID, rowID uuid.UUID, title stri
 		return 0, err
 	}
 	return 1, sp.Commit(ctx)
+}
+
+// groupValues maps a row's fields of one group to the period fields;
+// hasValue reports whether any is set.
+func groupValues(defs map[string]map[string]string, fs []syncedField, rowFields map[string]any) (want map[string]any, hasValue bool) {
+	want = map[string]any{}
+	for _, f := range fs {
+		v := convert(defs, f.row, f.period, rowFields[f.row])
+		if s, ok := v.(string); ok && s == "" {
+			v = nil
+		}
+		want[f.period] = v
+		if v != nil {
+			hasValue = true
+		}
+	}
+	return want, hasValue
+}
+
+// currentPeriod locks a row's current period item of a group: linked to
+// the row, of this group, with no successor in its renewal chain; the
+// newest if there are several. pgx.ErrNoRows when there is none.
+func currentPeriod(ctx context.Context, tx pgx.Tx, rowID uuid.UUID, cfg PeriodsConfig, group string) (id uuid.UUID, number int64, version int, fields map[string]any, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT o.id, o.number, o.version, o.fields FROM item_links l
+		JOIN items o ON o.id = CASE WHEN l.source_id = $1 THEN l.target_id ELSE l.source_id END
+		WHERE (l.source_id = $1 OR l.target_id = $1) AND l.type = 'relates'
+		  AND o.project_id = $2 AND o.deleted_at IS NULL AND o.fields->>$3 = $4
+		  AND NOT EXISTS (SELECT 1 FROM date_renewals dr JOIN items n ON n.id = dr.new_item_id AND n.deleted_at IS NULL
+			WHERE dr.item_id = o.id)
+		ORDER BY o.created_at DESC, o.number DESC LIMIT 1 FOR UPDATE OF o`,
+		rowID, cfg.Project, cfg.GroupField, group).Scan(&id, &number, &version, &fields)
+	return id, number, version, fields, err
+}
+
+// NextPeriodParams starts a row's next period of one group from a year tab.
+type NextPeriodParams struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	Number      int64
+	ActorID     uuid.UUID
+	Version     int    // the row's version
+	Field       string // a mapped row field
+	Value       json.RawMessage
+}
+
+// StartNextPeriod (ADR-0086): a value typed into a group's cell in the year
+// after its current period starts that year by hand. The current period
+// item keeps its values (it is the earlier year's history); the row's
+// fields of the group become the new year's (the typed value, the rest
+// empty), and a new period item with them succeeds the current one. The
+// row stays the source, so the sync that follows the row edit is a no-op.
+func (s *Store) StartNextPeriod(ctx context.Context, p NextPeriodParams) (Item, error) {
+	rules, err := s.GetProjectRules(ctx, p.WorkspaceID, p.ProjectID)
+	if err != nil {
+		return Item{}, err
+	}
+	cfg := rules.Periods
+	if cfg == nil || !cfg.Sync || cfg.End == "" {
+		return Item{}, invalid("field", "the project has no synced periods")
+	}
+	group := ""
+	for _, m := range cfg.Map {
+		if m.Field == p.Field {
+			group = m.Group
+		}
+	}
+	if group == "" {
+		return Item{}, invalid("field", "is not a period column")
+	}
+	var fs []syncedField
+	clear := map[string]json.RawMessage{}
+	for _, m := range cfg.Map {
+		if m.Group == group {
+			fs = append(fs, syncedField{row: m.Field, period: m.From})
+			clear[m.Field] = json.RawMessage("null")
+		}
+	}
+	if len(p.Value) == 0 || bytes.Equal(bytes.TrimSpace(p.Value), []byte("null")) {
+		return Item{}, invalid("value", "is required")
+	}
+	clear[p.Field] = p.Value
+	up := UpdateItemParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, Number: p.Number, ActorID: p.ActorID,
+		Version: p.Version, Fields: opt.Of(clear)}
+	in, err := checkUpdate(up)
+	if err != nil {
+		return Item{}, err
+	}
+	var row Item
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var rowID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM items WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL`,
+			p.WorkspaceID, p.ProjectID, p.Number).Scan(&rowID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('period-sync:' || $1, 0))`, rowID.String()); err != nil {
+			return err
+		}
+		curID, _, _, _, err := currentPeriod(ctx, tx, rowID, *cfg, group)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("field", "the group has no period yet: fill it in the first year")
+		}
+		if err != nil {
+			return err
+		}
+		if row, _, err = updateItemTx(ctx, tx, up, in, nil); err != nil {
+			return err
+		}
+		defs, err := choiceLabels(ctx, tx, p.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		want, _ := groupValues(defs, fs, row.Fields)
+		n, err := createPeriod(ctx, tx, p.WorkspaceID, rowID, curID, row.Title, *cfg, group, want)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return invalid("field", "the period project does not accept the new period")
+		}
+		return nil
+	})
+	return row, err
 }
 
 // createPeriod creates a period item for the row: the row's title, the

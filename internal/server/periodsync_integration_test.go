@@ -150,4 +150,53 @@ func TestPeriodSync(t *testing.T) {
 			t.Fatalf("row changed: %v", f)
 		}
 	})
+
+	t.Run("a value typed into the next year starts that year by hand", func(t *testing.T) {
+		row := e.must(200, "alice", "GET", leas+"/1", nil).Body
+		v := row["version"]
+		// MTPL has one period (year 1); a year-2 insurer starts MTPL's year 2.
+		e.must(422, "alice", "POST", leas+"/1/next-period", map[string]any{"version": v, "field": "title", "value": "x"})
+		e.must(422, "alice", "POST", leas+"/1/next-period", map[string]any{"version": v, "field": "m_ins", "value": nil})
+		e.must(409, "alice", "POST", leas+"/1/next-period", map[string]any{"version": 1, "field": "m_ins", "value": mIns["Ateshgah"]})
+		got := e.must(200, "alice", "POST", leas+"/1/next-period", map[string]any{"version": v, "field": "m_ins", "value": mIns["Ateshgah"]}).Body
+		if got["fields"].(map[string]any)["m_ins"] != mIns["Ateshgah"] {
+			t.Fatalf("row: %v", got["fields"])
+		}
+		e.drain()
+		m := ofKind("MTPL")
+		if len(m) != 2 {
+			t.Fatalf("MTPL periods: %v", m)
+		}
+		var old, cur int
+		for _, p := range m {
+			ins := p["fields"].(map[string]any)["p_ins"]
+			switch cat := p["status"].(map[string]any)["category"]; {
+			case cat == "done" && ins == pIns["Qala"]:
+				old++ // year 1 keeps its insurer
+			case cat == "todo" && ins == pIns["Ateshgah"]:
+				cur++
+			}
+		}
+		if old != 1 || cur != 1 {
+			t.Fatalf("MTPL periods: %v", m)
+		}
+		// KASKO is untouched, and the period table puts MTPL's new period in year 2.
+		if len(ofKind("KASKO")) != 2 {
+			t.Fatalf("KASKO: %v", ofKind("KASKO"))
+		}
+		pt := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/projects/LEAS/periods", nil).Body
+		found := false
+		for _, c := range pt["cells"].([]any) {
+			c := c.(map[string]any)
+			if c["group"] == kind["MTPL"] && c["year"] == 2.0 && c["fields"].(map[string]any)["p_ins"] == pIns["Ateshgah"] {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("cells: %v", pt["cells"])
+		}
+		// A row without any MTPL period starts in year 1, not here.
+		e.must(201, "alice", "POST", leas, map[string]any{"title": "Lease 2"})
+		e.must(422, "alice", "POST", leas+"/2/next-period", map[string]any{"version": 1, "field": "m_ins", "value": mIns["Qala"]})
+	})
 }

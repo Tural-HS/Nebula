@@ -31,6 +31,8 @@ export const tlg = {
   openYear: (y: string) => `Göster: ${y}`,
   mainTable: "Ana tablo",
   yearTab: (n: number) => `${String(n)}. yıl`,
+  startYear: "Bu yıl için kayıt yok. Buraya yazmak bu yılı başlatır",
+  noYearYet: "Bu yıl için kayıt yok. Önce önceki yılı doldurun",
   keyColumn: "Anahtar",
   titleColumn: "Başlık",
   loadMore: "Daha fazla",

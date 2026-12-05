@@ -93,6 +93,42 @@ export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSa
   );
 }
 
+/**
+ * An empty cell in the year after a group's newest period (ADR-0086): typing
+ * a value starts that year. A later empty year only explains itself.
+ */
+export function NextPeriodValue({ def, members, canStart, label, onStart }: {
+  def: FieldDefinition | undefined;
+  members: ReadonlyMap<string, Member>;
+  /** False when an earlier year is still missing. */
+  canStart: boolean;
+  label?: string | undefined;
+  onStart: (v: FieldValue) => void;
+}) {
+  const editorId = useId();
+  const [editing, setEditing] = useState(false);
+  const editable = canStart && def !== undefined && !def.archived && def.type !== "formula";
+  if (!editable) {
+    return <span className="text-zinc-400 dark:text-zinc-500" title={canStart ? undefined : tlg.noYearYet}>—</span>;
+  }
+  if (editing) {
+    return (
+      <div className="min-w-40" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setEditing(false); } }}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEditing(false); }}
+        ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("input, select, textarea")?.focus(); }}>
+        <FieldEditor id={editorId} def={def} value={null} members={[...members.values()]} onCommit={(v) => { setEditing(false); onStart(v); }} />
+      </div>
+    );
+  }
+  return (
+    <button type="button" title={tlg.startYear} aria-label={`${label ?? def.name}: — (${tlg.startYear})`}
+      className="-mx-1 block w-full min-w-0 rounded px-1 text-left text-zinc-400 hover:ring-1 hover:ring-zinc-300 dark:text-zinc-500 dark:hover:ring-zinc-600"
+      onClick={() => { setEditing(true); }}>
+      —
+    </button>
+  );
+}
+
 export function PeriodYearTable({ ws, project, rows, cells, year, config, fields, members, periodRules, periodProjectKey, canEdit, hasMore, loadMore, onOpen }: {
   ws: string;
   project: string;

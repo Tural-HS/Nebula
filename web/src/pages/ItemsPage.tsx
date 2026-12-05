@@ -23,8 +23,8 @@ import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
 import { SummaryBar } from "../components/SummaryBar";
-import { PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
-import { usePeriodSave } from "../components/usePeriodSave";
+import { NextPeriodValue, PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
+import { useNextPeriod, usePeriodSave } from "../components/usePeriodSave";
 import { MAX_YEARS, MIN_YEARS, closedYearColumn, storeYears, storedYears, parseClosedYear, parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
@@ -143,6 +143,7 @@ export function ItemsPage() {
   const periodProjectKey = projects.data?.find((p) => p.id === periodsConfig?.project)?.key ?? "";
   const periodRules = useProjectRules(ws, periodProjectKey);
   const savePeriod = usePeriodSave(ws, project, periodProjectKey);
+  const startNextPeriod = useNextPeriod(ws, project);
   const yearsScope = `${ws}/${project}`;
   const [addedYears, setAddedYears] = useState(() => storedYears(yearsScope));
   const yearCount = Math.min(Math.max(periodTable.data?.years ?? 0, MIN_YEARS, addedYears), MAX_YEARS);
@@ -163,7 +164,13 @@ export function ItemsPage() {
       return last === y || (last === 0 && y === 1);
     };
     const cellOf = (row: number, group: string, y: number) => cells.get(`${String(row)}:${group}:${String(y)}`);
-    return { byField, cellOf, ownValue, loaded: periodTable.data !== undefined, watches: renewalWatches(periodRules.data) };
+    // The year a group's next period would be, typed by hand (ADR-0086); 0
+    // when the group has no period yet (its first year is the row's own).
+    const nextYear = (row: number, group: string) => {
+      const last = newest.get(`${String(row)}:${group}`) ?? 0;
+      return periodsConfig.sync && periodsConfig.end && last > 0 ? last + 1 : 0;
+    };
+    return { byField, cellOf, ownValue, nextYear, loaded: periodTable.data !== undefined, watches: renewalWatches(periodRules.data) };
   }, [overlayMode, periodsConfig, periodTable.data, periodRules.data]);
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
@@ -739,8 +746,15 @@ export function ItemsPage() {
                     const m = isFieldColumn(base) ? yearOverlay.byField.get(fieldKey(base)) : undefined;
                     if (!m || yearOverlay.ownValue(it.number, m.group, y)) return undefined;
                     if (!yearOverlay.loaded) return <span className="text-zinc-400 dark:text-zinc-500">…</span>;
+                    const c = yearOverlay.cellOf(it.number, m.group, y);
+                    if (!c && periodsConfig?.sync && canEdit) {
+                      return (
+                        <NextPeriodValue def={fields.get(m.field)} members={memberById} canStart={yearOverlay.nextYear(it.number, m.group) === y}
+                          label={yearAlias?.label(col)} onStart={(v) => { startNextPeriod(it, m.field, v); }} />
+                      );
+                    }
                     return (
-                      <PeriodValue c={yearOverlay.cellOf(it.number, m.group, y)} fieldKey={m.from} fields={fields} members={memberById}
+                      <PeriodValue c={c} fieldKey={m.from} fields={fields} members={memberById}
                         canEdit={canEdit} watch={yearOverlay.watches.get(m.from)} onSave={savePeriod} label={yearAlias?.label(col)} />
                     );
                   })}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -33,6 +34,7 @@ func (a *api) linkRoutes(r chi.Router) {
 	r.Get("/items/{number}/watchers", a.listWatchers)
 	r.Get("/items/{number}/periods", a.listPeriods)
 	r.Get("/periods", a.listProjectPeriods)
+	limited.With(requireRole(store.RoleMember)).Post("/items/{number}/next-period", a.startNextPeriod)
 	limited.Put("/items/{number}/watchers/me", a.watchSelf(true))
 	limited.Delete("/items/{number}/watchers/me", a.watchSelf(false))
 	limited.With(requireRole(store.RoleAdmin)).Put("/items/{number}/watchers/{userID}", a.watchOther(true))
@@ -160,6 +162,37 @@ func (a *api) listPeriods(w http.ResponseWriter, r *http.Request) {
 }
 
 // listProjectPeriods: the year tabs above a project's table (ADR-0075).
+// startNextPeriod starts a row's next period of one group by hand from a
+// year tab (ADR-0086).
+func (a *api) startNextPeriod(w http.ResponseWriter, r *http.Request) {
+	n, ok := itemNumber(r)
+	if !ok {
+		a.fail(w, r, store.ErrNotFound)
+		return
+	}
+	var body struct {
+		Version *int            `json:"version"`
+		Field   string          `json:"field"`
+		Value   json.RawMessage `json:"value"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	if body.Version == nil || *body.Version < 1 {
+		a.fail(w, r, &store.ValidationError{Field: "version", Message: "is required (the version you last read)"})
+		return
+	}
+	item, err := a.store.StartNextPeriod(r.Context(), store.NextPeriodParams{
+		WorkspaceID: workspaceFrom(r).ID, ProjectID: projectFrom(r).ID, Number: n, ActorID: principal(r).UserID,
+		Version: *body.Version, Field: body.Field, Value: body.Value,
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
 func (a *api) listProjectPeriods(w http.ResponseWriter, r *http.Request) {
 	out, err := a.store.ProjectPeriods(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, viewer(r))
 	if err != nil {

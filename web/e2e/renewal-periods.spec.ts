@@ -128,3 +128,34 @@ test("with a column map the lease table keeps its layout and only mapped cells c
   await input.press("Enter");
   await expect(row.getByRole("button", { name: "KASKO bitmə (icarə) · 2-ci il: 20 dek 2027" })).toBeVisible();
 });
+
+test("an empty next-year cell starts that year by hand (ADR-0086)", async ({ page }) => {
+  const alice = await apiAs("alice");
+  expect((await alice.post(`workspaces/${seed.ws}/fields`, { data: { key: "l2_mtpl_end", name: "İcbari bitmə", type: "date" } })).status()).toBe(201);
+  expect((await alice.put(`workspaces/${seed.ws}/item-types/task/fields/l2_mtpl_end`, { data: {} })).ok()).toBe(true);
+  const mtpl = ((await (await alice.get(`workspaces/${seed.ws}/fields/pp_kind`)).json()) as { options: { choices: { id: string; label: string }[] } })
+    .options.choices.find((c) => c.label === "İcbari")?.id;
+  const qa = (await (await alice.get(`workspaces/${seed.ws}/projects/QA`)).json()) as { id: string };
+  expect((await alice.post(`workspaces/${seed.ws}/projects`, { data: { key: "LT", name: "Lizinq 2", visibility: "workspace" } })).status()).toBe(201);
+  const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/LT/rules`)).json()) as Record<string, unknown>;
+  expect((await alice.put(`workspaces/${seed.ws}/projects/LT/rules`, {
+    data: { ...rules, periods: { project: qa.id, group_field: "pp_kind", columns: [], sync: true, end: "pp_end", map: [{ field: "l2_mtpl_end", group: mtpl, from: "pp_end" }] } },
+  })).ok()).toBe(true);
+  expect((await alice.post(`workspaces/${seed.ws}/projects/LT/items`, { data: { title: "Müştəri B", fields: { l2_mtpl_end: "2026-12-10" } } })).status()).toBe(201);
+  // The row's sync creates its year-1 policy.
+  await expect.poll(async () => ((await (await alice.get(`workspaces/${seed.ws}/projects/LT/periods`)).json()) as { cells: unknown[] }).cells.length,
+    { timeout: 30_000 }).toBe(1);
+  await alice.dispose();
+
+  await page.goto(`/w/${seed.ws}/p/LT?cols=key,title,field.l2_mtpl_end`);
+  const row = page.getByRole("row", { name: /Müştəri B/ });
+  // Year 1 is the row's own value; year 2 has no policy yet.
+  await expect(row.getByRole("button", { name: /10 dek 2026 , LT-1: İcbari bitmə · 1-ci il/ })).toBeVisible();
+  await row.getByRole("button", { name: /İcbari bitmə · 2-ci il: — \(Bu il üçün qeyd yoxdur/ }).click();
+  const input = row.locator("input[type=date]");
+  await input.fill("2027-12-10");
+  await input.press("Enter");
+  // Year 2 is now the row's own value, year 1 keeps its policy's date.
+  await expect(row.getByRole("button", { name: /10 dek 2027 , LT-1: İcbari bitmə · 2-ci il/ })).toBeVisible();
+  await expect(row.getByRole("button", { name: "İcbari bitmə · 1-ci il: 10 dek 2026" })).toBeVisible();
+});

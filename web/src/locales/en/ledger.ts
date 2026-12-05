@@ -31,6 +31,8 @@ export const tlg = {
   openYear: (y: string) => `Show ${y}`,
   mainTable: "Main table",
   yearTab: (n: number) => `Year ${String(n)}`,
+  startYear: "No record for this year yet. Typing here starts this year",
+  noYearYet: "No record for this year. Fill in the year before first",
   keyColumn: "Key",
   titleColumn: "Title",
   loadMore: "Load more",
