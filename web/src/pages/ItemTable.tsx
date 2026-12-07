@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type Keybo
 
 import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/types";
 import { SignalCell, StatusText } from "../components/Signals";
-import { hasSignal } from "../lib/signals";
 import { isPhoneField, phoneText, telHref } from "../lib/phone";
 import { tc } from "../i18n-calendar";
 import { inlineKind, type InlineEdit } from "../lib/inline";
@@ -43,7 +42,6 @@ const COMPACT_ROW_HEIGHT = 24; // "Sıx" density (ADR-0048)
 const TOUCH_ROW_HEIGHT = 44;
 const FACTS_ROW_HEIGHT = 60; // phones with a facts line under the title
 /** Not a user column: always right after the title (ADR-0035). */
-const SIGNALS = "signals";
 // overflow-clip (not hidden): the column lines below are cut at the row edge
 // without making the row a scroll container, which would break sticky cells.
 const ROW = "grid items-center gap-1.5 overflow-clip px-2";
@@ -69,8 +67,6 @@ function track(col: string, def: FieldDefinition | undefined, compact: boolean):
   switch (col) {
     case "key":
       return ["4.5rem", 4.5];
-    case SIGNALS:
-      return ["10.5rem", 10.5]; // + the SLA slot (ADR-0045)
     case "title":
       // Pinned on phones: leave about half of a 375 px screen for the rest.
       // Desktop: wide enough for full person and company names (ledgers).
@@ -202,17 +198,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   const plainRows = compact || !fine;
   const select = plainRows ? undefined : selection;
   const edit = plainRows ? undefined : inline;
-  const { columns, keyInTitle } = useMemo(() => {
-    const d = displayColumns(chosen, compact);
-    // Phones: the signals ride on the key line of the pinned title column, so
-    // they are never scrolled out of view; no separate column.
-    if (compact && d.keyInTitle) return d;
-    // No loaded row has a signal: no empty 10 rem column.
-    const withDue = !d.columns.includes("due_date");
-    if (!items.some((it) => hasSignal(it, withDue))) return d;
-    const at = d.columns.indexOf("title");
-    return { ...d, columns: [...d.columns.slice(0, at + 1), SIGNALS, ...d.columns.slice(at + 1)] };
-  }, [chosen, compact, items]);
+  // Only the chosen columns (ADR-0088): signals sit beside the title.
+  const { columns, keyInTitle } = useMemo(() => displayColumns(chosen, compact), [chosen, compact]);
   const dense = density === "compact";
   // Phones (ADR-0047): the pinned title carries a third line with the
   // collector's facts — the first phone column (tap to call) and up to two
@@ -267,8 +254,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       if (alias?.group(c)?.open === false) return ["2rem", 2] as [string, number];
       const w = resizable ? widths[c] : undefined;
       if (w !== undefined && c !== columns[0]) return c === "title" ? [`minmax(${String(w)}rem,1fr)`, w] : [`${String(w)}rem`, w];
-      return c === SIGNALS && !columns.includes("due_date") ? ["17.75rem", 17.75]
-        : c === "title" && withFacts ? ["minmax(14rem,1fr)", 14] // the facts line needs the room
+      return c === "title" && withFacts ? ["minmax(14rem,1fr)", 14] // the facts line needs the room
         : track(baseOf(c), isFieldColumn(baseOf(c)) ? fields.get(fieldKey(baseOf(c))) : undefined, compact);
     });
     const base = tracks.map(([, w]) => w);
@@ -294,7 +280,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         ? { className: cn(sticky, PINNED_FILL, TITLE_PIN), style: { left: `${String(firstWidth)}rem` } }
         : { className: false, style: undefined };
   const line = (i: number) => (i === 0 ? false : pinTitle && i === 1 ? COL_LINE_PINNED : COL_LINE);
-  const header = (c: string) => (c === SIGNALS ? tlg.signals : alias?.header(c) ?? columnHeader(baseOf(c), fields));
+  const header = (c: string) => (alias?.header(c) ?? columnHeader(baseOf(c), fields));
   const fullHeader = (c: string) => alias?.label(c) ?? header(c);
   // Column groups (ADR-0083): a band above the headers, one span per group.
   const groupOf = (c: string) => alias?.group(c);
@@ -313,7 +299,6 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const def = isFieldColumn(c) ? fields.get(fieldKey(c)) : undefined;
     return isFormula(def) ? def : undefined;
   };
-  const showDueInTitle = !columns.includes("due_date");
   const hasSums = columns.some(numeric);
   const labelAt = Math.max(0, columns.findIndex((c) => !numeric(c)));
 
@@ -325,6 +310,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         const title = (
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium" title={it.title}>{it.title}</span>
+            {!keyInTitle && <SignalCell item={it} withDue={false} inline />}
           </span>
         );
         return keyInTitle ? (
@@ -337,8 +323,6 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
           </span>
         ) : title;
       }
-      case SIGNALS:
-        return <SignalCell item={it} withDue={showDueInTitle} />;
       case "type":
         return <span className="block truncate text-zinc-600 dark:text-zinc-400">{it.type.name}</span>;
       case "status":
@@ -496,7 +480,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
           const menu = def && onFilter && (filterKind(def) || (onSort && isSortable(def))) ? def : undefined;
           const clamp = cn("line-clamp-2 leading-tight [overflow-wrap:break-word]", numeric(c) && "text-right", isBoolCol(c) && "text-center");
           return (
-          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={c === SIGNALS ? tlg.signalsHint : fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn(menu ? "flex items-center gap-1" : pin(i, STICKY_LEFT_HEAD).className ? "truncate" : clamp, pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "flex items-center gap-2")}>
+          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn(menu ? "flex items-center gap-1" : pin(i, STICKY_LEFT_HEAD).className ? "truncate" : clamp, pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "flex items-center gap-2")}>
             {i === 0 && select && (
               <input
                 type="checkbox"

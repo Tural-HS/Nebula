@@ -5,8 +5,6 @@ export const tlg = {
   queues: "Быстрые фильтры",
   queue: { todo: "К выполнению", done: "Выполнены", month: "Срок в этом месяце", all: "Все", mine: "Назначены мне", overdue: "Просрочены", approval: "Ждут согласования", blocked: "Заблокированы", week: "Срок на этой неделе", sla_breached: "SLA нарушен", sla_at_risk: "Риск SLA" },
   queueCount: (label: string, n: number) => `${label}: ${String(n)}`,
-  signals: "Внимание",
-  signalsHint: "Согласование, блокировки, подзадачи и просроченный срок",
   resizeColumn: (name: string) => `${name}: ширина столбца (← →, Home — по умолчанию)`,
   activeFilters: "Активные фильтры",
   removeFilter: (label: string) => `Убрать фильтр: ${label}`,

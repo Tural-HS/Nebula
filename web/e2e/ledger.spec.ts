@@ -1,7 +1,7 @@
 import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
 
 // Item list and panel layout (ADR-0035): quick filters with counts, filter
-// chips, the "Diqqət" column and the two-column panel beside the table.
+// chips, signals beside the title and the two-column panel beside the table.
 // Desktop project (1280 px).
 
 test.use({ storageState: authFile("alice") });
@@ -36,9 +36,9 @@ test("quick filters show counts, filter the list and become removable chips", as
   await expect(page).not.toHaveURL(/due=/);
   await expect(page.getByRole("row").filter({ hasText: "QA-" })).toHaveCount(3);
 
-  // Signals moved out of the title into their own column.
-  await expect(page.getByRole("columnheader", { name: "Diqqət" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "Gecikmiş ödəniş" }).getByLabel(/^Son tarix: 1 mar 2020 \(\d+ gün gecikir\)$/)).toBeVisible();
+  // Only the chosen columns (ADR-0088): no extra "Diqqət" or "Son tarix" column.
+  await expect(page.getByRole("columnheader", { name: "Diqqət" })).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Son tarix" })).toHaveCount(0);
 });
 
 test("the panel sits beside the table, with the workflow and the properties", async ({ page }) => {

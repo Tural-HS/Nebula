@@ -32,7 +32,7 @@ test.describe("as admin", () => {
     await expect(page.getByRole("row", { name: "Cəmi" })).toContainText("2 000,00 ₼");
     // The footer also counts the matching items (all pages, not only the loaded ones).
     await expect(page.getByRole("row", { name: "Cəmi" })).toContainText(/Cəmi: \d+/);
-    // No row has a signal: no empty column.
+    // Only the chosen columns (ADR-0088).
     await expect(page.getByRole("columnheader", { name: "Diqqət" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Kullinan MMC" }).click();

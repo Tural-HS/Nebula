@@ -9,7 +9,7 @@ import { SlaSignal } from "./Sla";
 import { DueChip } from "./ui";
 
 // ---------------------------------------------------------------------------
-// The table's "Siqnal" column (ADR-0035). Each signal has a fixed slot, so
+// Row signals (ADR-0035, ADR-0088): beside the title. Each signal has a slot, so
 // the same signal lines up down the page and the eye can scan one column.
 // Accessible names and test ids are those of the full badges (Approvals,
 // Links, Subtasks), which the board and the panel keep using.

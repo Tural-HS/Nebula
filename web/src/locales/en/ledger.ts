@@ -5,8 +5,6 @@ export const tlg = {
   queues: "Quick filters",
   queue: { todo: "To do", done: "Done", month: "Due this month", all: "All", mine: "Assigned to me", overdue: "Overdue", approval: "Awaiting approval", blocked: "Blocked", week: "Due this week", sla_breached: "SLA breached", sla_at_risk: "SLA at risk" },
   queueCount: (label: string, n: number) => `${label}: ${String(n)}`,
-  signals: "Attention",
-  signalsHint: "Approval, blockers, subtasks and overdue due date",
   resizeColumn: (name: string) => `${name}: column width (← →, Home resets)`,
   activeFilters: "Active filters",
   removeFilter: (label: string) => `Remove filter: ${label}`,
