@@ -3,9 +3,10 @@
 -- had a Keycloak account. Both become 'account_ensured'; only the operator
 -- log keeps the difference.
 --
--- Locking: workspace_invitations is small (pending invitations); the UPDATE
--- touches only rows with an account attempt. The CHECK swap is NOT VALID +
--- VALIDATE, so the exclusive lock is held only for the catalog change.
+-- Locking: goose runs this file in one transaction, so the ACCESS EXCLUSIVE
+-- lock taken by DROP CONSTRAINT is held until commit (UPDATE and VALIDATE
+-- included). Acceptable: workspace_invitations is small (pending invitations)
+-- and the UPDATE touches only rows with an account attempt; lock_timeout 5s.
 
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
