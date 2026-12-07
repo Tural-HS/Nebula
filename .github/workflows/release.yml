@@ -20,7 +20,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci-passed:
+    # Gate: publish only commits whose ci run on main succeeded. A tag pushed right after the
+    # commit waits for that run (up to 30 min); a failed, cancelled or missing run stops the release.
+    # Re-run ci for the commit (or fix main and tag again), then re-run this workflow.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+    steps:
+      - name: Require a green ci run for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          deadline=$(( $(date +%s) + 30 * 60 ))
+          while :; do
+            # Newest ci run started by a push of exactly this commit.
+            run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push&per_page=1" \
+              --jq '.workflow_runs[0] // {} | "\(.status // "none") \(.conclusion // "-") \(.html_url // "-")"')"
+            read -r status conclusion url <<<"$run"
+            echo "ci for ${SHA}: status=${status} conclusion=${conclusion} ${url}"
+            if [[ "$status" == "completed" ]]; then
+              if [[ "$conclusion" == "success" ]]; then exit 0; fi
+              echo "::error::ci for ${SHA} ended with '${conclusion}' (${url}); nothing is published"
+              exit 1
+            fi
+            if (( $(date +%s) > deadline )); then
+              echo "::error::no finished ci run for ${SHA} after 30 min (status=${status}); push the commit to main first"
+              exit 1
+            fi
+            sleep 30
+          done
+
   image:
+    needs: ci-passed
     # Only version tags publish (also for manual runs: pick the tag in "Use workflow from").
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
