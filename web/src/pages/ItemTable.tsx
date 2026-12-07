@@ -78,6 +78,9 @@ function track(col: string, def: FieldDefinition | undefined, compact: boolean):
     case "assignee":
       return ["8.5rem", 8.5];
     case "due_date":
+      // Fits an overdue chip ("⏰ 25 noy 2026 · 123", ru "25 сент. 2026 г. · 12");
+      // at 6.5rem it spilled into the next column.
+      return ["9rem", 9];
     case "created_at":
     case "updated_at":
       return ["6.5rem", 6.5];

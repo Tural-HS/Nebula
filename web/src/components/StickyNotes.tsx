@@ -124,13 +124,13 @@ function NoteCard({ note, onSave, onPin, onRemove }: {
         {note.body}
       </p>
       <div className="mt-2 flex gap-1 text-xs opacity-80 group-focus-within:opacity-100 group-hover:opacity-100">
-        <button type="button" className="rounded px-1.5 py-0.5 text-zinc-700 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-zinc-300 dark:hover:bg-white/10" onClick={() => { setEditing(true); }}>
+        <button type="button" className="min-h-6 rounded px-1.5 py-0.5 text-zinc-700 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-zinc-300 dark:hover:bg-white/10" onClick={() => { setEditing(true); }}>
           {thm.notes.edit}
         </button>
-        <button type="button" aria-pressed={note.pinned} className="rounded px-1.5 py-0.5 text-zinc-700 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-zinc-300 dark:hover:bg-white/10" onClick={onPin}>
+        <button type="button" aria-pressed={note.pinned} className="min-h-6 rounded px-1.5 py-0.5 text-zinc-700 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-zinc-300 dark:hover:bg-white/10" onClick={onPin}>
           {note.pinned ? thm.notes.unpin : thm.notes.pin}
         </button>
-        <button type="button" className="ml-auto rounded px-1.5 py-0.5 text-red-800 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-red-300 dark:hover:bg-white/10" onClick={onRemove}>
+        <button type="button" className="ml-auto min-h-6 rounded px-1.5 py-0.5 text-red-800 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-brand-500 dark:text-red-300 dark:hover:bg-white/10" onClick={onRemove}>
           {thm.notes.remove}
         </button>
       </div>
