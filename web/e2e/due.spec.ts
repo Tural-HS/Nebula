@@ -16,7 +16,8 @@ test.beforeAll(async () => {
 });
 
 test("overdue items are marked and can be filtered", async ({ page }) => {
-  await page.goto(seed.url);
+  // The table shows the due date only as a chosen column (ADR-0088).
+  await page.goto(seed.url + "?cols=key,title,status,due_date");
   const late = page.getByRole("row").filter({ hasText: "Ödəniş gecikib" });
   await expect(late.getByLabel(/^Son tarix: 1 mar 2020 \(\d+ gün gecikir\)$/)).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Gələn il" }).getByLabel("Son tarix: 15 yan 2199")).toBeVisible();
