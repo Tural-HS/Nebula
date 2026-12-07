@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { api, path } from "../api/client";
-import { keys, useMembers, useProjectMembers, useProjects, useWorkspace } from "../api/hooks";
+import { keys, useItemTypes, useMembers, useProjectMembers, useProjects, useWorkspace } from "../api/hooks";
 import { roleAtLeast, type Project, type Workspace } from "../api/types";
 import { Layout } from "../components/Layout";
 import { ProjectDangerZone } from "../components/Lifecycle";
@@ -57,14 +57,20 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
   const toast = useToast();
   const [name, setName] = useState(project.name);
   const [visibility, setVisibility] = useState(project.visibility);
+  // The type new items get (ADR-0087): "" is automatic (the most common one).
+  const types = useItemTypes(ws);
+  const [defaultType, setDefaultType] = useState(project.default_type_id ?? "");
   const update = useMutation({
-    mutationFn: (body: { name: string; visibility: Project["visibility"] }) =>
+    mutationFn: (body: { name: string; visibility: Project["visibility"]; default_type_id?: string | null }) =>
       api<Project>("PATCH", path`/workspaces/${ws}/projects/${project.key}`, body),
     onSuccess: () => {
       toast("success", ta.saved);
       void qc.invalidateQueries({ queryKey: keys.projects(ws) });
     },
   });
+
+  // Sent only when changed, so an archived default never blocks a rename.
+  const body = () => (defaultType === (project.default_type_id ?? "") ? { name, visibility } : { name, visibility, default_type_id: defaultType || null });
 
   return (
     <>
@@ -73,10 +79,10 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
         onSubmit={(e) => {
           e.preventDefault();
           if (visibility === "private" && project.visibility !== "private") {
-            void confirm({ title: t.areYouSure, body: tp.makePrivateConfirm, action: t.proceed }).then((ok) => { if (ok) update.mutate({ name, visibility }); });
+            void confirm({ title: t.areYouSure, body: tp.makePrivateConfirm, action: t.proceed }).then((ok) => { if (ok) update.mutate(body()); });
             return;
           }
-          update.mutate({ name, visibility });
+          update.mutate(body());
         }}
       >
         <div>
@@ -88,6 +94,13 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
           <Select id="ps-visibility" value={visibility} onChange={(e) => { setVisibility(e.target.value === "private" ? "private" : "workspace"); }}>
             <option value="workspace">{tp.visibilityOptions.workspace}</option>
             <option value="private">🔒 {tp.visibilityOptions.private}</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="ps-default-type">{tp.defaultType}</Label>
+          <Select id="ps-default-type" value={defaultType} onChange={(e) => { setDefaultType(e.target.value); }}>
+            <option value="">{tp.defaultTypeAuto}</option>
+            {(types.data ?? []).map((ty) => <option key={ty.id} value={ty.id}>{ty.name}</option>)}
           </Select>
         </div>
         {visibility === "private" && (

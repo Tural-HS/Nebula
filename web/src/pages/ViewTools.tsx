@@ -288,6 +288,45 @@ export function ColumnPicker({ columns, fields, onChange, inline }: {
   );
 }
 
+/**
+ * Which select fields calendar cards show as chips (ADR-0087). They are kept
+ * in the view's columns, so a saved view remembers them; turning one on
+ * adds the column at the end, which the table shows too.
+ */
+export function CardFieldsPicker({ columns, fields, onChange, inline }: {
+  columns: string[];
+  fields: ReadonlyMap<string, FieldDefinition>;
+  onChange: (columns: string[]) => void;
+  inline?: boolean;
+}) {
+  const selects = [...fields.values()].filter((f) => !f.archived && (f.type === "select" || f.type === "multi_select"));
+  if (selects.length === 0) return null;
+  return (
+    <Popover label={tv.cardFields} inline={inline}>
+      <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{tv.cardFieldsHint}</p>
+      <ul className="flex flex-col gap-1">
+        {selects.map((f) => {
+          const c = "field." + f.key;
+          const on = columns.includes(c);
+          return (
+            <li key={f.key}>
+              <label className="flex min-w-0 items-center gap-2 pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!on && columns.length >= MAX_COLUMNS}
+                  onChange={(e) => { onChange(e.target.checked ? [...columns, c] : columns.filter((x) => x !== c)); }}
+                />
+                <span className="truncate" title={f.name}>{f.name}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </Popover>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // More filters: statuses and select / boolean custom fields.
 // ---------------------------------------------------------------------------

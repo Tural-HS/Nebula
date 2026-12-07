@@ -3,7 +3,7 @@ import {
   type CollisionDetection, type DragEndEvent, type DragStartEvent,
 } from "@dnd-kit/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type HTMLAttributes, type Ref } from "react";
+import { createContext, use, useEffect, useMemo, useState, type CSSProperties, type HTMLAttributes, type Ref } from "react";
 
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
@@ -11,6 +11,7 @@ import { api, ApiError, path } from "../api/client";
 import { keys, useItems, type ItemFilters } from "../api/hooks";
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
+import { ChoiceChip } from "../components/ChoiceChip";
 import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
@@ -18,6 +19,7 @@ import { tw } from "../i18n-workdays";
 import { LATE_CHIP, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay } from "../lib/overdue";
 import { byDay, monthDays, monthGrid, monthOf, monthTitle, overdueOn, overflow, shiftMonth, weekday, type Month } from "../lib/calendar";
 import { flattenPages } from "../lib/board";
+import { cardChips } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
 import { dayLookup, type DayInfo } from "../lib/workdays";
@@ -40,6 +42,19 @@ const PAGE = 200;
 const CALENDAR_CAP = 1000;
 const PER_DAY = 3;
 const NO_DUE = "nodue";
+/** Chips a card in a day cell shows before "+n" (the dialog and side list show all). */
+const CELL_CHIPS = 2;
+
+/** The select fields cards show as chips (ADR-0087). */
+const CardFields = createContext<readonly FieldDefinition[]>([]);
+
+/** Status category as a dot colour on the card. */
+const STATUS_DOT: Record<Item["status"]["category"], string> = {
+  todo: "bg-zinc-400 dark:bg-zinc-500",
+  in_progress: "bg-brand-500",
+  done: "bg-emerald-600 dark:bg-emerald-500",
+  canceled: "bg-zinc-300 dark:bg-zinc-600",
+};
 
 const collision: CollisionDetection = (args) => {
   const under = pointerWithin(args);
@@ -73,12 +88,14 @@ function useRangeItems(ws: string, project: string, filters: ItemFilters, from: 
   return { query: q, truncated: loaded >= CALENDAR_CAP && hasNextPage };
 }
 
-export function CalendarView({ ws, project, filters, dateField, month, today, onMonth, members, canEdit, compact, onOpen }: {
+export function CalendarView({ ws, project, filters, dateField, cardFields = [], month, today, onMonth, members, canEdit, compact, onOpen }: {
   ws: string;
   project: string;
   filters: ItemFilters;
   /** Place items by this date field instead of the due date (ADR-0084). */
   dateField?: FieldDefinition | undefined;
+  /** Select fields shown on cards as coloured chips (ADR-0087). */
+  cardFields?: readonly FieldDefinition[];
   month: Month;
   /** Today in the workspace's time zone, YYYY-MM-DD. */
   today: string;
@@ -203,6 +220,7 @@ export function CalendarView({ ws, project, filters, dateField, month, today, on
   if (compact) {
     const days = monthDays(month).filter((d) => dated.has(d));
     return (
+      <CardFields value={cardFields}>
       <div className="flex h-full flex-col">
         {header}
         <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
@@ -241,12 +259,14 @@ export function CalendarView({ ws, project, filters, dateField, month, today, on
           )}
         </div>
       </div>
+      </CardFields>
     );
   }
 
   const dayList = dayOpen ? (dated.get(dayOpen) ?? []) : [];
   const dayLate = dayOpen ? (late.get(dayOpen) ?? []) : [];
   return (
+    <CardFields value={cardFields}>
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragCancel={() => { setDrag(null); }} onDragEnd={onDragEnd}>
       <div className="flex h-full flex-col">
         {header}
@@ -322,6 +342,7 @@ export function CalendarView({ ws, project, filters, dateField, month, today, on
         </ul>
       </Dialog>
     </DndContext>
+    </CardFields>
   );
 }
 
@@ -437,6 +458,7 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
   item: Item; members: Map<string, Member>; canEdit: boolean; onOpen: (n: number) => void; compact?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id, data: { item }, disabled: !canEdit });
+  const chips = cardChips(item, use(CardFields)).map((c) => c.label);
   return (
     <CardBody
       ref={setNodeRef}
@@ -446,7 +468,7 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
       members={members}
       compact={compact}
       aria-roledescription={canEdit ? tc.dragHint : undefined}
-      aria-label={`${item.key} ${item.title}`}
+      aria-label={[`${item.key} ${item.title}`, item.status.name, ...chips].join(", ")}
       onClick={() => { onOpen(item.number); }}
       onKeyDown={(e) => {
         // Space and Enter are taken by the keyboard sensor while dragging.
@@ -458,31 +480,57 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
   );
 }
 
-function CardBody({ item, members, compact = false, className, ref, ...rest }: {
+function CardBody({ item, members, compact = false, className, style, ref, ...rest }: {
   item: Item; members: Map<string, Member>; compact?: boolean; ref?: Ref<HTMLDivElement>;
 } & HTMLAttributes<HTMLDivElement>) {
+  const defs = use(CardFields);
+  const chips = cardChips(item, defs);
+  const shownChips = compact ? chips.slice(0, CELL_CHIPS) : chips;
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
   const level = item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0;
+  const done = item.status.category === "done" || item.status.category === "canceled";
+  // The first chip's colour marks the card's left edge, unless lateness does.
+  const accent = !level ? chips.find((c) => c.color)?.color : undefined;
   return (
     <div
       ref={ref}
       data-testid="calendar-item"
       data-overdue={item.overdue || undefined}
+      data-accent={accent ?? undefined}
       {...rest}
+      style={accent ? { ...style, "--accent": accent } as CSSProperties : style}
       className={cn(
-        "flex min-w-0 items-center gap-1.5 rounded-md bg-white px-1.5 py-1 text-left text-xs ring-1 ring-zinc-200 hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700",
+        "flex min-w-0 flex-col gap-1 rounded-md bg-white px-1.5 py-1 text-left text-xs shadow-xs ring-1 ring-zinc-200 transition-shadow hover:shadow-sm hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700",
+        accent && "border-l-[3px] border-l-(--accent)",
         level ? LATE_EDGE[level] : undefined,
         level === 1 && "text-yellow-900 ring-yellow-400 dark:text-yellow-200 dark:ring-yellow-600",
         level === 2 && "text-orange-800 ring-orange-300 dark:text-orange-200 dark:ring-orange-800",
         level === 3 && "text-red-700 ring-red-300 dark:text-red-400 dark:ring-red-800",
-        item.status.category === "done" && "text-zinc-500 dark:text-zinc-400 line-through",
+        done && "opacity-70",
         className,
       )}
     >
-      {!compact && <span className="shrink-0 font-mono text-2xs text-zinc-500 dark:text-zinc-400">{item.key}</span>}
-      <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      {item.overdue && <span className="sr-only">{t.overdue}</span>}
-      {name && !compact && <Avatar name={name} />}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span aria-hidden title={item.status.name} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[item.status.category])} />
+        {!compact && <span className="shrink-0 font-mono text-2xs text-zinc-500 dark:text-zinc-400">{item.key}</span>}
+        <span className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-500 line-through dark:text-zinc-400")}>{item.title}</span>
+        <span className="sr-only">{item.status.name}</span>
+        {item.overdue && <span className="sr-only">{t.overdue}</span>}
+        {name && !compact && <Avatar name={name} />}
+      </span>
+      {shownChips.length > 0 && (
+        <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="calendar-chips">
+          {shownChips.map((c) => (c.color
+            ? <ChoiceChip key={c.key} color={c.color} text={c.label} className="max-w-full truncate px-1 py-0 text-2xs" />
+            : <span key={c.key} className="max-w-full truncate rounded bg-zinc-100 px-1 text-2xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{c.label}</span>))}
+          {chips.length > shownChips.length && (
+            <span className="text-2xs text-zinc-500 dark:text-zinc-400" title={chips.slice(shownChips.length).map((c) => c.label).join(", ")}>
+              +{chips.length - shownChips.length}
+              <span className="sr-only">: {chips.slice(shownChips.length).map((c) => c.label).join(", ")}</span>
+            </span>
+          )}
+        </span>
+      )}
     </div>
   );
 }

@@ -23,6 +23,8 @@ export const tv = {
   viewMissing: "Bu görünüm bulunamadı veya sizinle paylaşılmamış.",
 
   columns: "Sütunlar",
+  cardFields: "Kartta göster",
+  cardFieldsHint: "Takvim kartlarında renkli etiket olarak görünen alanlar",
   columnsHint: "Tabloda gösterilecek sütunlar ve sıraları",
   moveLeft: "Sola",
   moveRight: "Sağa",

@@ -21,6 +21,8 @@ export const tv = {
   viewMissing: "Bu görünüş tapılmadı və ya sizinlə paylaşılmayıb.",
 
   columns: "Sütunlar",
+  cardFields: "Kartda göstər",
+  cardFieldsHint: "Təqvim kartında rəngli etiket kimi görünən sahələr",
   columnsHint: "Cədvəldə göstəriləcək sütunlar və onların sırası",
   moveLeft: "Sola",
   moveRight: "Sağa",

@@ -26,6 +26,9 @@ type Project struct {
 	Visibility string `json:"visibility"`
 	// DefaultViewID is the shared view the project opens with (nil: all items).
 	DefaultViewID *uuid.UUID `json:"default_view_id"`
+	// DefaultTypeID is the item type new items get (nil: the most common
+	// type among the loaded items), ADR-0087.
+	DefaultTypeID *uuid.UUID `json:"default_type_id"`
 	// ArchivedAt: an archived project is hidden and read-only (ADR-0039).
 	ArchivedAt *time.Time `json:"archived_at"`
 	// Deleting: permanent deletion was requested; the purge is running.
@@ -46,7 +49,7 @@ type Viewer struct {
 
 var projectKeyRe = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
 
-const projectSelect = `SELECT id, key, name, description, created_at, updated_at, visibility, default_view_id,
+const projectSelect = `SELECT id, key, name, description, created_at, updated_at, visibility, default_view_id, default_type_id,
 	archived_at, deletion_requested_at IS NOT NULL FROM projects`
 
 // visibleToViewer is the access predicate for project rows (table projects):
@@ -252,6 +255,8 @@ type UpdateProjectParams struct {
 	Visibility  opt.Field[string]
 	// DefaultView: a shared view of this project, or null for "all items".
 	DefaultView opt.Field[uuid.UUID]
+	// DefaultType: a live item type of the workspace, or null (ADR-0087).
+	DefaultType opt.Field[uuid.UUID]
 }
 
 // UpdateProject changes name, description or visibility (admin+, checked by
@@ -280,9 +285,9 @@ func (s *Store) UpdateProject(ctx context.Context, wsID, projectID, actorID uuid
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		var curName, curVis string
 		var curDesc *string
-		var curDefault *uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT name, description, visibility, default_view_id FROM projects WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
-			wsID, projectID).Scan(&curName, &curDesc, &curVis, &curDefault); errors.Is(err, pgx.ErrNoRows) {
+		var curDefault, curType *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT name, description, visibility, default_view_id, default_type_id FROM projects WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+			wsID, projectID).Scan(&curName, &curDesc, &curVis, &curDefault, &curType); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
@@ -310,11 +315,23 @@ func (s *Store) UpdateProject(ctx context.Context, wsID, projectID, actorID uuid
 				changes["default_view_id"] = diff(curDefault, newDefault)
 			}
 		}
+		newType := curType
+		if p.DefaultType.Set {
+			newType = p.DefaultType.Ptr()
+			if newType != nil {
+				if err := checkDefaultType(ctx, tx, wsID, *newType); err != nil {
+					return err
+				}
+			}
+			if !equalPtr(curType, newType) {
+				changes["default_type_id"] = diff(curType, newType)
+			}
+		}
 		if len(changes) == 0 {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE projects SET name = $1, description = $2, visibility = $3, default_view_id = $4 WHERE id = $5`,
-			newName, newDesc, newVis, newDefault, projectID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET name = $1, description = $2, visibility = $3, default_view_id = $4, default_type_id = $5 WHERE id = $6`,
+			newName, newDesc, newVis, newDefault, newType, projectID); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project.updated", map[string]any{"changes": changes})
@@ -331,6 +348,20 @@ func checkDefaultView(ctx context.Context, tx pgx.Tx, wsID, projectID, viewID uu
 	}
 	if !ok {
 		return invalid("default_view_id", "must be a shared view of this project")
+	}
+	return nil
+}
+
+// checkDefaultType: a project's default item type must be a live item type
+// of the workspace (an archived type cannot take new items).
+func checkDefaultType(ctx context.Context, tx pgx.Tx, wsID, typeID uuid.UUID) error {
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM item_types
+		WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL)`, wsID, typeID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return invalid("default_type_id", "must be a live item type of this workspace")
 	}
 	return nil
 }

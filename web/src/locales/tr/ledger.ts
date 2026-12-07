@@ -5,7 +5,7 @@ export const tlg = {
   queues: "Hızlı filtreler",
   queue: { todo: "Yapılacak", done: "Tamamlanan", month: "Bu ay biten", all: "Tümü", mine: "Bana atanan", overdue: "Gecikmiş", approval: "Onay bekleyen", blocked: "Engellenmiş", week: "Bu hafta biten", sla_breached: "SLA ihlali", sla_at_risk: "SLA riski" },
   queueCount: (label: string, n: number) => `${label}: ${String(n)}`,
-  signals: "Sinyal",
+  signals: "Dikkat",
   signalsHint: "Onay, engeller, alt görevler ve geciken bitiş tarihi",
   resizeColumn: (name: string) => `${name}: sütun genişliği (← →, Home sıfırlar)`,
   activeFilters: "Etkin filtreler",

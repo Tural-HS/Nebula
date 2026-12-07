@@ -27,13 +27,14 @@ func (a *api) updateProject(w http.ResponseWriter, r *http.Request) {
 		Description opt.Field[string]    `json:"description"`
 		Visibility  opt.Field[string]    `json:"visibility"`
 		DefaultView opt.Field[uuid.UUID] `json:"default_view_id"`
+		DefaultType opt.Field[uuid.UUID] `json:"default_type_id"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
 	p := projectFrom(r)
 	if err := a.store.UpdateProject(r.Context(), workspaceFrom(r).ID, p.ID, principal(r).UserID, store.UpdateProjectParams{
-		Name: body.Name, Description: body.Description, Visibility: body.Visibility, DefaultView: body.DefaultView,
+		Name: body.Name, Description: body.Description, Visibility: body.Visibility, DefaultView: body.DefaultView, DefaultType: body.DefaultType,
 	}); err != nil {
 		a.fail(w, r, err)
 		return

@@ -24,6 +24,8 @@ export const tv = {
   viewMissing: "This view was not found or has not been shared with you.",
 
   columns: "Columns",
+  cardFields: "Show on cards",
+  cardFieldsHint: "Fields shown as coloured tags on calendar cards",
   columnsHint: "Columns to show in the table and their order",
   moveLeft: "Move left",
   moveRight: "Move right",

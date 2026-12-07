@@ -59,6 +59,8 @@ export const tp = {
   private: "Private",
   privateProject: "Private project",
   privateHint: "Only project members and workspace admins can see it.",
+  defaultType: "Type of new items",
+  defaultTypeAuto: "Most used type (automatic)",
   visibility: "Visibility",
   visibilityOptions: { workspace: "All workspace members", private: "Project members only (private)" },
   members: "Project members",

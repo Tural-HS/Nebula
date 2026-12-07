@@ -57,6 +57,8 @@ export const tp = {
   private: "Gizli",
   privateProject: "Gizli layihə",
   privateHint: "Yalnız layihə üzvləri və workspace adminləri görür.",
+  defaultType: "Yeni işin növü",
+  defaultTypeAuto: "Ən çox istifadə olunan növ (avtomatik)",
   visibility: "Görünürlük",
   visibilityOptions: { workspace: "Bütün workspace üzvləri", private: "Yalnız layihə üzvləri (gizli)" },
   members: "Layihə üzvləri",

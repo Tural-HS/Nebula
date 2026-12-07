@@ -55,6 +55,8 @@ export interface Project {
   visibility: "workspace" | "private";
   /** The shared view the project opens with; null: all items. */
   default_view_id: string | null;
+  /** The item type new items get (ADR-0087); null: the most common loaded type. */
+  default_type_id?: string | null;
   /** Archived: hidden and read-only (ADR-0039); null = active. */
   archived_at?: string | null;
   /** Permanent deletion requested; the purge is running. */

@@ -22,6 +22,7 @@ import { tc } from "../i18n-calendar";
 import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
+import { cardFields } from "../lib/cardChips";
 import { SummaryBar } from "../components/SummaryBar";
 import { NextPeriodValue, PeriodValue, PeriodYearTable, YearTabs } from "../components/PeriodYears";
 import { useNextPeriod, usePeriodSave } from "../components/usePeriodSave";
@@ -37,7 +38,7 @@ import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
 import { ItemTable, type ColumnAlias, type TableSelection } from "./ItemTable";
 import type { InlineEdit } from "../lib/inline";
-import { ColumnPicker, FilterPicker, Popover, ViewSwitcher } from "./ViewTools";
+import { CardFieldsPicker, ColumnPicker, FilterPicker, Popover, ViewSwitcher } from "./ViewTools";
 import { ExportMenu } from "./ExportMenu";
 import { FilterChips, QueueStrip } from "./ListTools";
 import { filterChips } from "../lib/filterChips";
@@ -248,7 +249,11 @@ export function ItemsPage() {
   const all = useMemo(() => flattenPages(items.data?.pages ?? []), [items.data]);
   // New rows are added at the end of the table on a desktop (a spreadsheet's
   // last line), with the project's main type; phones keep the + button.
-  const mainType = types.data?.find((ty) => ty.key === (mainTypeKey(all) ?? "task"));
+  // The project's chosen default type wins (ADR-0087); an archived one is
+  // not in the list, so the most common loaded type takes over.
+  const defaultType = types.data?.find((ty) => ty.id === projectData?.default_type_id);
+  const mainTypeKeyOf = defaultType?.key ?? mainTypeKey(all);
+  const mainType = types.data?.find((ty) => ty.key === (mainTypeKeyOf ?? "task"));
   const addRow = canEdit && view === "table" && !compact && mainType !== undefined && !(year > 0 && periodsConfig && !overlayMode)
     ? (
       <AddRow
@@ -472,6 +477,9 @@ export function ItemsPage() {
       addLabel: tlg.addYear,
     };
   }, [yearOverlay, fields, toggleYear, yearCount, yearsScope]);
+  // Calendar cards show the view's select fields as chips (ADR-0087).
+  const chipFields = useMemo(() => cardFields(state.columns, fields), [state.columns, fields]);
+  const chipPicker = (inline: boolean) => <CardFieldsPicker inline={inline} columns={state.columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
   const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
   // What the table shows, all pages (ADR-0040).
   const exportMenu = (inline: boolean) => <ExportMenu inline={inline} ws={ws} project={project} filters={filters} columns={columns} />;
@@ -589,6 +597,7 @@ export function ItemsPage() {
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 {view !== "calendar" && sortSelect("max-w-44")}
                 {view === "table" && columnPicker(false)}
+                {view === "calendar" && chipPicker(false)}
                 {view === "table" && (
                   <Button
                     aria-pressed={density === "compact"}
@@ -631,6 +640,7 @@ export function ItemsPage() {
               {view === "board" && <SheetGroup label={t.groupBy}>{groupSelect("")}</SheetGroup>}
               {view === "calendar" && dateFields.length > 0 && <SheetGroup label={tc.dateBy}>{dateSelect("")}</SheetGroup>}
               {view === "table" && columnPicker(true)}
+              {view === "calendar" && chipPicker(true)}
               {view === "table" && exportMenu(true)}
               {readOnly}
             </div>
@@ -661,6 +671,7 @@ export function ItemsPage() {
                 month={month}
                 today={today}
                 dateField={dateFields.find((f) => f.key === state.date)}
+                cardFields={chipFields}
                 onMonth={(m) => { setParam("cal", m === monthOf(today) ? null : m); }}
                 members={memberById}
                 canEdit={canEdit}
@@ -790,7 +801,7 @@ export function ItemsPage() {
         open={creating}
         onClose={() => { setCreating(false); }}
         onCreated={(it) => { setParam("item", String(it.number)); }}
-        defaultType={mainTypeKey(all)}
+        defaultType={mainTypeKeyOf}
         withDue={usesDueDates(all)}
       />
     </Layout>

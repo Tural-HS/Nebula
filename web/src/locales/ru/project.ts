@@ -59,6 +59,8 @@ export const tp = {
   private: "Закрытый",
   privateProject: "Закрытый проект",
   privateHint: "Видят только участники проекта и администраторы рабочего пространства.",
+  defaultType: "Тип новых задач",
+  defaultTypeAuto: "Самый частый тип (автоматически)",
   visibility: "Видимость",
   visibilityOptions: { workspace: "Все участники рабочего пространства", private: "Только участники проекта (закрытый)" },
   members: "Участники проекта",

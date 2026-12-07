@@ -84,3 +84,46 @@ func TestWorkspaceKindDefaultView(t *testing.T) {
 	}
 	t.Fatalf("default view %s not in the project's views", id)
 }
+
+// TestProjectDefaultType: a project can name the item type new items get
+// (ADR-0087); only admins set it, only a live type of the workspace.
+func TestProjectDefaultType(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	acme := "/api/v1/workspaces/acme/projects/ACME"
+	types := e.must(200, "alice", "GET", "/api/v1/workspaces/acme/item-types", nil).Body["item_types"].([]any)
+	wf := types[0].(map[string]any)["workflow_id"]
+	post := e.must(201, "alice", "POST", "/api/v1/workspaces/acme/item-types",
+		map[string]any{"key": "post", "name": "Post", "workflow_id": wf}).Body["id"].(string)
+	old := e.must(201, "alice", "POST", "/api/v1/workspaces/acme/item-types",
+		map[string]any{"key": "old", "name": "Old", "workflow_id": wf}).Body["id"].(string)
+	e.must(204, "alice", "DELETE", "/api/v1/workspaces/acme/item-types/old", nil)
+
+	if got := e.must(200, "carol", "GET", acme, nil).Body["default_type_id"]; got != nil {
+		t.Fatalf("default type before any choice: %v", got)
+	}
+	if r := e.call("carol", "PATCH", acme, map[string]any{"default_type_id": post}); r.Status != 403 {
+		t.Fatalf("member sets default type: %d", r.Status)
+	}
+	for name, id := range map[string]string{"archived": old, "unknown": "01a20000-0000-7000-8000-000000000000"} {
+		if r := e.call("alice", "PATCH", acme, map[string]any{"default_type_id": id}); r.Status != 422 {
+			t.Fatalf("%s type as default: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	if got := e.must(200, "alice", "PATCH", acme, map[string]any{"default_type_id": post}).Body["default_type_id"]; got != post {
+		t.Fatalf("default type not set: %v", got)
+	}
+	list := e.must(200, "carol", "GET", "/api/v1/workspaces/acme/projects", nil).Body["projects"].([]any)
+	if got := list[0].(map[string]any)["default_type_id"]; got != post {
+		t.Fatalf("member sees default type %v", got)
+	}
+	// Other settings leave it alone; null clears it.
+	e.must(200, "alice", "PATCH", acme, map[string]any{"name": "Acme 2"})
+	if got := e.must(200, "alice", "GET", acme, nil).Body["default_type_id"]; got != post {
+		t.Fatalf("rename dropped the default type: %v", got)
+	}
+	e.must(200, "alice", "PATCH", acme, map[string]any{"default_type_id": nil})
+	if got := e.must(200, "alice", "GET", acme, nil).Body["default_type_id"]; got != nil {
+		t.Fatalf("cleared default type: %v", got)
+	}
+}
