@@ -38,12 +38,12 @@ test("a project's default type is used for new items", async ({ page }) => {
   const alice = await apiAs("alice");
   const types = ((await (await alice.get(`workspaces/${seed.ws}/item-types`)).json()) as { item_types: { id: string; key: string; name: string; workflow_id: string }[] }).item_types;
   const bug = types.find((t) => t.key !== "task");
-  expect(bug).toBeDefined();
+  if (!bug) throw new Error("no non-task item type");
   await page.goto(`${seed.url}/settings`);
-  await page.getByLabel("Yeni işin növü").selectOption(bug!.id);
+  await page.getByLabel("Yeni işin növü").selectOption(bug.id);
   await page.getByRole("button", { name: "Yadda saxla" }).first().click();
-  await expect.poll(async () => ((await (await alice.get(`workspaces/${seed.ws}/projects/QA`)).json()) as { default_type_id: string | null }).default_type_id).toBe(bug!.id);
+  await expect.poll(async () => ((await (await alice.get(`workspaces/${seed.ws}/projects/QA`)).json()) as { default_type_id: string | null }).default_type_id).toBe(bug.id);
   await page.goto(seed.url);
-  await expect(page.getByText(`Yeni ${bug!.name}`, { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(`Yeni ${bug.name}`, { exact: false }).first()).toBeVisible();
   await alice.dispose();
 });

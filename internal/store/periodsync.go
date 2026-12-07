@@ -264,19 +264,19 @@ func (s *Store) StartNextPeriod(ctx context.Context, p NextPeriodParams) (Item, 
 		return Item{}, invalid("field", "is not a period column")
 	}
 	var fs []syncedField
-	clear := map[string]json.RawMessage{}
+	updates := map[string]json.RawMessage{}
 	for _, m := range cfg.Map {
 		if m.Group == group {
 			fs = append(fs, syncedField{row: m.Field, period: m.From})
-			clear[m.Field] = json.RawMessage("null")
+			updates[m.Field] = json.RawMessage("null")
 		}
 	}
 	if len(p.Value) == 0 || bytes.Equal(bytes.TrimSpace(p.Value), []byte("null")) {
 		return Item{}, invalid("value", "is required")
 	}
-	clear[p.Field] = p.Value
+	updates[p.Field] = p.Value
 	up := UpdateItemParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, Number: p.Number, ActorID: p.ActorID,
-		Version: p.Version, Fields: opt.Of(clear)}
+		Version: p.Version, Fields: opt.Of(updates)}
 	in, err := checkUpdate(up)
 	if err != nil {
 		return Item{}, err
