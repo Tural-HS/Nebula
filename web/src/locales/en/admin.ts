@@ -102,6 +102,8 @@ export const ta = {
   choices: "Options",
   choicesHint: "One option per line",
   addChoice: "Add option",
+  memberChoices: "Members can add new options while editing an item",
+  memberChoicesHint: "Admins can always add them. Archiving, renaming and colours stay here.",
   unit: "Unit",
   unitHint: "shown next to the number, e.g. ₼, AZN, %; up to 8 characters",
   saveUnit: "Save unit",

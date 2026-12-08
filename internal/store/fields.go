@@ -81,6 +81,9 @@ type FieldOptions struct {
 	Formula *FormulaOptions `json:"formula,omitempty"` // formula fields only (ADR-0030)
 	Money   *MoneyOptions   `json:"money,omitempty"`   // money fields only (ADR-0044)
 	Unit    string          `json:"unit,omitempty"`    // number fields only: a display suffix such as "₼" or "%"
+	// MemberChoices lets members add choices while editing an item (ADR-0090);
+	// select and multi_select fields only. Admins can always add them.
+	MemberChoices bool `json:"member_choices,omitempty"`
 }
 
 const maxFieldUnit = 8
@@ -153,6 +156,8 @@ type CreateFieldParams struct {
 	Formula     *FormulaInput // required for formula fields, refused otherwise
 	Money       *MoneyInput   // money fields only; nil means the defaults
 	Unit        *string       // number fields only; nil or blank: no unit
+	// MemberChoices: select and multi_select fields only (ADR-0090).
+	MemberChoices *bool
 }
 
 // CreateField adds a custom field definition to a workspace.
@@ -187,6 +192,12 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 	case p.Choices != nil:
 		return FieldDefinition{}, invalid("options.choices", "only select and multi_select fields have choices")
+	}
+	if p.MemberChoices != nil {
+		if !isChoiceType(p.Type) {
+			return FieldDefinition{}, invalid("options.member_choices", "only select and multi_select fields have choices")
+		}
+		opts.MemberChoices = *p.MemberChoices
 	}
 	switch {
 	case p.Type == FieldFormula && p.Formula == nil:
@@ -353,7 +364,9 @@ type UpdateFieldParams struct {
 	Formula     *FormulaInput  // nil: unchanged; formula fields only
 	Money       *MoneyInput    // nil: unchanged; money fields only
 	Unit        *string        // nil: unchanged; "" clears; number fields only
-	Archived    opt.Field[bool]
+	// MemberChoices: nil unchanged; select and multi_select only (ADR-0090).
+	MemberChoices *bool
+	Archived      opt.Field[bool]
 }
 
 // UpdateField renames a field, edits its choices or (un)archives it.
@@ -393,6 +406,15 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 			}
 			if !reflect.DeepEqual(cur.Options.Choices, next.Options.Choices) {
 				changes["options.choices"] = diff(cur.Options.Choices, next.Options.Choices)
+			}
+		}
+		if p.MemberChoices != nil {
+			if !isChoiceType(cur.Type) {
+				return invalid("options.member_choices", "only select and multi_select fields have choices")
+			}
+			next.Options.MemberChoices = *p.MemberChoices
+			if next.Options.MemberChoices != cur.Options.MemberChoices {
+				changes["options.member_choices"] = diff(cur.Options.MemberChoices, next.Options.MemberChoices)
 			}
 		}
 		if p.Money != nil {

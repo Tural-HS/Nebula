@@ -100,6 +100,8 @@ export const ta = {
   choices: "Seçimlər",
   choicesHint: "Hər sətirdə bir seçim",
   addChoice: "Seçim əlavə et",
+  memberChoices: "Üzvlər tapşırığı redaktə edərkən yeni seçim əlavə edə bilsin",
+  memberChoicesHint: "Adminlər həmişə əlavə edə bilər. Silmək, adı və rəngi dəyişmək yalnız buradan olur.",
   unit: "Vahid",
   unitHint: "rəqəmin yanında görünür, məsələn ₼, AZN, %; 8 simvola qədər",
   saveUnit: "Vahidi saxla",

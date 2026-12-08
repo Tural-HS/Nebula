@@ -110,7 +110,7 @@ export interface FieldDefinition {
   name: string;
   type: FieldType;
   /** unit: number fields only, a display suffix such as "₼". */
-  options: { choices?: Choice[]; formula?: FormulaOptions; money?: MoneyOptions; unit?: string };
+  options: { choices?: Choice[]; formula?: FormulaOptions; money?: MoneyOptions; unit?: string; /** Members may add choices while editing (ADR-0090). */ member_choices?: boolean };
   archived: boolean;
 }
 

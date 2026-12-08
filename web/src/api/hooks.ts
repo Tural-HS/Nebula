@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, path } from "./client";
-import type { ActivityPage, Comment, CommentPage, FieldDefinition, FieldSums, FieldValue, Item, ItemPage, ItemType, Me, Member, Project, ProjectMember, StatusCategory, TransitionTarget, Workspace } from "./types";
+import type { ActivityPage, Choice, Comment, CommentPage, FieldDefinition, FieldSums, FieldValue, Item, ItemPage, ItemType, Me, Member, Project, ProjectMember, StatusCategory, TransitionTarget, Workspace } from "./types";
 import type { CreateWorkspaceBody } from "../lib/workspaceKinds";
 
 export const keys = {
@@ -82,6 +82,18 @@ export const useItemTypes = (ws: string) =>
     queryFn: async () => (await api<{ item_types: ItemType[] }>("GET", path`/workspaces/${ws}/item-types`)).item_types,
     staleTime: 60_000,
   });
+
+/** Adds a choice to a select field while editing an item (ADR-0090); the field cache takes the returned definition. */
+export function useAddChoice(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { key: string; label: string }) =>
+      api<{ choice: Choice; field: FieldDefinition }>("POST", path`/workspaces/${ws}/fields/${v.key}/choices`, { label: v.label }),
+    onSuccess: ({ field }) => {
+      qc.setQueryData<FieldDefinition[]>(keys.fields(ws), (old) => old?.map((f) => (f.key === field.key ? field : f)));
+    },
+  });
+}
 
 export const useFields = (ws: string) =>
   useQuery({

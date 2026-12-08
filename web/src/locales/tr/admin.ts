@@ -101,6 +101,8 @@ export const ta = {
   choices: "Seçenekler",
   choicesHint: "Her satıra bir seçenek",
   addChoice: "Seçenek ekle",
+  memberChoices: "Üyeler bir işi düzenlerken yeni seçenek ekleyebilsin",
+  memberChoicesHint: "Yöneticiler her zaman ekleyebilir. Arşivleme, yeniden adlandırma ve renk yalnızca buradan.",
   unit: "Birim",
   unitHint: "sayının yanında gösterilir, örn. ₼, AZN, %; en fazla 8 karakter",
   saveUnit: "Birimi kaydet",
