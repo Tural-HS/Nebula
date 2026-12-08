@@ -219,6 +219,19 @@ function FieldCard({ ws, field }: { ws: string; field: FieldDefinition }) {
             <Input value={newChoice} maxLength={100} placeholder={ta.addChoice} onChange={(e) => { setNewChoice(e.target.value); }} className="max-w-xs" />
             <Button type="submit">{ta.add}</Button>
           </form>
+          <label className="flex items-start gap-2 pt-1 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-brand-600"
+              checked={field.options.member_choices === true}
+              disabled={adm.updateField.isPending}
+              onChange={(e) => { adm.updateField.mutate({ key: field.key, body: { options: { member_choices: e.target.checked } } }, { onSuccess: fb.ok(), onError: fb.fail }); }}
+            />
+            <span>
+              {ta.memberChoices}
+              <span className="block text-xs text-zinc-500 dark:text-zinc-400">{ta.memberChoicesHint}</span>
+            </span>
+          </label>
         </div>
       )}
     </Card>

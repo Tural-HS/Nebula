@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ApiError } from "../api/client";
-import { keys, useAssignable, useDeleteItem, useMe, useFields, useItem, useItemTypes, useMembers, useTransitions, useUpdateItem, type ItemPatch } from "../api/hooks";
+import { keys, useAddChoice, useAssignable, useDeleteItem, useMe, useFields, useItem, useItemTypes, useMembers, useTransitions, useUpdateItem, type ItemPatch } from "../api/hooks";
 import type { FieldValue, Item } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ApprovalBadge, ApprovalPanel, RequestApprovalDialog } from "../components/Approvals";
@@ -174,6 +174,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const assignable = useAssignable(ws, project);
   const types = useItemTypes(ws);
   const fields = useFields(ws);
+  const addChoice = useAddChoice(ws);
   const transitions = useTransitions(ws, project, item.number);
   const me = useMe();
   const [title, setTitle] = useState(item.title);
@@ -452,6 +453,9 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
                       members={members.data ?? []}
                       disabled={!canEditContent || def.archived}
                       onCommit={(v: FieldValue) => { save({ fields: { [b.key]: v } }); }}
+                      onAddChoice={canEditContent && !def.archived && (isAdmin || def.options.member_choices)
+                        ? async (label) => (await addChoice.mutateAsync({ key: b.key, label })).choice.id
+                        : undefined}
                     />
                   </FieldRow>
                 );

@@ -7,7 +7,9 @@ import { isFormulaError, isNumeric } from "../lib/formula";
 import { draftOf } from "../lib/inline";
 import { formatFieldValue } from "../lib/views";
 import { MoneyEditor } from "./MoneyEditor";
-import { Input, Select } from "./ui";
+import { FieldError, Input, Select } from "./ui";
+import { t } from "../i18n";
+import { ApiError } from "../api/client";
 import { BandChip } from "./BandChip";
 import { bandOf } from "../lib/bands";
 
@@ -22,6 +24,7 @@ export function FieldEditor({
   disabled,
   onCommit,
   id,
+  onAddChoice,
 }: {
   def: FieldDefinition;
   value: FieldValue | undefined;
@@ -29,6 +32,8 @@ export function FieldEditor({
   disabled?: boolean;
   onCommit: (v: FieldValue) => void;
   id: string;
+  /** Adds a choice and resolves to its id (ADR-0090); absent when the caller may not add. */
+  onAddChoice?: ((label: string) => Promise<string>) | undefined;
 }) {
   const choices = (def.options.choices ?? []).filter((c) => !c.archived || c.id === value || (Array.isArray(value) && value.includes(c.id)));
 
@@ -65,6 +70,7 @@ export function FieldEditor({
       );
     case "select":
       return (
+        <div className="space-y-1.5">
         <Select id={id} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => { onCommit(e.target.value || null); }}>
           <option value="">—</option>
           {choices.map((c) => (
@@ -73,6 +79,8 @@ export function FieldEditor({
             </option>
           ))}
         </Select>
+        {onAddChoice && !disabled && <AddChoice label={def.name} onAdd={onAddChoice} onAdded={(cid) => { onCommit(cid); }} />}
+        </div>
       );
     case "multi_select": {
       const selected = Array.isArray(value) ? value : [];
@@ -96,6 +104,9 @@ export function FieldEditor({
               </button>
             );
           })}
+          {onAddChoice && !disabled && (
+            <AddChoice label={def.name} onAdd={onAddChoice} onAdded={(cid) => { if (!selected.includes(cid)) onCommit([...selected, cid]); }} />
+          )}
         </div>
       );
     }
@@ -113,6 +124,60 @@ export function FieldEditor({
     default:
       return <TextLikeEditor key={draftOf(value)} def={def} value={value} disabled={disabled} onCommit={onCommit} id={id} />;
   }
+}
+
+/** "+ New option": a member types a label, it is added to the field and picked (ADR-0090). */
+function AddChoice({ label, onAdd, onAdded }: { label: string; onAdd: (label: string) => Promise<string>; onAdded: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  if (!open) {
+    return (
+      <button type="button" className="rounded-full border border-dashed border-brand-300 px-2 py-0.5 text-xs text-brand-700 hover:bg-brand-50 dark:border-brand-700 dark:text-brand-300 dark:hover:bg-brand-950" onClick={() => { setOpen(true); }}>
+        {t.newChoice}
+      </button>
+    );
+  }
+  const submit = async () => {
+    const v = draft.trim();
+    if (!v || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onAdded(await onAdd(v));
+      setDraft("");
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === "choice_archived" ? new Error(t.choiceArchived) : e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="w-full">
+      <Input
+        autoFocus
+        aria-label={`${label}: ${t.newChoicePlaceholder}`}
+        placeholder={t.newChoicePlaceholder}
+        maxLength={100}
+        value={draft}
+        disabled={busy}
+        className="h-8 max-w-56 text-sm"
+        onChange={(e) => { setDraft(e.target.value); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { e.preventDefault(); void submit(); }
+          if (e.key === "Escape") { e.stopPropagation(); setOpen(false); setDraft(""); }
+        }}
+        onBlur={() => { if (!draft.trim() && !busy) setOpen(false); }}
+      />
+      {error instanceof Error && !(error instanceof ApiError) ? (
+        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">{error.message}</p>
+      ) : (
+        <FieldError error={error} />
+      )}
+    </div>
+  );
 }
 
 const inputType: Partial<Record<FieldDefinition["type"], string>> = {

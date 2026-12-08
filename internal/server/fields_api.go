@@ -20,6 +20,8 @@ func (a *api) fieldRoutes(r chi.Router) {
 	r.With(requireRole(store.RoleAdmin)).Post("/fields/formula-preview", a.previewFormula)
 	r.Get("/fields/{field}", a.getField)
 	r.With(requireRole(store.RoleAdmin)).Patch("/fields/{field}", a.updateField)
+	// Members add choices while editing an item when the field allows it (ADR-0090).
+	r.With(requireRole(store.RoleMember)).Post("/fields/{field}/choices", a.addChoice)
 }
 
 // itemTypeFieldRoutes registers field bindings relative to an item type route
@@ -34,6 +36,8 @@ type fieldOptionsBody struct {
 	Formula *store.FormulaInput  `json:"formula"`
 	Money   *store.MoneyInput    `json:"money"`
 	Unit    *string              `json:"unit"`
+	// MemberChoices: select and multi_select only (ADR-0090).
+	MemberChoices *bool `json:"member_choices"`
 }
 
 func (a *api) listFields(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +63,7 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 	var formula *store.FormulaInput
 	var money *store.MoneyInput
 	var unit *string
+	var memberChoices *bool
 	if body.Options != nil {
 		money = body.Options.Money
 		unit = body.Options.Unit
@@ -66,11 +71,13 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 			choices = *body.Options.Choices
 		}
 		formula = body.Options.Formula
+		memberChoices = body.Options.MemberChoices
 	}
 	ws := workspaceFrom(r)
 	f, err := a.store.CreateField(r.Context(), store.CreateFieldParams{
 		WorkspaceID: ws.ID, ActorID: principal(r).UserID,
 		Key: body.Key, Name: body.Name, Type: body.Type, Choices: choices, Formula: formula, Money: money, Unit: unit,
+		MemberChoices: memberChoices,
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -109,6 +116,7 @@ func (a *api) updateField(w http.ResponseWriter, r *http.Request) {
 		p.Formula = body.Options.Formula
 		p.Money = body.Options.Money
 		p.Unit = body.Options.Unit
+		p.MemberChoices = body.Options.MemberChoices
 	}
 	f, err := a.store.UpdateField(r.Context(), p)
 	if err != nil {
@@ -116,6 +124,36 @@ func (a *api) updateField(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, f)
+}
+
+// addChoice appends one choice (ADR-0090). 201 with the new choice; 200 with
+// the existing one when the label is already there. The field is returned too,
+// so a client can refresh its copy without another request.
+func (a *api) addChoice(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Label string `json:"label"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	ws := workspaceFrom(r)
+	key := chi.URLParam(r, "field")
+	c, created, err := a.store.AddChoice(r.Context(), ws.ID, principal(r).UserID,
+		store.RoleAtLeast(ws.Role, store.RoleAdmin), key, body.Label)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	f, err := a.store.GetField(r.Context(), ws.ID, key)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, map[string]any{"choice": c, "field": f})
 }
 
 func (a *api) bindField(w http.ResponseWriter, r *http.Request) {
