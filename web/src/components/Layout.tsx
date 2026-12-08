@@ -50,7 +50,8 @@ export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions
         <nav aria-label="breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm text-zinc-500 max-sm:order-last max-sm:basis-full max-sm:pb-2 dark:text-zinc-400">
           {crumbs.map((c, i) => (
             <span key={`${c.label}-${String(i)}`} className={cn("flex min-w-0 items-center gap-1.5", i < crumbs.length - 2 && "max-2xl:hidden")}>
-              <span aria-hidden>/</span>
+              {/* Phones: the crumbs start their own line, so the first one has no separator. */}
+              <span aria-hidden className={cn(i === Math.max(0, crumbs.length - 2) && "max-sm:hidden")}>/</span>
               {c.switcher && !c.to ? (
                 <ProjectSwitcher ws={c.switcher.ws} current={c.switcher.project} label={c.label} />
               ) : c.to ? (
