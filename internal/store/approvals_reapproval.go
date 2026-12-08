@@ -92,7 +92,7 @@ func planReapproval(ctx context.Context, tx pgx.Tx, p UpdateItemParams, itemID, 
 	if len(changed) == 0 {
 		return nil, nil
 	}
-	pol, guarded, err := policyOf(ctx, tx, workflowID, status)
+	pol, guarded, err := projectPolicyOf(ctx, tx, p.ProjectID, workflowID, status)
 	if err != nil || !guarded {
 		return nil, err
 	}

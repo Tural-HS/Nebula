@@ -148,6 +148,7 @@ func (a *api) activeProjectRoutes(r chi.Router) {
 	a.itemEvidenceRoutes(r)
 	a.formProjectRoutes(r)
 	a.slaRoutes(r)
+	a.projectApproverRoutes(r)
 }
 
 // ---------------------------------------------------------------------------

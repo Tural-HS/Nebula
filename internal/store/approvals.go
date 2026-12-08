@@ -549,7 +549,7 @@ func (s *Store) RequestApproval(ctx context.Context, p RequestApprovalParams) (u
 		if err := checkTransition(ctx, tx, it.workflow, it.status, p.ToStatusID); err != nil {
 			return asField(err, "to_status_id")
 		}
-		pol, ok, err := policyOf(ctx, tx, it.workflow, p.ToStatusID)
+		pol, ok, err := projectPolicyOf(ctx, tx, p.ProjectID, it.workflow, p.ToStatusID)
 		if err != nil {
 			return err
 		}

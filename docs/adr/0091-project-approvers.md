@@ -1,0 +1,45 @@
+# ADR-0091: Layihənin öz təsdiqləyiciləri
+
+- Status: Qəbul edilib
+- Tarix: 2026-12-08
+- Əsas: [ADR-0026](0026-four-eyes-approvals.md) (dörd göz təsdiqi), [ADR-0034](0034-approval-inbox-reapproval-deadlines.md) (yenidən təsdiq), [ADR-0042](0042-approval-delegation.md) (səlahiyyət ötürmə)
+
+## Kontekst
+
+Təsdiq qaydası workflow-un statusuna bağlıdır: hansı statusa keçid təsdiq istəyir, neçə təsdiq lazımdır, kim
+təsdiqləyir. Workflow isə tapşırıq tipi vasitəsilə bir neçə layihədə ortaqdır. Məsələn, "Əsas" workflow-u dörd
+layihədə işlənir. Nəticədə təsdiqləyici bütün bu layihələr üçün eyni olur. İstifadəçi hər layihədə təsdiqləyicini
+ayrıca seçmək istəyir: SMM postunu bir nəfər, maliyyə tapşırığını başqası təsdiqləsin.
+
+## Qərar
+
+1. **Qayda workflow-da qalır, layihə yalnız "kim"-i dəyişir.** Yeni `project_approvers` cədvəlində hər
+   (layihə, status) üçün `approver_roles` və `approver_user_ids` saxlanılır. Təsdiq sayı, yenidən təsdiq və son tarix
+   workflow-un qaydasından gəlir.
+2. **Sorğu açılanda əvəzləmə tətbiq olunur.** `projectPolicyOf` workflow qaydasını oxuyur. Layihənin öz
+   təsdiqləyiciləri varsa, onları qaydanın təsdiqləyicilərinin yerinə qoyur. Sorğu bu nəticəni snapshot kimi saxlayır
+   (ADR-0026), ona görə qərar vermə, gələnlər qutusu, səlahiyyət ötürmə və chat kartları əlavə dəyişiklik olmadan
+   layihənin təsdiqləyicilərinə uyğun işləyir. Yenidən təsdiq (ADR-0034) eyni funksiyadan istifadə edir.
+3. **Yoxlamalar:**
+   - status workflow-da təsdiq qaydası olan status olmalıdır;
+   - ən azı bir rol və ya şəxs göstərilməlidir, qonaq rolu qəbul olunmur;
+   - hər şəxs iş sahəsinin üzvü olmalı (qonaq yox) və layihəni görə bilməlidir (gizli layihədə layihə üzvü və ya admin);
+   - rol göstərilməyibsə, şəxslərin sayı workflow-un tələb etdiyi təsdiq sayından az ola bilməz.
+4. **Sonradan uyğunsuzluq.** Workflow-un təsdiq sayı sonradan layihədəki şəxslərin sayından çox edilsə, sorğu
+   açılmır və `409 project_approvers_too_few` qaytarılır. Səssizcə workflow-un təsdiqləyicilərinə qayıtmırıq:
+   bu, layihənin seçimini gizlicə pozardı.
+5. **API və hüquqlar:**
+   - `GET /projects/{key}/approvers`: layihəni görən hər kəs oxuya bilər;
+   - `PUT /projects/{key}/approvers/{statusID}`, `DELETE ...`: yalnız admin.
+   - Audit hadisələri: `project.approvers_set`, `project.approvers_cleared`.
+6. **UI:** layihə ayarlarında "Təsdiqləyicilər" bölməsi. Hər təsdiq qaydası üçün workflow-un təsdiqləyiciləri,
+   şəxslərin (layihəni görən üzvlər) və rolların seçimi, həmçinin "Workflow-dakı kimi et" düyməsi var.
+
+## Nəticələr
+
+- Açıq sorğular dəyişmir. Yeni təsdiqləyicilər yalnız sonra açılan sorğulara aiddir.
+- Workflow-lar layihəyə bağlı olmadığı üçün bölmədə iş sahəsindəki bütün təsdiq qaydaları göstərilir. İş sahəsində
+  bunlar azdır.
+- Workflow-dan təsdiq qaydası silinsə, layihənin seçimi qalır, amma istifadə olunmur. Qayda yenidən qoyulanda
+  seçim yenə tətbiq olunur. Status silinsə, seçim də silinir.
+- Geri qaytarmaq: miqrasiya 00062, köhnə image cədvəli oxumur (deploy README-dəki cədvələ bax).

@@ -10,6 +10,7 @@ import { ProjectDangerZone } from "../components/Lifecycle";
 import { ProjectRulesSettings } from "../components/ProjectRulesSettings";
 import { DateReminderSettings } from "../components/DateReminderSettings";
 import { SlaSettings } from "../components/SlaSettings";
+import { ProjectApprovers } from "../components/ProjectApprovers";
 import { useToast } from "../components/toast-context";
 import { Avatar, Button, EmptyState, ErrorState, FieldError, Input, Label, Select, Spinner } from "../components/ui";
 import { t } from "../i18n";
@@ -112,6 +113,7 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
         <Button type="submit" variant="primary" disabled={update.isPending}>{t.save}</Button>
       </form>
       {project.visibility === "private" && <Members ws={ws} project={project} />}
+      <ProjectApprovers ws={ws} project={project.key} canEdit={roleAtLeast(role, "admin")} />
       <SlaSettings ws={ws} project={project.key} />
       <DateReminderSettings ws={ws} project={project.key} />
       <ProjectRulesSettings ws={ws} project={project.key} />
