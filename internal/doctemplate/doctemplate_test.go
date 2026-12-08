@@ -288,3 +288,63 @@ func TestCharacterReferencesSurvive(t *testing.T) {
 		t.Fatal(doc)
 	}
 }
+
+func TestDraftDropsThumbnail(t *testing.T) {
+	body := `<w:p>` + drawing("rIdSig", SignatureMarker) + `</w:p>` + para("{{title}}")
+	pkgRels := `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
+		`<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail" Target="docProps/thumbnail.jpeg"></Relationship>` +
+		`<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>` +
+		`</Relationships>`
+	types := `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+		`<Default Extension="jpeg" ContentType="image/jpeg"/>` +
+		`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+		`<Override PartName="/docProps/thumbnail.jpeg" ContentType="image/jpeg"/></Types>`
+	src := build(t,
+		entry{"[Content_Types].xml", types},
+		entry{"_rels/.rels", pkgRels},
+		entry{"docProps/core.xml", "<cp:coreProperties/>"},
+		entry{"docProps/thumbnail.jpeg", "PAGE-PICTURE-WITH-SIGNATURE"},
+		entry{"word/document.xml", docHead + body + docTail},
+		entry{"word/_rels/document.xml.rels", rels},
+		entry{"word/media/sig.jpg", "SIGNATURE-BYTES"},
+		entry{"word/media/logo.png", "LOGO-BYTES"},
+	)
+	tpl, err := Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	val := values(map[string]string{"title": "Ad"})
+
+	draft, err := tpl.Render(val, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := entries(t, draft)
+	if _, ok := d["docProps/thumbnail.jpeg"]; ok {
+		t.Error("the draft keeps the page thumbnail (it shows the signature)")
+	}
+	for name, part := range map[string]string{"_rels/.rels": d["_rels/.rels"], "[Content_Types].xml": d["[Content_Types].xml"]} {
+		if strings.Contains(part, "thumbnail") {
+			t.Errorf("%s still refers to the thumbnail: %s", name, part)
+		}
+		if err := wellFormed([]byte(part)); err != nil {
+			t.Errorf("%s is not well formed: %v", name, err)
+		}
+	}
+	if !strings.Contains(d["_rels/.rels"], `Target="word/document.xml"`) || !strings.Contains(d["_rels/.rels"], "core-properties") {
+		t.Errorf("other package relationships lost: %s", d["_rels/.rels"])
+	}
+	if !strings.Contains(d["[Content_Types].xml"], `PartName="/word/document.xml"`) || !strings.Contains(d["[Content_Types].xml"], `Extension="jpeg"`) {
+		t.Errorf("other content types lost: %s", d["[Content_Types].xml"])
+	}
+
+	signed, err := tpl.Render(val, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := entries(t, signed)
+	if s["docProps/thumbnail.jpeg"] != "PAGE-PICTURE-WITH-SIGNATURE" || !strings.Contains(s["_rels/.rels"], "thumbnail") {
+		t.Error("the signed document lost its thumbnail")
+	}
+}

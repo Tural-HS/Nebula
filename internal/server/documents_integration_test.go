@@ -184,6 +184,23 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 		}
 	}
 	policy(map[string]any{"reapprove_on_change": true})
+	// A formula value changes without an edit, a new version or re-approval:
+	// it cannot be under a signature. Without signed statuses it may be used.
+	e.must(201, "alice", "POST", fieldsPath, formulaBody("days_left", "1 * 2", 0))
+	e.must(200, "alice", "PUT", bindPath("poa", "days_left"), map[string]any{"required": false})
+	withFormula := testTemplate(t, poaBody+`<w:p><w:r><w:t>{{field.days_left}}</w:t></w:r></w:p>`)
+	if r := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", withFormula); r.Status != 422 ||
+		r.Body["error"].(map[string]any)["field"] != "signed_status_ids" || !strings.Contains(r.Raw, "field.days_left") {
+		t.Fatalf("formula placeholder in a signed template: %d %s", r.Status, r.Raw)
+	}
+	unsigned := e.sendTemplate("alice", "POST", docTemplates, with("signed_status_ids", []string{}), "poa.docx", withFormula)
+	if unsigned.Status != 201 {
+		t.Fatalf("formula placeholder in an unsigned template: %d %s", unsigned.Status, unsigned.Raw)
+	}
+	if r := e.call("alice", "PATCH", docTemplates+"/"+unsigned.Body["id"].(string), cfg); r.Status != 422 || !strings.Contains(r.Raw, "formula") {
+		t.Fatalf("signed statuses added to a template with a formula placeholder: %d %s", r.Status, r.Raw)
+	}
+	e.must(200, "alice", "POST", docTemplates+"/"+unsigned.Body["id"].(string)+"/archive", map[string]any{})
 	created := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", tpl)
 	if created.Status != 201 || created.Body["signatures"] != 1.0 || len(created.Body["placeholders"].([]any)) != 7 {
 		t.Fatalf("create: %d %s", created.Status, created.Raw)
@@ -197,6 +214,11 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	}
 	if rec := e.download("alice", docTemplates+"/"+templateID+"/file"); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), tpl) {
 		t.Fatalf("admin download: %d", rec.Code)
+	}
+	// Every copy of the file (it holds the signature) is audited; refused ones are not copies.
+	if n := e.count(`SELECT count(*) FROM events WHERE action = 'document_template.downloaded' AND actor_id IS NOT NULL
+		AND payload ->> 'sha256' = '` + created.Body["sha256"].(string) + `'`); n != 1 {
+		t.Fatalf("download audit events: %d", n)
 	}
 
 	// A lease and its extra driver.
@@ -263,6 +285,17 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if panel["signed_allowed"] != true || panel["source"] != "ACME-1" || panel["holder"] != "ACME-2" || panel["uploaded_status_id"] != done {
 		t.Fatalf("document panel after approval: %v", panel)
 	}
+	// A template stored before formula placeholders were refused is not signed either.
+	if _, err := e.pool.Exec(context.Background(), `UPDATE document_templates SET placeholders = placeholders || '[{"name": "field.days_left"}]' WHERE id = $1`, templateID); err != nil {
+		t.Fatal(err)
+	}
+	panel = e.must(200, "carol", "GET", docItems+"/1/documents", nil).Body["document"].(map[string]any)
+	if panel["signed_allowed"] != false || !strings.Contains(panel["signed_blocking"].(string), "formula") {
+		t.Fatalf("signing with a formula placeholder: %v", panel)
+	}
+	if _, err := e.pool.Exec(context.Background(), `UPDATE document_templates SET placeholders = placeholders - (jsonb_array_length(placeholders) - 1) WHERE id = $1`, templateID); err != nil {
+		t.Fatal(err)
+	}
 	signed := e.must(201, "carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true}).Body
 	if !strings.Contains(signed["filename"].(string), "imzalı") {
 		t.Fatalf("signed file name: %v", signed["filename"])
@@ -318,6 +351,14 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if r := e.call("eve", "POST", docItems+"/2/documents/renew", map[string]any{}); r.Status != 403 {
 		t.Fatalf("renewal without access to the source: %d %s", r.Status, r.Raw)
 	}
+	// Nor does the document's panel name the lease or driver to her.
+	panel = e.must(200, "eve", "GET", docItems+"/2/documents", nil).Body["document"].(map[string]any)
+	if panel["source"] != nil || panel["holder"] != nil || panel["renewed_from"] != "DOC-1" {
+		t.Fatalf("panel leaks items of a project eve cannot see: %v", panel)
+	}
+	if panel = e.must(200, "alice", "GET", docItems+"/2/documents", nil).Body["document"].(map[string]any); panel["source"] != "ACME-1" {
+		t.Fatalf("panel for an admin: %v", panel)
+	}
 	e.must(200, "alice", "PATCH", projectsPath+"/ACME", map[string]any{"visibility": "workspace"})
 
 	// Replacing the file purges the old blob only; the live one survives purges.
@@ -330,7 +371,7 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if r := e.call("carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID}); r.Status != 422 {
 		t.Fatalf("issue with an archived template: %d %s", r.Status, r.Raw)
 	}
-	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 10 {
+	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 12 { // 10 + the unsigned formula template's created and archived
 		t.Fatalf("audit events: %d", n)
 	}
 	var orphan int

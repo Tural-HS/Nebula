@@ -65,9 +65,10 @@ type DocumentTemplate struct {
 	CreatedAt        time.Time                 `json:"created_at"`
 	UpdatedAt        time.Time                 `json:"updated_at"`
 
-	projectID  uuid.UUID
-	sourceID   *uuid.UUID
-	storageKey string
+	projectID   uuid.UUID
+	sourceID    *uuid.UUID
+	storageKey  string
+	workspaceID uuid.UUID
 }
 
 // input is the template's settings as an input, for validating them again.
@@ -113,7 +114,7 @@ type DocumentTemplateFile struct {
 
 const templateSelect = `SELECT t.id, t.name, p.key, sp.key, t.type_key, t.copy_fields, t.holder_type_key, t.holder_fields,
 	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.file_name, t.size_bytes, t.sha256, t.placeholders,
-	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.project_id, t.source_project_id, t.storage_key
+	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.project_id, t.source_project_id, t.storage_key, t.workspace_id
 	FROM document_templates t
 	JOIN projects p ON p.id = t.project_id
 	LEFT JOIN projects sp ON sp.id = t.source_project_id`
@@ -123,7 +124,7 @@ func scanTemplate(row pgx.Row) (DocumentTemplate, error) {
 	var sum []byte
 	err := row.Scan(&t.ID, &t.Name, &t.ProjectKey, &t.SourceProjectKey, &t.TypeKey, &t.CopyFields, &t.HolderTypeKey,
 		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.FileName, &t.SizeBytes, &sum,
-		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.projectID, &t.sourceID, &t.storageKey)
+		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.projectID, &t.sourceID, &t.storageKey, &t.workspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -340,6 +341,18 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	if err := checkPlaceholders(ctx, q, wsID, placeholders); err != nil {
 		return c, err
 	}
+	if len(c.signedStatusesSorted) > 0 {
+		computed, err := computedPlaceholders(ctx, q, wsID, placeholders)
+		if err != nil {
+			return c, err
+		}
+		if len(computed) > 0 {
+			// A formula value changes without an edit (today(), due date,
+			// linked items, a changed formula) and without a new version, so it
+			// would go out under a signature no approver saw (ADR-0092).
+			return c, invalid("signed_status_ids", "signed documents cannot use formula fields: %s", strings.Join(computed, ", "))
+		}
+	}
 	c.in = in
 	return c, nil
 }
@@ -398,6 +411,28 @@ func checkPlaceholders(ctx context.Context, q querier, wsID uuid.UUID, ps []doct
 		}
 	}
 	return nil
+}
+
+// computedPlaceholders lists the template's field placeholders whose field
+// is a formula (archived ones too: their stored values still render). Their
+// values are recomputed in place without bumping the item's version or
+// triggering re-approval, so they are not content an approval covers.
+func computedPlaceholders(ctx context.Context, q querier, wsID uuid.UUID, ps []doctemplate.Placeholder) ([]string, error) {
+	var keys []string
+	for _, p := range ps {
+		if k, ok := strings.CutPrefix(p.Name, "field."); ok && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `SELECT 'field.' || key FROM field_definitions
+		WHERE workspace_id = $1 AND key = ANY($2) AND field_type = $3 ORDER BY key`, wsID, keys, FieldFormula)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func templatePayload(c templateConfig, f *DocumentTemplateFile) map[string]any {
@@ -552,6 +587,17 @@ func (s *Store) SetDocumentTemplateArchived(ctx context.Context, wsID, actorID, 
 	return out, err
 }
 
+// RecordDocumentTemplateDownload appends document_template.downloaded: the
+// file holds the signature images, so who took a copy of which version is
+// audited.
+func (s *Store) RecordDocumentTemplateDownload(ctx context.Context, wsID, actorID uuid.UUID, t DocumentTemplate) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		return appendEvent(ctx, tx, wsID, actorID, "document_template", t.ID, "document_template.downloaded", map[string]any{
+			"file_name": t.FileName, "size_bytes": t.SizeBytes, "sha256": t.SHA256,
+		})
+	})
+}
+
 // ---------------------------------------------------------------------------
 // Issuing
 // ---------------------------------------------------------------------------
@@ -576,8 +622,11 @@ type issueSource struct {
 
 func loadIssueSource(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, number int64) (issueSource, error) {
 	var s issueSource
+	// FOR UPDATE, as AddItemLink locks a linked item: the link count checked
+	// in issueTx must not be read by two issues at once (FOR SHARE lets both
+	// pass the cap).
 	err := tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items
-		WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL FOR SHARE`,
+		WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL FOR UPDATE`,
 		wsID, projectID, number).Scan(&s.id, &s.projectID, &s.title, &s.fields)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
@@ -756,7 +805,8 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 			return invalid("number", "the source item of this document was deleted")
 		}
 		var src issueSource
-		err = tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, *srcID).
+		// FOR UPDATE: the link count of the source is checked in issueTx.
+		err = tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, *srcID).
 			Scan(&src.id, &src.projectID, &src.title, &src.fields)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return invalid("number", "the source item of this document was deleted")
@@ -878,6 +928,14 @@ func signedAllowed(ctx context.Context, q querier, t DocumentTemplate, itemID, s
 	}
 	if missing := unwatchedContent(reapprove, watched, t.Placeholders); len(missing) > 0 {
 		return false, "the approval does not cover later changes to " + strings.Join(missing, ", "), nil
+	}
+	// Templates saved before formula placeholders were refused for signing.
+	computed, err := computedPlaceholders(ctx, q, t.workspaceID, t.Placeholders)
+	if err != nil {
+		return false, "", err
+	}
+	if len(computed) > 0 {
+		return false, "the template uses formula fields, which change without re-approval: " + strings.Join(computed, ", "), nil
 	}
 	return true, "", nil
 }
@@ -1172,6 +1230,11 @@ type DocumentInfo struct {
 func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, number int64, v Viewer) (DocumentInfo, error) {
 	info := DocumentInfo{Templates: []IssuableTemplate{}, Holders: []HolderOption{}, Issued: []DocumentRef{}}
 	admin := v.Role == RoleAdmin || v.Role == RoleOwner
+	// visible restricts an items i / projects p row to projects the viewer
+	// sees; $2 user, $3 admin, $4 allowed projects (a service token's).
+	const visible = `
+		AND (p.visibility = 'workspace' OR $3 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $2))
+		AND ($4::uuid[] IS NULL OR p.id = ANY($4))`
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var itemID, statusID uuid.UUID
 		err := tx.QueryRow(ctx, `SELECT id, status_id FROM items WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL`,
@@ -1183,30 +1246,27 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			return err
 		}
 		// Templates issuing from this project into a project the viewer sees.
-		rows, err := tx.Query(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.source_project_id = $2 AND t.archived_at IS NULL
-			AND (p.visibility = 'workspace' OR $4 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $3))
-			ORDER BY t.name`, wsID, projectID, v.UserID, admin)
+		rows, err := tx.Query(ctx, `SELECT t.id, t.name, p.key, t.holder_type_key, COALESCE(ht.name, '')
+			FROM document_templates t
+			JOIN projects p ON p.id = t.project_id
+			LEFT JOIN item_types ht ON ht.workspace_id = t.workspace_id AND ht.key = NULLIF(t.holder_type_key, '')
+			WHERE t.workspace_id = $1 AND t.source_project_id = $5 AND t.archived_at IS NULL`+visible+`
+			ORDER BY t.name`, wsID, v.UserID, admin, v.AllowedProjects, projectID)
 		if err != nil {
 			return err
 		}
-		templates, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentTemplate, error) { return scanTemplate(r) })
-		if err != nil {
+		if info.Templates, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (IssuableTemplate, error) {
+			var it IssuableTemplate
+			return it, r.Scan(&it.ID, &it.Name, &it.Project, &it.HolderTypeKey, &it.HolderType)
+		}); err != nil {
 			return err
 		}
+		info.Templates = nonNilSlice(info.Templates)
 		var holderTypes []string
-		for _, t := range templates {
-			if v.AllowedProjects != nil && !slices.Contains(v.AllowedProjects, t.projectID) {
-				continue
+		for _, it := range info.Templates {
+			if it.HolderTypeKey != "" && !slices.Contains(holderTypes, it.HolderTypeKey) {
+				holderTypes = append(holderTypes, it.HolderTypeKey)
 			}
-			it := IssuableTemplate{ID: t.ID, Name: t.Name, Project: t.ProjectKey, HolderTypeKey: t.HolderTypeKey}
-			if t.HolderTypeKey != "" {
-				if err := tx.QueryRow(ctx, `SELECT name FROM item_types WHERE workspace_id = $1 AND key = $2`, wsID, t.HolderTypeKey).
-					Scan(&it.HolderType); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
-				holderTypes = append(holderTypes, t.HolderTypeKey)
-			}
-			info.Templates = append(info.Templates, it)
 		}
 		if len(holderTypes) > 0 {
 			rows, err := tx.Query(ctx, `SELECT i.number, p.key || '-' || i.number, i.title FROM items i
@@ -1227,9 +1287,7 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
 			JOIN projects p ON p.id = i.project_id
 			JOIN statuses s ON s.id = i.status_id
-			WHERE d.source_item_id = $1
-			  AND (p.visibility = 'workspace' OR $3 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $2))
-			  AND ($4::uuid[] IS NULL OR p.id = ANY($4))
+			WHERE d.source_item_id = $1`+visible+`
 			ORDER BY i.created_at DESC LIMIT 100`, itemID, v.UserID, admin, v.AllowedProjects)
 		if err != nil {
 			return err
@@ -1242,15 +1300,17 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			return err
 		}
 		// This item as an issued document.
+		// The related items' keys only when the viewer sees their project
+		// (the source is usually in another, possibly private, project).
 		var templateID uuid.UUID
 		var doc IssuedInfo
 		err = tx.QueryRow(ctx, `SELECT d.template_id,
-				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.source_item_id AND i.deleted_at IS NULL),
-				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.holder_item_id AND i.deleted_at IS NULL),
-				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.renewed_from AND i.deleted_at IS NULL),
+				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.source_item_id AND i.deleted_at IS NULL`+visible+`),
+				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.holder_item_id AND i.deleted_at IS NULL`+visible+`),
+				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.renewed_from AND i.deleted_at IS NULL`+visible+`),
 				(SELECT p.key || '-' || i.number FROM document_issues n JOIN items i ON i.id = n.item_id JOIN projects p ON p.id = i.project_id
-					WHERE n.renewed_from = d.item_id AND i.deleted_at IS NULL LIMIT 1)
-			FROM document_issues d WHERE d.item_id = $1`, itemID).
+					WHERE n.renewed_from = d.item_id AND i.deleted_at IS NULL`+visible+` LIMIT 1)
+			FROM document_issues d WHERE d.item_id = $1`, itemID, v.UserID, admin, v.AllowedProjects).
 			Scan(&templateID, &doc.Source, &doc.Holder, &doc.RenewedFrom, &doc.RenewedBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

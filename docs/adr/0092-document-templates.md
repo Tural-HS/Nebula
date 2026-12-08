@@ -152,3 +152,25 @@ göstərmir; təsdiqlənmiş, imzalı .docx sənədin özüdür. FinTez-də mü�
   uyğun MAH qeydlərinə yazılır (mövcud davranış).
 - "Tamamlandı statusundan sonra məlumat yenilənir" tələbi bu ADR-də 7-ci bənd kimi şərh olunub. Nəzirə ilə
   dəqiqləşdirilməlidir.
+
+## Yeniləmə 2026-12-09: imza altında yalnız təsdiq olunmuş məzmun
+
+**Problem:** imzalı sənəd təsdiqləyicinin görmədiyi məzmunu daşıya bilərdi. Formula sahəsinin dəyəri (ADR-0030)
+qeyd redaktə olunmadan yenidən hesablanır (`today()`, son tarix, əlaqəli qeydlər, formulanın özü dəyişəndə). Bu
+yazı versiyanı artırmır və yenidən təsdiq (ADR-0034) tələb etmir. Son tarix isə ümumiyyətlə yenidən təsdiqə səbəb
+olmur. Nəticədə `{{field.<formula>}}` olan şablonun imzalı nüsxəsi təsdiqdən sonra dəyişmiş rəqəmi imza altında
+çıxara bilərdi. Qaralamada isə Word-un səhifə şəkli (`docProps/thumbnail.*`) imzanı göstərirdi.
+
+| Qərar | Səbəb | Alternativ və niyə yox |
+|---|---|---|
+| `signed_status_ids` dolu olan şablonda formula sahəsinin yer tutucusu qəbul olunmur: `422 validation_failed`, `field: signed_status_ids`, mesajda sahələrin adı. Yaratma, ayar dəyişmə və fayl əvəzləmə eyni yoxlamadan keçir | Formula dəyəri təsdiqdən asılı olmadan dəyişir. Yeganə etibarlı yol onu imzalı sənədə buraxmamaqdır. İmzasız (yalnız qaralama) şablonda formula sahəsi yenə istifadə oluna bilər | Təsdiq anında yer tutucu dəyərlərinin hash-ini saxlayıb imzalı render-də müqayisə etmək: daha geniş (seçim etiketlərinin, şəxs adlarının dəyişməsini də tutardı), amma yeni sütun, təsdiq axınında dəyişiklik və köhnə təsdiqlər üçün keçid tələb edir |
+| İmzalı render-in qapısı (`signedAllowed`) da formula yer tutucusunu yoxlayır | Bu qaydadan əvvəl saxlanmış şablon imzalı sənəd çıxara bilməz; panel səbəbi göstərir | Miqrasiya ilə köhnə şablonları dəyişmək: şablonu admin özü düzəltməlidir |
+| Son tarix (`due_date`) yer tutucu deyil (yalnız `title`, `key`, `today`, `field.<key>`); ona yalnız formula vasitəsilə çatmaq olar və bu da yuxarıdakı qayda ilə bağlanır | Yenidən təsdiq qaydasını dəyişmədən boşluq bağlanır | `due_date`-i yenidən təsdiq tətikləyicisinə əlavə etmək: son tarixin dəyişməsi bütün təsdiqli qeydləri geri qaytarardı |
+| Qaralama render-i `docProps/thumbnail.*` faylını, onun `_rels/.rels` əlaqəsini və `[Content_Types].xml`-dəki `Override`-ı silir. İmzalı render-də şəkil qalır | Fayl menecerləri və poçt proqramları bu şəkli göstərir: qaralamada imza görünürdü | Şəkli boş şəkillə əvəz etmək: thumbnail `.wmf`/`.emf` də ola bilər, onların boş nüsxəsi yoxdur |
+| Şablon faylının endirilməsi auditə yazılır: `document_template.downloaded` (aktor, fayl adı, ölçü, SHA-256). Hadisə yazılmasa, fayl verilmir | Fayl imza şəkillərini daşıyır: kim, hansı versiyanın nüsxəsini götürdü, bilinməlidir | — |
+| Sənəd panelində mənbə, sahib və yeniləmə açarları yalnız izləyicinin gördüyü layihədən olduqda qaytarılır, əks halda `null` | Gizli layihənin qeyd açarı görünməməlidir (`issued` siyahısı ilə eyni qayda) | — |
+| Sənəd yaradanda və yeniləyəndə mənbə qeyd `FOR UPDATE` ilə kilidlənir (`AddItemLink` kimi) | `FOR SHARE` ilə iki paralel yaratma əlaqə sayını eyni vaxtda oxuyub `MaxLinksPerItem` limitini keçə bilərdi | — |
+| Miqrasiya 00063-ün Down hissəsi cədvəli silməzdən əvvəl şablon fayllarını purge növbəsinə yazır | `DROP TABLE` sətir trigger-lərini işə salmır: fayllar heç nəyə bağlı olmadan anbarda qalardı | — |
+
+Qalan risk: seçim etiketləri, şəxs adları və iş sahəsinin saat qurşağı render anında oxunur. Onların dəyişməsi
+təsdiqdən sonra imzalı mətndə görünə bilər. Lazım olsa, yuxarıdakı hash yanaşması ayrıca ADR ilə gəlir.

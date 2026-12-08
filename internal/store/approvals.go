@@ -360,6 +360,24 @@ func (s *Store) DeleteApprovalPolicy(ctx context.Context, wsID, actorID, workflo
 			map[string]any{"status_id": statusID}); err != nil {
 			return err
 		}
+		// Projects' own approvers belong to the rule (ADR-0091): without it they
+		// mean nothing, and must not silently return if the rule is set again.
+		rows, err := tx.Query(ctx, `DELETE FROM project_approvers WHERE workspace_id = $1 AND status_id = $2 RETURNING project_id`,
+			wsID, statusID)
+		if err != nil {
+			return err
+		}
+		projects, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		slices.SortFunc(projects, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		for _, projectID := range projects {
+			if err := appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project.approvers_cleared",
+				map[string]any{"status_id": statusID, "reason": "approval_policy.deleted"}); err != nil {
+				return err
+			}
+		}
 		wf, err = getWorkflow(ctx, tx, wsID, workflowID)
 		return err
 	})

@@ -339,10 +339,32 @@ func (t *Template) Render(value Value, signed bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Word saves a picture of the first page as the package thumbnail, and
+	// file managers and mail clients show it: in a draft that picture would
+	// still carry the signature. Drafts drop it with its relationship and
+	// content-type override.
+	var thumbs map[string]bool
+	if !signed {
+		thumbs = thumbnails(zr)
+	}
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	for _, f := range zr.File {
 		switch {
+		case thumbs[f.Name]:
+			continue
+		case len(thumbs) > 0 && (f.Name == "_rels/.rels" || f.Name == "[Content_Types].xml"):
+			body, err := readEntry(f)
+			if err != nil {
+				return nil, err
+			}
+			body = dropThumbnailRefs(body, thumbs)
+			if err := wellFormed(body); err != nil {
+				return nil, fmt.Errorf("doctemplate: %s: %w", f.Name, err)
+			}
+			if err := writeEntry(zw, f, body); err != nil {
+				return nil, err
+			}
 		case textPart(f.Name):
 			body := fill(t.parts[f.Name], vals)
 			if err := wellFormed(body); err != nil {
@@ -365,6 +387,94 @@ func (t *Template) Render(value Value, signed bool) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// thumbnailRelType is the package relationship type of the thumbnail.
+const thumbnailRelType = "/metadata/thumbnail"
+
+var (
+	relTypeRe  = regexp.MustCompile(`\bType="([^"]*)"`)
+	overrideRe = regexp.MustCompile(`<Override\b[^>]*>`)
+	partNameRe = regexp.MustCompile(`\bPartName="([^"]*)"`)
+)
+
+// thumbnails returns the zip entries that are package thumbnails: the
+// targets of thumbnail relationships in _rels/.rels, and docProps/thumbnail.*
+// by name (in case the relationship is missing or unusual).
+func thumbnails(zr *zip.Reader) map[string]bool {
+	out := map[string]bool{}
+	present := map[string]bool{}
+	for _, f := range zr.File {
+		present[f.Name] = true
+		if strings.HasPrefix(strings.ToLower(f.Name), "docprops/thumbnail.") {
+			out[f.Name] = true
+		}
+		if f.Name != "_rels/.rels" {
+			continue
+		}
+		body, err := readEntry(f)
+		if err != nil {
+			continue
+		}
+		for _, rel := range relRe.FindAll(body, -1) {
+			if m := relTypeRe.FindSubmatch(rel); m == nil || !strings.HasSuffix(string(m[1]), thumbnailRelType) {
+				continue
+			}
+			for _, a := range attrRe.FindAllSubmatch(rel, -1) {
+				if string(a[1]) == "Target" {
+					out[path.Clean(strings.TrimPrefix(string(a[2]), "/"))] = true
+				}
+			}
+		}
+	}
+	for name := range out {
+		if !present[name] {
+			delete(out, name)
+		}
+	}
+	return out
+}
+
+// dropThumbnailRefs removes the relationships (in _rels/.rels) and content
+// type overrides (in [Content_Types].xml) that point at dropped thumbnails.
+func dropThumbnailRefs(body []byte, thumbs map[string]bool) []byte {
+	refersTo := func(el []byte) bool {
+		if m := partNameRe.FindSubmatch(el); m != nil {
+			return thumbs[strings.TrimPrefix(string(m[1]), "/")]
+		}
+		if m := relTypeRe.FindSubmatch(el); m != nil && strings.HasSuffix(string(m[1]), thumbnailRelType) {
+			return true
+		}
+		for _, a := range attrRe.FindAllSubmatch(el, -1) {
+			if string(a[1]) == "Target" && thumbs[path.Clean(strings.TrimPrefix(string(a[2]), "/"))] {
+				return true
+			}
+		}
+		return false
+	}
+	for _, re := range []struct {
+		open  *regexp.Regexp
+		close string
+	}{{relRe, "</Relationship>"}, {overrideRe, "</Override>"}} {
+		var out []byte
+		last := 0
+		for _, loc := range re.open.FindAllIndex(body, -1) {
+			if loc[0] < last || !refersTo(body[loc[0]:loc[1]]) {
+				continue
+			}
+			end := loc[1]
+			if !bytes.HasSuffix(body[loc[0]:loc[1]], []byte("/>")) {
+				// <Relationship ...></Relationship>: drop the closing tag too.
+				if i := bytes.Index(body[end:], []byte(re.close)); i >= 0 {
+					end += i + len(re.close)
+				}
+			}
+			out = append(out, body[last:loc[0]]...)
+			last = end
+		}
+		body = append(out, body[last:]...)
+	}
+	return body
 }
 
 func dedupe(s []string) []string {
