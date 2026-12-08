@@ -6,9 +6,11 @@
 // byte for byte: fonts, images, headers, the layout the author drew in Word.
 //
 // Images whose Word alt text (description or title) contains
-// "nebula:signature" are the signature and seal. A draft rendering removes
-// them from the page and blanks their image files, so a draft never carries
-// the signature, not even inside the zip; only a signed rendering keeps them.
+// "nebula:signature" are the signature and seal. A draft rendering keeps
+// their place on the page (the layout must not move: text that flows around
+// the seal stays where it is) but blanks their image files, so a draft never
+// carries the signature, not even inside the zip; only a signed rendering
+// keeps the images.
 //
 // No third-party code: archive/zip, regexp and encoding/xml are enough for
 // the subset of OOXML a fill needs, and every byte of an untrusted upload is
@@ -343,14 +345,6 @@ func (t *Template) Render(value Value, signed bool) ([]byte, error) {
 		switch {
 		case textPart(f.Name):
 			body := fill(t.parts[f.Name], vals)
-			if !signed {
-				body = drawingRe.ReplaceAllFunc(body, func(d []byte) []byte {
-					if isSignature(d) {
-						return nil
-					}
-					return d
-				})
-			}
 			if err := wellFormed(body); err != nil {
 				return nil, fmt.Errorf("doctemplate: %s: %w", f.Name, err)
 			}

@@ -96,9 +96,9 @@ func docxText(t *testing.T, b []byte) (doc, sig string) {
 	return doc, sig
 }
 
-func (e *attachEnv) docSetup() (cfg map[string]any, todo, inProgress, done string) {
+func (e *attachEnv) docSetup() (cfg, wf map[string]any, todo, inProgress, done string) {
 	e.t.Helper()
-	wf, todo, inProgress, done := e.approvalSetup() // alice, bob, carol, eve, erin
+	wf, todo, inProgress, done = e.approvalSetup() // alice, bob, carol, eve, erin
 	for _, f := range []struct{ key, typ string }{
 		{"full_name", "text"}, {"phone", "text"}, {"dl_number", "text"}, {"plate", "text"},
 		{"issue_date", "date"}, {"valid_until", "date"},
@@ -128,12 +128,12 @@ func (e *attachEnv) docSetup() (cfg map[string]any, todo, inProgress, done strin
 		"copy_fields": []string{"full_name", "phone", "dl_number", "plate"}, "holder_type_key": "driver",
 		"holder_fields": []string{"full_name", "phone", "dl_number"}, "start_field": "issue_date", "end_field": "valid_until",
 		"valid_months": 1, "signed_status_ids": []string{done}, "uploaded_status_id": done}
-	return cfg, todo, inProgress, done
+	return cfg, wf, todo, inProgress, done
 }
 
 func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
-	cfg, todo, _, done := e.docSetup()
+	cfg, wf, todo, _, done := e.docSetup()
 	tpl := testTemplate(t, poaBody)
 
 	// Only admins manage templates; bad settings and bad files are refused.
@@ -153,20 +153,37 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 		file string
 		data []byte
 	}{
-		"unguarded signed status": {with("signed_status_ids", []string{todo}), "poa.docx", tpl},
-		"field not on the type":   {with("copy_fields", []string{"issue_date", "nope"}), "poa.docx", tpl},
-		"dates half set":          {with("valid_months", nil), "poa.docx", tpl},
-		"upload status elsewhere": {with("uploaded_status_id", "01a2b3c4-0000-7000-8000-000000000000"), "poa.docx", tpl},
-		"source is the project":   {with("source_project", "DOC"), "poa.docx", tpl},
-		"unknown field":           {cfg, "poa.docx", testTemplate(t, `<w:p><w:r><w:t>{{field.nope}}</w:t></w:r></w:p>`)},
-		"unknown name":            {cfg, "poa.docx", testTemplate(t, `<w:p><w:r><w:t>{{customer}}</w:t></w:r></w:p>`)},
-		"not docx":                {cfg, "poa.pdf", tpl},
-		"not zip":                 {cfg, "poa.docx", []byte("%PDF-1.7")},
+		"unguarded signed status":             {with("signed_status_ids", []string{todo}), "poa.docx", tpl},
+		"field not on the type":               {with("copy_fields", []string{"issue_date", "nope"}), "poa.docx", tpl},
+		"holder field not on the holder type": {with("holder_fields", []string{"plate"}), "poa.docx", tpl},
+		"dates half set":                      {with("valid_months", nil), "poa.docx", tpl},
+		"upload status elsewhere":             {with("uploaded_status_id", "01a2b3c4-0000-7000-8000-000000000000"), "poa.docx", tpl},
+		"source is the project":               {with("source_project", "DOC"), "poa.docx", tpl},
+		"unknown field":                       {cfg, "poa.docx", testTemplate(t, `<w:p><w:r><w:t>{{field.nope}}</w:t></w:r></w:p>`)},
+		"unknown name":                        {cfg, "poa.docx", testTemplate(t, `<w:p><w:r><w:t>{{customer}}</w:t></w:r></w:p>`)},
+		"not docx":                            {cfg, "poa.pdf", tpl},
+		"not zip":                             {cfg, "poa.docx", []byte("%PDF-1.7")},
 	} {
 		if r := e.sendTemplate("alice", "POST", docTemplates, tc.cfg, tc.file, tc.data); r.Status != 422 {
 			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
 		}
 	}
+	// The signing approval must send edits of the document's content back for
+	// re-approval, or a later edit would go out under the signature.
+	policy := func(body map[string]any) {
+		body["min_approvals"], body["approver_user_ids"] = 1, []string{e.userID("erin")}
+		e.must(200, "alice", "PUT", policyPath(wf, done), body)
+	}
+	for name, body := range map[string]map[string]any{
+		"no re-approval":             {"reapprove_on_change": false},
+		"re-approval misses a field": {"reapprove_on_change": true, "reapprove_fields": []string{"title", "fields.full_name"}},
+	} {
+		policy(body)
+		if r := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", tpl); r.Status != 422 || !strings.Contains(r.Raw, "re-approve") {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	policy(map[string]any{"reapprove_on_change": true})
 	created := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", tpl)
 	if created.Status != 201 || created.Body["signatures"] != 1.0 || len(created.Body["placeholders"].([]any)) != 7 {
 		t.Fatalf("create: %d %s", created.Status, created.Raw)
@@ -225,8 +242,9 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 			t.Errorf("draft lacks %q:\n%s", want, doc)
 		}
 	}
-	if sig == sigBytes || strings.Contains(doc, "nebula:signature") {
-		t.Fatal("the draft carries the signature")
+	// The signature keeps its place on the page, with a blank image.
+	if sig == sigBytes || sig == "" || !strings.Contains(doc, "nebula:signature") {
+		t.Fatal("the draft carries the signature, or lost its place")
 	}
 	if links := e.linksOf("carol", items+"/1"); len(links) != 1 || !strings.Contains(links[0], "DOC-1") {
 		t.Fatalf("lease links: %v", links)
@@ -266,7 +284,8 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	r = e.must(201, "carol", "POST", docItems+"/1/documents/renew", map[string]any{})
 	next := r.Body["item"].(map[string]any)
 	nf := next["fields"].(map[string]any)
-	if next["key"] != "DOC-2" || nf["issue_date"] != f["valid_until"] || nf["dl_number"] != "XX000003" {
+	oldEnd, _ := time.Parse(time.DateOnly, f["valid_until"].(string))
+	if next["key"] != "DOC-2" || nf["issue_date"] != oldEnd.AddDate(0, 0, 1).Format(time.DateOnly) || nf["dl_number"] != "XX000003" {
 		t.Fatalf("renewal: %v", next)
 	}
 	if r := e.call("carol", "POST", docItems+"/1/documents/renew", map[string]any{}); r.Status != 409 || errCode(r) != "already_renewed" {
@@ -291,6 +310,15 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if r := e.call("carol", "POST", items+"/3/documents/render", map[string]any{}); r.Status != 422 {
 		t.Fatalf("render a non-document: %d %s", r.Status, r.Raw)
 	}
+
+	// Renewal copies the lease's current data: a member of the document
+	// project who cannot see the lease project may not renew.
+	e.must(200, "alice", "PATCH", projectsPath+"/ACME", map[string]any{"visibility": "private"})
+	e.must(204, "alice", "PUT", projectsPath+"/DOC/members/"+e.userID("eve"), map[string]any{})
+	if r := e.call("eve", "POST", docItems+"/2/documents/renew", map[string]any{}); r.Status != 403 {
+		t.Fatalf("renewal without access to the source: %d %s", r.Status, r.Raw)
+	}
+	e.must(200, "alice", "PATCH", projectsPath+"/ACME", map[string]any{"visibility": "workspace"})
 
 	// Replacing the file purges the old blob only; the live one survives purges.
 	e.sendTemplate("alice", "PUT", docTemplates+"/"+templateID+"/file", nil, "poa-v2.docx", testTemplate(t, poaBody))

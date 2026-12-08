@@ -39,9 +39,9 @@ mətnində yer tutucular var: `{{field.dl_number}}`, `{{field.full_name | upper}
 | `source_project` | sənədin yaradıldığı layihə (`REY`) |
 | `type_key` | sənəd qeydinin tipi (`etibarname`) |
 | `copy_fields` | mənbə qeyddən köçürülən sahələr (maşın, müştəri, vəsiqə) |
-| `holder_type_key`, `holder_fields` | "kimin adına": mənbənin bu tipdə alt qeydləri (`surucu`) və onlardan götürülən sahələr |
+| `holder_type_key`, `holder_fields` | "kimin adına": mənbənin bu tipdə alt qeydləri (`surucu`) və onlardan götürülən sahələr (hər iki tipdə olmalıdır) |
 | `start_field`, `end_field`, `valid_months` | verilmə və bitmə tarixi, müddət (1 ay) |
-| `signed_status_ids` | imzalı sənədin hazırlana biləcəyi statuslar (təsdiq tələb edən status olmalıdır) |
+| `signed_status_ids` | imzalı sənədin hazırlana biləcəyi statuslar (təsdiq tələb etməli və şablondakı məzmun dəyişəndə yenidən təsdiq istəməlidir) |
 | `uploaded_status_id` | imzalı PDF yüklənəndən sonra keçilən status (`Qüvvədədir`) |
 
 ### 2. Hər sənəd ayrıca qeyddir — "etibarnamə bazası"
@@ -85,11 +85,16 @@ Alternativlər: LibreOffice/Gotenberg sidecar ilə PDF (~1 GB image, yeni hücum
 
 Şablonda imza və möhür şəkillərinin Word "alt text"-ində `nebula:signature` yazılır.
 
-- **Qaralama** bu şəkilləri səhifədən çıxarır **və onların fayllarını zip daxilində ağ 1×1 şəkillə əvəz edir**.
-  Qaralamanı açıb şəkli zip-dən çıxarmaq mümkün deyil.
+- **Qaralama** şəkillərin yerini saxlayır (səhifənin tərtibatı dəyişmir, imza və möhürün yeri boş qalır), amma
+  **onların fayllarını zip daxilində ağ/şəffaf 1×1 şəkillə əvəz edir**. Qaralamanı açıb şəkli zip-dən çıxarmaq
+  mümkün deyil.
 - **İmzalı sənəd** yalnız bu şərtlər ödənəndə hazırlanır: qeyd `signed_status_ids` statuslarından birindədir, o
   status hələ də təsdiq tələb edir, qeyd ora **etibarlı təsdiq** ilə gəlib və açıq təsdiq sorğusu yoxdur. Şablon
   saxlananda da bu statusların təsdiq tələb etdiyi yoxlanılır.
+- Təsdiq siyasətində `reapprove_on_change` açıq olmalı və `reapprove_fields` boş (hamısı) olmalı və ya şablondakı
+  `title` və bütün `field.<açar>`-ları əhatə etməlidir. Bu, həm şablon saxlananda (siyasətə görə), həm də imzalı
+  sənəd hazırlananda (təsdiqin öz anındakı ayarlarına görə) yoxlanılır. Əks halda təsdiqdən sonrakı düzəliş
+  Elmarın görmədiyi məzmunu imzanın altına salardı.
 - Təsdiqdən sonra sahə dəyişsə, ADR-0034 təsdiqi etibarsız edir və qeydi geri qaytarır, imzalı sənəd yenə bağlanır.
   Sənəd hazırlanarkən qeyd dəyişibsə (`version` fərqli), fayl qeydə yazılmır (`409 version_conflict`), yəni köhnə
   mətn imzanın altına düşmür.
@@ -99,7 +104,9 @@ Alternativlər: LibreOffice/Gotenberg sidecar ilə PDF (~1 GB image, yeni hücum
 ### 6. Yeniləmə və bildiriş
 
 "Növbəti dövr üçün yenilə" eyni şablon, mənbə və sahib üçün yeni qeyd yaradır. Məlumat REY və sürücüdən **təzə**
-götürülür. Başlanğıc köhnə sənədin bitmə tarixidir (keçibsə, bu gün). Bir sənəd yalnız bir dəfə yenilənir
+götürülür. Köhnə sənəd bitmə tarixi daxil olmaqla qüvvədədir, ona görə yenisi **növbəti gündən** başlayır (köhnəsi
+bu gündən əvvəl bitibsə, bu gün). Yeniləyən şəxs mənbə layihəni (REY) də görməlidir, çünki təzə məlumat oradan
+köçürülür. Bir sənəd yalnız bir dəfə yenilənir
 (`409 already_renewed`). Bitməyə 5 gün qalmış xatırlatma mövcud tarix xatırlatması ilə qurulur (ADR-0069,
 `ETB` layihə qaydası, mail + webhook). Yeni kod yazılmır.
 

@@ -225,7 +225,9 @@ func TestSignatureDraftAndSigned(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := entries(t, draft)
-	if strings.Contains(d["word/document.xml"], "rIdSig") || !strings.Contains(d["word/document.xml"], "rIdLogo") {
+	// The drawings keep their place (the layout must not move); only the
+	// signature's image file is blank.
+	if !strings.Contains(d["word/document.xml"], "rIdSig") || !strings.Contains(d["word/document.xml"], "rIdLogo") {
 		t.Errorf("draft drawings wrong:\n%s", d["word/document.xml"])
 	}
 	if d["word/media/sig.jpg"] != string(blankJPEG) {

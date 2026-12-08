@@ -70,6 +70,17 @@ type DocumentTemplate struct {
 	storageKey string
 }
 
+// input is the template's settings as an input, for validating them again.
+func (t DocumentTemplate) input() DocumentTemplateInput {
+	in := DocumentTemplateInput{Name: t.Name, Project: t.ProjectKey, TypeKey: t.TypeKey, CopyFields: t.CopyFields,
+		HolderTypeKey: t.HolderTypeKey, HolderFields: t.HolderFields, StartField: t.StartField, EndField: t.EndField,
+		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID}
+	if t.SourceProjectKey != nil {
+		in.SourceProject = *t.SourceProjectKey
+	}
+	return in
+}
+
 // StorageKey is the template's blob key (server use only, never in JSON).
 func (t DocumentTemplate) StorageKey() string { return t.storageKey }
 
@@ -244,16 +255,25 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 			}
 		}
 	}
+	in.HolderTypeKey = strings.TrimSpace(in.HolderTypeKey)
 	if c.sourceID == nil && (len(in.CopyFields) > 0 || in.HolderTypeKey != "") {
 		return c, invalid("source_project", "copy_fields and holder_type_key need a source project")
 	}
-	in.HolderTypeKey = strings.TrimSpace(in.HolderTypeKey)
 	if (in.HolderTypeKey == "") != (len(in.HolderFields) == 0) {
 		return c, invalid("holder_fields", "holder_type_key and holder_fields go together")
 	}
 	if in.HolderTypeKey != "" {
 		if c.holderFieldTypes, _, err = typeFieldTypes(ctx, q, wsID, in.HolderTypeKey, "holder_type_key"); err != nil {
 			return c, err
+		}
+		for _, k := range in.HolderFields {
+			t, ok := c.holderFieldTypes[k]
+			if !ok {
+				return c, invalid("holder_fields", "item type %q does not use field %q", in.HolderTypeKey, k)
+			}
+			if t == FieldFormula {
+				return c, invalid("holder_fields", "%q is a formula field: it computes itself", k)
+			}
 		}
 	}
 	in.StartField, in.EndField = strings.TrimSpace(in.StartField), strings.TrimSpace(in.EndField)
@@ -283,17 +303,28 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	slices.SortFunc(c.signedStatusesSorted, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	c.signedStatusesSorted = slices.Compact(c.signedStatusesSorted)
 	for _, id := range c.signedStatusesSorted {
-		var inWorkflow, guarded bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statuses WHERE id = $1 AND workflow_id = $2),
-				EXISTS (SELECT 1 FROM approval_policies WHERE status_id = $1)`, id, workflowID).Scan(&inWorkflow, &guarded); err != nil {
+		var inWorkflow bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statuses WHERE id = $1 AND workflow_id = $2)`,
+			id, workflowID).Scan(&inWorkflow); err != nil {
 			return c, err
 		}
 		if !inWorkflow {
 			return c, invalid("signed_status_ids", "status %s is not in the workflow of item type %q", id, in.TypeKey)
 		}
-		if !guarded {
+		var reapprove bool
+		var watched []string
+		err := q.QueryRow(ctx, `SELECT reapprove_on_change, reapprove_fields FROM approval_policies WHERE status_id = $1`, id).
+			Scan(&reapprove, &watched)
+		if errors.Is(err, pgx.ErrNoRows) {
 			// The approval is what stands behind the signature (ADR-0092).
 			return c, invalid("signed_status_ids", "status %s must require approval before signed documents are allowed in it", id)
+		}
+		if err != nil {
+			return c, err
+		}
+		if missing := unwatchedContent(reapprove, watched, placeholders); len(missing) > 0 {
+			// Otherwise an edit after the approval would go out under the signature.
+			return c, invalid("signed_status_ids", "the approval of status %s must re-approve on changes to %s", id, strings.Join(missing, ", "))
 		}
 	}
 	if in.UploadedStatusID != nil {
@@ -311,6 +342,30 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	}
 	c.in = in
 	return c, nil
+}
+
+// unwatchedContent lists the template's content (title and field.<key>
+// placeholders, as approval watch tokens) that an approval with these
+// settings would not send back for re-approval when it changes. key and
+// today are not item content.
+func unwatchedContent(reapprove bool, watched []string, ps []doctemplate.Placeholder) []string {
+	var out []string
+	for _, p := range ps {
+		var token string
+		switch {
+		case p.Name == docTitle:
+			token = "title"
+		case strings.HasPrefix(p.Name, "field."):
+			token = "fields." + strings.TrimPrefix(p.Name, "field.")
+		default:
+			continue
+		}
+		if (!reapprove || (len(watched) > 0 && !slices.Contains(watched, token))) && !slices.Contains(out, token) {
+			out = append(out, token)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // checkPlaceholders refuses names that can never have a value, so a typo in
@@ -438,10 +493,13 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uu
 func (s *Store) ReplaceDocumentTemplateFile(ctx context.Context, wsID, actorID, id uuid.UUID, f DocumentTemplateFile) (DocumentTemplate, error) {
 	var out DocumentTemplate
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2 FOR UPDATE OF t`, wsID, id)); err != nil {
+		cur, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2 FOR UPDATE OF t`, wsID, id))
+		if err != nil {
 			return err
 		}
-		if err := checkPlaceholders(ctx, tx, wsID, f.Placeholders); err != nil {
+		// The new file's placeholders must fit the settings (fields exist, the
+		// signing approval watches them).
+		if _, err := validateTemplateConfig(ctx, tx, wsID, cur.input(), f.Placeholders); err != nil {
 			return err
 		}
 		name, err := text("file_name", f.Name, 1, 255)
@@ -672,8 +730,8 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 }
 
 // RenewDocument issues the next document of a series: the same template,
-// source and holder with their current data, starting when the renewed one
-// ends (or today, if it has ended).
+// source and holder with their current data, starting the day after the
+// renewed one ends (or today, if it ended before today).
 func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, number int64, actor Viewer) (Item, error) {
 	var item Item
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
@@ -706,6 +764,15 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 		if err != nil {
 			return err
 		}
+		// Renewal copies the source's current data: the caller must be able to
+		// see it, not only the document project.
+		seen, err := canSeeProject(ctx, tx, wsID, src.projectID, actor.UserID)
+		if err != nil {
+			return err
+		}
+		if !seen || (actor.AllowedProjects != nil && !slices.Contains(actor.AllowedProjects, src.projectID)) {
+			return ErrForbidden
+		}
 		var holder *issueSource
 		if holderID != nil {
 			var h issueSource
@@ -734,8 +801,9 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 		}
 		if t.ValidMonths != nil {
 			if s, ok := oldFields[t.EndField].(string); ok {
-				if end, err := time.Parse(time.DateOnly, s); err == nil && end.After(start) {
-					start = end
+				// The old one is valid through its end date: the next starts the day after.
+				if end, err := time.Parse(time.DateOnly, s); err == nil && !end.Before(start) {
+					start = end.AddDate(0, 0, 1)
 				}
 			}
 		}
@@ -786,13 +854,11 @@ func signedAllowed(ctx context.Context, q querier, t DocumentTemplate, itemID, s
 	if !slices.Contains(t.SignedStatusIDs, statusID) {
 		return false, "the item is not in a status approved for signing", nil
 	}
-	var guarded, approved, pending bool
+	var guarded, pending bool
 	if err := q.QueryRow(ctx, `SELECT
 			EXISTS (SELECT 1 FROM approval_policies WHERE status_id = $2),
-			EXISTS (SELECT 1 FROM approval_requests WHERE item_id = $1 AND to_status_id = $2
-				AND state = 'approved' AND invalidated_at IS NULL),
 			EXISTS (SELECT 1 FROM approval_requests WHERE item_id = $1 AND state = 'pending')`,
-		itemID, statusID).Scan(&guarded, &approved, &pending); err != nil {
+		itemID, statusID).Scan(&guarded, &pending); err != nil {
 		return false, "", err
 	}
 	switch {
@@ -800,8 +866,18 @@ func signedAllowed(ctx context.Context, q querier, t DocumentTemplate, itemID, s
 		return false, "the status no longer requires approval", nil
 	case pending:
 		return false, "an approval request is open", nil
-	case !approved:
+	}
+	// The approval that brought the item here, with the re-approval settings
+	// it was given: they decide whether later edits would have voided it.
+	approval, reapprove, watched, err := coveringApproval(ctx, q, itemID, statusID)
+	if err != nil {
+		return false, "", err
+	}
+	if approval == nil {
 		return false, "the item has no valid approval for this status", nil
+	}
+	if missing := unwatchedContent(reapprove, watched, t.Placeholders); len(missing) > 0 {
+		return false, "the approval does not cover later changes to " + strings.Join(missing, ", "), nil
 	}
 	return true, "", nil
 }
@@ -945,6 +1021,19 @@ func documentValues(ctx context.Context, q querier, wsID uuid.UUID, item Item, p
 	return out, nil
 }
 
+// workspaceLocation is the workspace's time zone (UTC if it is unknown).
+func workspaceLocation(ctx context.Context, q querier, wsID uuid.UUID) (*time.Location, error) {
+	var tz string
+	if err := q.QueryRow(ctx, `SELECT timezone FROM workspaces WHERE id = $1`, wsID).Scan(&tz); err != nil {
+		return nil, err
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return time.UTC, nil //nolint:nilerr // a stored zone this build does not know: show UTC
+	}
+	return loc, nil
+}
+
 func formatDocValue(ctx context.Context, q querier, wsID uuid.UUID, f FieldDefinition, v any) (string, error) {
 	label := func(id string) string {
 		for _, c := range f.Options.Choices {
@@ -955,12 +1044,23 @@ func formatDocValue(ctx context.Context, q querier, wsID uuid.UUID, f FieldDefin
 		return ""
 	}
 	switch f.Type {
-	case FieldDate, FieldDateTime:
+	case FieldDate:
 		s, _ := v.(string)
-		if d, err := time.Parse(time.DateOnly, s[:min(len(s), 10)]); err == nil {
+		if d, err := time.Parse(time.DateOnly, s); err == nil {
 			return d.Format("02.01.2006"), nil
 		}
 		return s, nil
+	case FieldDateTime:
+		s, _ := v.(string)
+		d, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return s, nil
+		}
+		loc, err := workspaceLocation(ctx, q, wsID)
+		if err != nil {
+			return "", err
+		}
+		return d.In(loc).Format("02.01.2006 15:04"), nil
 	case FieldBoolean:
 		if b, _ := v.(bool); b {
 			return "Bəli", nil
