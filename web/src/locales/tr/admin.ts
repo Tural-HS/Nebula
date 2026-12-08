@@ -207,4 +207,6 @@ export const ta = {
   auditFilter: "Olay filtresi (ör. item., webhook.)",
   older: "Daha eski",
   newer: "En yeni",
+  /** Accessible names of unlabeled settings controls (UI audit). */
+  a11y: { field: "Alan", operator: "Koşul", changedField: "Değişen alan", action: "Eylem", moveUp: "Yukarı taşı", moveDown: "Aşağı taşı", category: "Kategori", role: "Rol" },
 } satisfies Messages["admin"];

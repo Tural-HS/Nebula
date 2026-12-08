@@ -139,4 +139,5 @@ export const t = {
     done: "Done",
     canceled: "Canceled",
   } satisfies Record<StatusCategory, string>,
+  breadcrumb: "Breadcrumb",
 } satisfies Messages["core"];

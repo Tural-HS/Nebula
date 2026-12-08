@@ -181,6 +181,17 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const [title, setTitle] = useState(item.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [due, setDue] = useState(item.due_date ?? "");
+  // The drawer stays open beside the list: a change made elsewhere (a table
+  // cell, the calendar, another person) must show here, and leaving a field
+  // the person did not edit must never write the old value back.
+  const [titleDirty, setTitleDirty] = useState(false);
+  const [dueDirty, setDueDirty] = useState(false);
+  const [seen, setSeen] = useState({ title: item.title, due: item.due_date ?? "" });
+  if (seen.title !== item.title || seen.due !== (item.due_date ?? "")) {
+    setSeen({ title: item.title, due: item.due_date ?? "" });
+    if (!titleDirty) setTitle(item.title);
+    if (!dueDirty) setDue(item.due_date ?? "");
+  }
   // Sections with content always show; empty ones wait behind "+ …" (same queries as the sections: cached once).
   const links = useLinks(ws, project, item.number);
   const files = useAttachments(ws, project, item.number);
@@ -321,10 +332,11 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
           disabled={!canEditContent}
           rows={1}
           maxLength={500}
-          onChange={(e) => { setTitle(e.target.value); }}
+          onChange={(e) => { setTitle(e.target.value); setTitleDirty(true); }}
           onBlur={() => {
-            if (title.trim() && title !== item.title) save({ title });
+            if (titleDirty && title.trim() && title !== item.title) save({ title });
             else setTitle(item.title);
+            setTitleDirty(false);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -401,11 +413,13 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
                   min="1900-01-01"
                   max="2200-12-31"
                   value={due}
-                  onChange={(e) => { setDue(e.target.value); }}
+                  onChange={(e) => { setDue(e.target.value); setDueDirty(true); }}
                   // Saved on blur: typing a date fires change events for
                   // half-typed values (year 0002) that must not be stored.
                   onBlur={() => {
-                    if (due !== (item.due_date ?? "")) save({ due_date: due || null });
+                    if (dueDirty && due !== (item.due_date ?? "")) save({ due_date: due || null });
+                    else setDue(item.due_date ?? "");
+                    setDueDirty(false);
                   }}
                   className={cn(
                     touchField,

@@ -4,7 +4,7 @@ import { clampWidth, parseWidths } from "./columnWidths";
 
 describe("column widths", () => {
   it("clamps to 3..40 rem in quarter steps", () => {
-    expect(clampWidth(1)).toBe(3);
+    expect(clampWidth(1)).toBe(4);
     expect(clampWidth(99)).toBe(40);
     expect(clampWidth(7.13)).toBe(7.25);
   });

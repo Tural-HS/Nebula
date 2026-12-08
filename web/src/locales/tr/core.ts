@@ -138,4 +138,5 @@ export const t = {
     done: "Tamamlandı",
     canceled: "İptal edildi",
   } satisfies Record<StatusCategory, string>,
+  breadcrumb: "Gezinme yolu",
 } satisfies Messages["core"];

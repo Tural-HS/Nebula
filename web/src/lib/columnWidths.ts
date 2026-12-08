@@ -3,7 +3,9 @@ import { useCallback, useState } from "react";
 // Column widths the reader dragged (UI audit): per browser and project, like
 // the table density (ADR-0048) — they depend on the screen, not on the list.
 
-export const MIN_WIDTH = 3; // rem
+// 4rem: a short header word plus its filter button fits without breaking
+// mid-word ("Qey d"); stored narrower widths widen to it on load.
+export const MIN_WIDTH = 4; // rem
 export const MAX_WIDTH = 40;
 const PREFIX = "nebula.colWidths.";
 

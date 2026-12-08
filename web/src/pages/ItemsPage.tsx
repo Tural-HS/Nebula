@@ -700,7 +700,7 @@ export function ItemsPage() {
             <Spinner />
           ) : items.isError ? (
             <ErrorState error={items.error} onRetry={() => void items.refetch()} />
-          ) : all.length === 0 && Object.keys(state.fields).length === 0 ? (
+          ) : all.length === 0 && Object.keys(state.fields).length === 0 && state.status.length === 0 ? (
             <EmptyState>
               {filterCount > 0 || state.q ? (
                 <>

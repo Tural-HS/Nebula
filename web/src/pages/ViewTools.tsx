@@ -36,6 +36,8 @@ export function Popover({ label, children, align = "left", inline = false, plain
       // instead of falling to <body> (WCAG 2.4.3).
       const inside = d.contains(document.activeElement);
       d.open = false;
+      // Handled: the item panel's Esc (window listener) must not close too.
+      if (e instanceof KeyboardEvent) e.preventDefault();
       if (inside && e instanceof KeyboardEvent) d.querySelector("summary")?.focus();
     };
     document.addEventListener("pointerdown", close);

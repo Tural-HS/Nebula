@@ -55,7 +55,7 @@ const COL_LINE_PINNED = "relative before:pointer-events-none before:absolute bef
 // Sticky cells need an opaque background: the page's.
 const STICKY_LEFT = "sticky left-0 z-[1] bg-zinc-100 group-hover:bg-brand-50 dark:bg-zinc-950 dark:group-hover:bg-zinc-900";
 const PINNED_FILL = "flex items-center self-stretch";
-const STICKY_LEFT_HEAD = "sticky left-0 z-[1] bg-brand-50 dark:bg-zinc-900";
+const STICKY_LEFT_HEAD = "sticky left-0 z-[2] bg-brand-50 dark:bg-zinc-900";
 // On phones the pinned title gets a hairline so scrolled cells do not
 // seem to run into it.
 const STICKY_EDGE = "max-md:shadow-[1px_0_0_var(--color-zinc-200)] max-md:dark:shadow-[1px_0_0_var(--color-zinc-800)]";
@@ -329,7 +329,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         ) : title;
       }
       case "type":
-        return <span className="block truncate text-zinc-600 dark:text-zinc-400">{it.type.name}</span>;
+        return <span className="block truncate text-zinc-600 dark:text-zinc-400" title={it.type.name}>{it.type.name}</span>;
       case "status":
         return <StatusText name={it.status.name} category={it.status.category} />;
       case "assignee":
@@ -447,7 +447,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       return node;
     }
     const marked = c === "title" || (isFieldColumn(c) && lateFields?.has(fieldKey(c)) === true);
-    if (!marked && c !== "due") return node;
+    if (!marked && c !== "due_date") return node;
     const wrap = "-mx-1 flex min-w-0 flex-1 items-center self-stretch rounded px-1";
     if (isDueToday(it)) return <span data-due-today className={cn(wrap, DUE_TODAY_CELL)}>{node}</span>;
     const level = marked ? itemLateLevel(it) : 0;
@@ -504,9 +504,13 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
           }
           const def = isFieldColumn(c) ? fields.get(fieldKey(c)) : undefined;
           const menu = def && onFilter && (filterKind(def) || (onSort && isSortable(def))) ? def : undefined;
-          const clamp = cn("line-clamp-2 leading-tight [overflow-wrap:break-word]", numeric(c) && "text-right", isBoolCol(c) && "text-center");
+          // The label clamps inside its own span; the header cell stays
+          // overflow-visible so its resize handle and column line are whole
+          // (UI audit), and a filter button sits beside the label, not under it.
+          const pinned = Boolean(pin(i, STICKY_LEFT_HEAD).className);
+          const clamp = cn(pinned ? "truncate" : "line-clamp-2 leading-tight [overflow-wrap:break-word]", numeric(c) && "text-right", isBoolCol(c) && "text-center");
           return (
-          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn(menu ? "flex items-center gap-1" : pin(i, STICKY_LEFT_HEAD).className ? "truncate" : clamp, pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "flex items-center gap-2")}>
+          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn("flex items-center gap-1", pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "gap-2")}>
             {i === 0 && select && (
               <input
                 type="checkbox"
@@ -540,7 +544,9 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   onSort={onSort && isSortable(menu) ? onSort : undefined}
                 />
               </>
-            ) : c === "title" && keyInTitle ? `${columnHeader("key", fields)} / ${header(c)}` : header(c)}
+            ) : (
+              <span className={cn("min-w-0 flex-1", clamp)}>{c === "title" && keyInTitle ? `${columnHeader("key", fields)} / ${header(c)}` : header(c)}</span>
+            )}
             {resizable && i > 0 && (
               <ColumnResizer label={fullHeader(c)} width={colWidths[i] ?? MIN_WIDTH} onChange={(w) => { setWidth(c, w); }} />
             )}
@@ -691,7 +697,7 @@ function AssigneeCell({ id, members }: { id: string | null; members: Map<string,
   return (
     <>
       <Avatar name={name} />
-      <span className="truncate">{name}</span>
+      <span className="truncate" title={name}>{name}</span>
     </>
   );
 }
@@ -713,7 +719,7 @@ function ColumnResizer({ label, width, onChange }: { label: string; width: numbe
       aria-valuemin={MIN_WIDTH}
       aria-valuemax={MAX_WIDTH}
       tabIndex={0}
-      className="absolute top-0 -right-[9px] z-[3] h-full w-3 cursor-col-resize touch-none outline-none select-none after:absolute after:inset-y-1.5 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full hover:after:bg-brand-500 focus-visible:after:bg-brand-600 focus-visible:after:w-1"
+      className="absolute top-0 -right-[9px] z-[1] h-full w-3 cursor-col-resize touch-none outline-none select-none after:absolute after:inset-y-1.5 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full hover:after:bg-brand-500 focus-visible:after:bg-brand-600 focus-visible:after:w-1"
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);

@@ -211,4 +211,6 @@ export const ta = {
   auditFilter: "Фильтр событий (например, item., webhook.)",
   older: "Более ранние",
   newer: "Самые новые",
+  /** Accessible names of unlabeled settings controls (UI audit). */
+  a11y: { field: "Поле", operator: "Условие", changedField: "Изменённое поле", action: "Действие", moveUp: "Переместить вверх", moveDown: "Переместить вниз", category: "Категория", role: "Роль" },
 } as const satisfies Messages["admin"];

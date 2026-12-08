@@ -71,7 +71,7 @@ function Members({ ws }: { ws: string }) {
               <label htmlFor="m-email" className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">{ta.email}</label>
               <Input id="m-email" type="email" required value={email} onChange={(e) => { setEmail(e.target.value); }} />
             </div>
-            <Select aria-label="role" value={role} onChange={(e) => { setRole(e.target.value as Role); }} className="w-36">
+            <Select aria-label={ta.a11y.role} value={role} onChange={(e) => { setRole(e.target.value as Role); }} className="w-36">
               {ROLES.filter((r) => isOwner || r !== "owner").map((r) => <option key={r} value={r}>{ta.roles[r]}</option>)}
             </Select>
             <Button type="submit" variant="primary" disabled={adm.invite.isPending}>{ta.invite}</Button>

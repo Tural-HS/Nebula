@@ -57,6 +57,7 @@ export function ColumnMenu({ def, label, value, onFilter, sort, onSort }: {
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent) {
         if (e.key !== "Escape") return;
+        e.preventDefault(); // handled: the item panel must not close too
         setOpen(false);
         button.current?.focus(); // WCAG 2.4.3: back to the toggle
         return;

@@ -206,4 +206,6 @@ export const ta = {
   auditFilter: "Hadisə filtri (məs. item., webhook.)",
   older: "Daha köhnə",
   newer: "Ən yeni",
+  /** Accessible names of unlabeled settings controls (UI audit). */
+  a11y: { field: "Sahə", operator: "Şərt", changedField: "Dəyişən sahə", action: "Əməliyyat", moveUp: "Yuxarı köçür", moveDown: "Aşağı köçür", category: "Kateqoriya", role: "Rol" },
 } as const;
