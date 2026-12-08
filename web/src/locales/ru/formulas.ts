@@ -28,7 +28,7 @@ export const tf = {
   bandsHint: "Зелёный ≤ первого порога, жёлтый ≤ второго, красный — выше",
   bandGreen: "Зелёный до",
   bandYellow: "Жёлтый до",
-  bandLabels: { ok: "Зелёный", warn: "Жёлтый", risk: "Красный" } as Record<string, string>,
+  bandLabels: { ok: "Низкий", warn: "Средний", risk: "Высокий" } as Record<string, string>,
   save: "Сохранить формулу",
   readOnly: "Вычисляемое поле: значение нельзя изменить вручную",
   title: (expr: string) => `ƒ = ${expr}`,
