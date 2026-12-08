@@ -1,0 +1,125 @@
+// Issued documents from Word templates (ADR-0092): the item panel's data,
+// issuing from a source item, rendering a draft or signed .docx, renewal.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api, apiUpload, path } from "./client";
+import { attachmentKeys, type Attachment } from "./attachments";
+import { collabKeys, keys } from "./hooks";
+import type { Item, Status } from "./types";
+
+export interface IssuableTemplate {
+  id: string;
+  name: string;
+  project: string;
+  holder_type: string;
+  holder_type_key: string;
+}
+
+export interface HolderOption {
+  number: number;
+  key: string;
+  title: string;
+}
+
+export interface DocumentRef {
+  key: string;
+  title: string;
+  status: Status;
+  start: string | null;
+  end: string | null;
+  created_at: string;
+}
+
+export interface IssuedInfo {
+  template_id: string;
+  template: string;
+  archived: boolean;
+  source: string | null;
+  holder: string | null;
+  renewed_from: string | null;
+  renewed_by: string | null;
+  signatures: number;
+  uploaded_status_id: string | null;
+  signed_allowed: boolean;
+  signed_blocking?: string;
+}
+
+export interface DocumentInfo {
+  templates: IssuableTemplate[];
+  holders: HolderOption[];
+  issued: DocumentRef[];
+  document: IssuedInfo | null;
+}
+
+export interface RenderError {
+  code: string;
+  message: string;
+  missing?: string[];
+}
+
+export interface IssuedResponse {
+  item: Item;
+  draft: Attachment | null;
+  draft_error: RenderError | null;
+}
+
+export const documentKeys = {
+  info: (ws: string, project: string, n: number) => ["ws", ws, "p", project, "item", n, "documents"] as const,
+};
+
+const base = (ws: string, project: string, n: number) => path`/workspaces/${ws}/projects/${project}/items/${n}/documents`;
+
+export const useDocumentInfo = (ws: string, project: string, n: number) =>
+  useQuery({ queryKey: documentKeys.info(ws, project, n), queryFn: () => api<DocumentInfo>("GET", base(ws, project, n)) });
+
+/** "ETB-12" → project key and number. */
+export function splitKey(key: string): { project: string; number: number } | null {
+  const m = /^([A-Z][A-Z0-9]{1,9})-(\d+)$/.exec(key);
+  const [, project, number] = m ?? [];
+  return project && number ? { project, number: Number(number) } : null;
+}
+
+export function itemKeyHref(ws: string, key: string): string | null {
+  const k = splitKey(key);
+  return k ? `/w/${encodeURIComponent(ws)}/p/${encodeURIComponent(k.project)}?item=${String(k.number)}` : null;
+}
+
+export function useDocumentMutations(ws: string, project: string, n: number) {
+  const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: documentKeys.info(ws, project, n) });
+    void qc.invalidateQueries({ queryKey: attachmentKeys.list(ws, project, n) });
+    void qc.invalidateQueries({ queryKey: collabKeys.activity(ws, project, n) });
+  };
+  return {
+    issue: useMutation({
+      mutationFn: (body: { template_id: string; holder: number | null }) => api<IssuedResponse>("POST", base(ws, project, n), body),
+      onSuccess: refresh,
+    }),
+    render: useMutation({
+      mutationFn: (signed: boolean) => api<Attachment>("POST", base(ws, project, n) + "/render", { signed }),
+      onSuccess: refresh,
+    }),
+    renew: useMutation({
+      mutationFn: () => api<IssuedResponse>("POST", base(ws, project, n) + "/renew", {}),
+      onSuccess: refresh,
+    }),
+    /** Uploads the signed scan, then moves the item to the template's status. */
+    uploadSigned: useMutation({
+      mutationFn: async ({ file, item, statusId }: { file: File; item: Item; statusId: string | null }) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        await apiUpload(path`/workspaces/${ws}/projects/${project}/items/${n}/attachments`, form);
+        if (statusId && item.status.id !== statusId) {
+          // The upload does not change the item's version: the PATCH uses the one shown.
+          await api<Item>("PATCH", path`/workspaces/${ws}/projects/${project}/items/${n}`, { version: item.version, status_id: statusId });
+        }
+      },
+      onSettled: () => {
+        refresh();
+        void qc.invalidateQueries({ queryKey: keys.item(ws, project, n) });
+        void qc.invalidateQueries({ queryKey: keys.items(ws, project) });
+      },
+    }),
+  };
+}

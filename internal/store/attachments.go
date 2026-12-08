@@ -126,7 +126,8 @@ func (s *Store) ReleaseBlobKey(ctx context.Context, key string) error {
 // CancelBlobKey drops a reservation whose blob was never written.
 func (s *Store) CancelBlobKey(ctx context.Context, key string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM attachment_blob_purges p WHERE p.storage_key = $1
-		AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.storage_key = p.storage_key)`, key)
+		AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.storage_key = p.storage_key)
+		  AND NOT EXISTS (SELECT 1 FROM document_templates t WHERE t.storage_key = p.storage_key)`, key)
 	return err
 }
 
@@ -314,6 +315,7 @@ func (s *Store) DueBlobPurges(ctx context.Context, limit int, delay time.Duratio
 	rows, err := s.pool.Query(ctx, `SELECT p.storage_key FROM attachment_blob_purges p
 		WHERE p.purge_after <= now() - CASE p.kind WHEN 'deleted' THEN make_interval(secs => $2) ELSE interval '0' END
 		  AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.storage_key = p.storage_key)
+		  AND NOT EXISTS (SELECT 1 FROM document_templates t WHERE t.storage_key = p.storage_key)
 		ORDER BY p.purge_after LIMIT $1`, limit, delay.Seconds())
 	if err != nil {
 		return nil, err
@@ -324,6 +326,7 @@ func (s *Store) DueBlobPurges(ctx context.Context, limit int, delay time.Duratio
 // BlobPurged forgets a key whose blob was removed.
 func (s *Store) BlobPurged(ctx context.Context, key string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM attachment_blob_purges p WHERE p.storage_key = $1
-		AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.storage_key = p.storage_key)`, key)
+		AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.storage_key = p.storage_key)
+		  AND NOT EXISTS (SELECT 1 FROM document_templates t WHERE t.storage_key = p.storage_key)`, key)
 	return err
 }

@@ -98,6 +98,7 @@ func (a *api) routes(r chi.Router) {
 		a.absenceRoutes(r)
 		a.reportsRoutes(r)
 		a.serviceTokenRoutes(r)
+		a.documentTemplateRoutes(r)
 		r.Get("/members", a.listMembers)
 		r.With(requireRole(store.RoleAdmin)).Post("/members", a.addMember)
 		r.With(requireRole(store.RoleAdmin)).Patch("/members/{userID}", a.updateMemberRole)
@@ -149,6 +150,7 @@ func (a *api) activeProjectRoutes(r chi.Router) {
 	a.formProjectRoutes(r)
 	a.slaRoutes(r)
 	a.projectApproverRoutes(r)
+	a.documentRoutes(r)
 }
 
 // ---------------------------------------------------------------------------
