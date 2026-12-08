@@ -14,6 +14,24 @@ export interface InlineEdit {
   /** People who may be assigned in this project. */
   assignable: Member[];
   commit: (item: Item, patch: Omit<ItemPatch, "version">, optimistic: Item) => void;
+  /** Adds a choice to a field and returns its id (ADR-0090); absent when nobody here may. */
+  addChoice?: ((key: string, label: string) => Promise<string>) | undefined;
+  /** Admins add choices to any field; others only where the field allows it. */
+  isAdmin?: boolean | undefined;
+}
+
+/** Whether this list may add a choice to the field (ADR-0090). */
+export function canAddChoice(edit: InlineEdit, def: FieldDefinition | undefined): boolean {
+  return Boolean(edit.addChoice && def && !def.archived && (edit.isAdmin || def.options.member_choices));
+}
+
+/**
+ * The editor a cell of a locked item gets (ADR-0026): while an approval is
+ * pending, only assignee and due date may change, as in the item panel.
+ */
+export function lockedKind(item: Pick<Item, "approval">, kind: InlineKind | null): InlineKind | null {
+  if (!item.approval) return kind;
+  return kind === "assignee" || kind === "due_date" ? kind : null;
 }
 
 const FIELD_KINDS: Partial<Record<FieldDefinition["type"], InlineKind>> = {

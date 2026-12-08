@@ -33,7 +33,7 @@ export const tap = {
   locked: "Waiting for approval: status, title, description, fields and files are locked.",
   closedBy: (name: string) => `Closed by ${name}`,
   errors: {
-    approval_pending: "This item is waiting for approval: the change is locked until the request is closed.",
+    approval_pending: "This item is waiting for approval, so its status, title and fields are locked. Wait for the approver's decision, or open the item and cancel the request to change it.",
     approval_required: "Moving into this status requires approval.",
     self_approval: "You cannot approve or reject your own request.",
     not_an_approver: "You are not an approver of this request.",

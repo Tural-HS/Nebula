@@ -127,8 +127,18 @@ export function FieldEditor({
 }
 
 /** "+ New option": a member types a label, it is added to the field and picked (ADR-0090). */
-function AddChoice({ label, onAdd, onAdded }: { label: string; onAdd: (label: string) => Promise<string>; onAdded: (id: string) => void }) {
-  const [open, setOpen] = useState(false);
+export function AddChoice({ label, onAdd, onAdded, startOpen = false, onCancel }: {
+  label: string; onAdd: (label: string) => Promise<string>; onAdded: (id: string) => void;
+  /** Open straight on the input (the table's single-choice cell). */
+  startOpen?: boolean;
+  /** Called when the input is closed without adding. */
+  onCancel?: () => void;
+}) {
+  const [open, setOpenState] = useState(startOpen);
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    if (!v) onCancel?.();
+  };
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -147,7 +157,7 @@ function AddChoice({ label, onAdd, onAdded }: { label: string; onAdd: (label: st
     try {
       onAdded(await onAdd(v));
       setDraft("");
-      setOpen(false);
+      setOpenState(false);
     } catch (e) {
       setError(e instanceof ApiError && e.code === "choice_archived" ? new Error(t.choiceArchived) : e);
     } finally {
