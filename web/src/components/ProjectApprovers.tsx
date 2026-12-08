@@ -25,6 +25,8 @@ export interface ProjectApproverRule {
   min_approvals: number;
   workflow: ApproverSet;
   project: ApproverSet | null;
+  /** The project uses this workflow or has its own approvers; others are collapsed. */
+  in_use: boolean;
 }
 
 const queryKey = (ws: string, project: string) => ["ws", ws, "p", project, "approvers"] as const;
@@ -44,9 +46,9 @@ export function ProjectApprovers({ ws, project, canEdit }: { ws: string; project
   else if (rules.isError) body = <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />;
   else if (rules.data.length === 0) body = <p className="text-sm text-zinc-500 dark:text-zinc-400">{tp.approversEmpty}</p>;
   else {
-    body = (
+    const list = (rs: ProjectApproverRule[]) => (
       <ul className="space-y-3">
-        {rules.data.map((r) => (
+        {rs.map((r) => (
           <li key={r.status_id} className="rounded-lg p-3 ring-1 ring-zinc-200 dark:ring-zinc-800">
             <RuleEditor
               key={JSON.stringify(r.project)}
@@ -60,6 +62,21 @@ export function ProjectApprovers({ ws, project, canEdit }: { ws: string; project
           </li>
         ))}
       </ul>
+    );
+    const used = rules.data.filter((r) => r.in_use);
+    const other = rules.data.filter((r) => !r.in_use);
+    body = (
+      <>
+        {used.length > 0 ? list(used) : <p className="text-sm text-zinc-500 dark:text-zinc-400">{tp.approversNoneUsed}</p>}
+        {other.length > 0 && (
+          <details className="group">
+            <summary className="cursor-pointer text-sm text-zinc-600 select-none dark:text-zinc-400">
+              {tp.approversOther(other.length)}
+            </summary>
+            <div className="mt-3">{list(other)}</div>
+          </details>
+        )}
+      </>
     );
   }
   return (
