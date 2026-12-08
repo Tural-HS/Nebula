@@ -93,17 +93,21 @@ type Rule struct {
 	Conditions []Condition `json:"conditions"`
 	Actions    []Action    `json:"actions"`
 	Enabled    bool        `json:"enabled"`
-	CreatedAt  time.Time   `json:"created_at"`
-	UpdatedAt  time.Time   `json:"updated_at"`
+	// AfterAutomation (ADR-0093): the rule also runs on changes made by
+	// other rules, one level deep.
+	AfterAutomation bool      `json:"after_automation"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // RuleInput is a full rule definition from a client.
 type RuleInput struct {
-	Name       string
-	Trigger    string
-	Conditions []Condition
-	Actions    []Action
-	Enabled    bool
+	Name            string
+	Trigger         string
+	Conditions      []Condition
+	Actions         []Action
+	Enabled         bool
+	AfterAutomation bool
 }
 
 func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in *RuleInput) error {
@@ -278,11 +282,11 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 	return nil
 }
 
-const ruleSelect = `SELECT id, name, trigger, conditions, actions, is_enabled, created_at, updated_at FROM automation_rules`
+const ruleSelect = `SELECT id, name, trigger, conditions, actions, is_enabled, after_automation, created_at, updated_at FROM automation_rules`
 
 func scanRule(row pgx.Row) (Rule, error) {
 	var r Rule
-	err := row.Scan(&r.ID, &r.Name, &r.Trigger, &r.Conditions, &r.Actions, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
+	err := row.Scan(&r.ID, &r.Name, &r.Trigger, &r.Conditions, &r.Actions, &r.Enabled, &r.AfterAutomation, &r.CreatedAt, &r.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Rule{}, ErrNotFound
 	}
@@ -321,10 +325,10 @@ func insertRule(ctx context.Context, q querier, wsID, actorID uuid.UUID, in Rule
 	if actorID != uuid.Nil {
 		creator = actorID
 	}
-	r, err := scanRule(q.QueryRow(ctx, `INSERT INTO automation_rules (id, workspace_id, name, trigger, conditions, actions, is_enabled, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		RETURNING id, name, trigger, conditions, actions, is_enabled, created_at, updated_at`,
-		newID(), wsID, in.Name, in.Trigger, in.Conditions, in.Actions, in.Enabled, creator))
+	r, err := scanRule(q.QueryRow(ctx, `INSERT INTO automation_rules (id, workspace_id, name, trigger, conditions, actions, is_enabled, after_automation, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING id, name, trigger, conditions, actions, is_enabled, after_automation, created_at, updated_at`,
+		newID(), wsID, in.Name, in.Trigger, in.Conditions, in.Actions, in.Enabled, in.AfterAutomation, creator))
 	if isUniqueViolation(err, "automation_rules_workspace_id_name_key") {
 		return Rule{}, &ConflictError{Code: "rule_name_taken", Message: "a rule with this name already exists"}
 	}
@@ -353,12 +357,13 @@ type UpdateRuleParams struct {
 	Conditions               opt.Field[[]Condition]
 	Actions                  opt.Field[[]Action]
 	Enabled                  opt.Field[bool]
+	AfterAutomation          opt.Field[bool]
 }
 
 // UpdateRule revalidates and saves a rule.
 func (s *Store) UpdateRule(ctx context.Context, p UpdateRuleParams) (Rule, error) {
-	if p.Name.Null || p.Trigger.Null || p.Actions.Null || p.Enabled.Null {
-		return Rule{}, invalid("body", "name, trigger, actions and enabled cannot be null")
+	if p.Name.Null || p.Trigger.Null || p.Actions.Null || p.Enabled.Null || p.AfterAutomation.Null {
+		return Rule{}, invalid("body", "name, trigger, actions, enabled and after_automation cannot be null")
 	}
 	var r Rule
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
@@ -366,7 +371,7 @@ func (s *Store) UpdateRule(ctx context.Context, p UpdateRuleParams) (Rule, error
 		if err != nil {
 			return err
 		}
-		in := RuleInput{Name: cur.Name, Trigger: cur.Trigger, Conditions: cur.Conditions, Actions: cur.Actions, Enabled: cur.Enabled}
+		in := RuleInput{Name: cur.Name, Trigger: cur.Trigger, Conditions: cur.Conditions, Actions: cur.Actions, Enabled: cur.Enabled, AfterAutomation: cur.AfterAutomation}
 		if p.Name.Set {
 			in.Name = p.Name.Value
 		}
@@ -382,12 +387,15 @@ func (s *Store) UpdateRule(ctx context.Context, p UpdateRuleParams) (Rule, error
 		if p.Enabled.Set {
 			in.Enabled = p.Enabled.Value
 		}
+		if p.AfterAutomation.Set {
+			in.AfterAutomation = p.AfterAutomation.Value
+		}
 		if err := s.validateRule(ctx, tx, p.WorkspaceID, &in); err != nil {
 			return err
 		}
-		r, err = scanRule(tx.QueryRow(ctx, `UPDATE automation_rules SET name = $1, trigger = $2, conditions = $3, actions = $4, is_enabled = $5
-			WHERE id = $6 RETURNING id, name, trigger, conditions, actions, is_enabled, created_at, updated_at`,
-			in.Name, in.Trigger, in.Conditions, in.Actions, in.Enabled, cur.ID))
+		r, err = scanRule(tx.QueryRow(ctx, `UPDATE automation_rules SET name = $1, trigger = $2, conditions = $3, actions = $4, is_enabled = $5, after_automation = $6
+			WHERE id = $7 RETURNING id, name, trigger, conditions, actions, is_enabled, after_automation, created_at, updated_at`,
+			in.Name, in.Trigger, in.Conditions, in.Actions, in.Enabled, in.AfterAutomation, cur.ID))
 		if isUniqueViolation(err, "automation_rules_workspace_id_name_key") {
 			return &ConflictError{Code: "rule_name_taken", Message: "a rule with this name already exists"}
 		}
@@ -395,7 +403,7 @@ func (s *Store) UpdateRule(ctx context.Context, p UpdateRuleParams) (Rule, error
 			return err
 		}
 		return appendEvent(ctx, tx, p.WorkspaceID, p.ActorID, "automation_rule", r.ID, "automation_rule.updated",
-			map[string]any{"name": r.Name, "enabled": r.Enabled})
+			map[string]any{"name": r.Name, "enabled": r.Enabled, "after_automation": r.AfterAutomation})
 	})
 	return r, err
 }
@@ -418,9 +426,9 @@ func (s *Store) DeleteRule(ctx context.Context, wsID, actorID, id uuid.UUID) err
 func (s *Store) RuleByID(ctx context.Context, id uuid.UUID) (Rule, uuid.UUID, error) {
 	var wsID uuid.UUID
 	var r Rule
-	err := s.pool.QueryRow(ctx, `SELECT workspace_id, id, name, trigger, conditions, actions, is_enabled, created_at, updated_at
+	err := s.pool.QueryRow(ctx, `SELECT workspace_id, id, name, trigger, conditions, actions, is_enabled, after_automation, created_at, updated_at
 		FROM automation_rules WHERE id = $1`, id).
-		Scan(&wsID, &r.ID, &r.Name, &r.Trigger, &r.Conditions, &r.Actions, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
+		Scan(&wsID, &r.ID, &r.Name, &r.Trigger, &r.Conditions, &r.Actions, &r.Enabled, &r.AfterAutomation, &r.CreatedAt, &r.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Rule{}, uuid.Nil, ErrNotFound
 	}

@@ -23,6 +23,8 @@ type Event struct {
 	Source        string         `json:"source"`
 	RuleID        *uuid.UUID     `json:"automation_rule_id"`
 	OccurredAt    time.Time      `json:"occurred_at"`
+	// Depth: rules between a person's change and this event (ADR-0093).
+	Depth int `json:"-"`
 	// WorkspaceArchived: the workspace is archived or being deleted; its
 	// events fire nothing (ADR-0039).
 	WorkspaceArchived bool `json:"-"`
@@ -39,14 +41,21 @@ func (s *Store) GetEvent(ctx context.Context, id int64) (Event, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Event{}, ErrNotFound
 	}
+	// Automation events written before ADR-0093 carry no depth: 0, so they
+	// trigger nothing, as before.
+	if d, ok := e.Payload[AutomationDepthKey].(float64); ok && e.Source == "automation" {
+		e.Depth = int(d)
+	}
+	delete(e.Payload, AutomationDepthKey)
 	return e, err
 }
 
 // FanOut enqueues one delivery job per matching webhook, one run job per
 // matching automation rule and, for events that can notify people, one
 // notifications job. Dedupe keys make it safe to run more than once.
-// Events caused by automation never trigger automation (loop prevention),
-// but they are still delivered to webhooks. Events of an archived workspace
+// Events caused by automation trigger only rules that opt in
+// (after_automation), only one level deep and never the rule that wrote them
+// (ADR-0093, loop prevention); they are still delivered to webhooks. Events of an archived workspace
 // or project fire nothing (ADR-0039).
 func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err error) {
 	if e.Action == WebhookPingAction || e.WorkspaceArchived {
@@ -158,12 +167,21 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			}
 		}
 
-		if e.Source == "automation" || (e.Action != TriggerItemCreated && e.Action != TriggerItemUpdated && e.Action != TriggerItemOverdue) {
+		if e.Action != TriggerItemCreated && e.Action != TriggerItemUpdated && e.Action != TriggerItemOverdue {
 			return nil
 		}
+		automated := e.Source == "automation"
+		if automated && (e.Depth != 1 || e.RuleID == nil) {
+			return nil
+		}
+		var writer *uuid.UUID
+		if automated {
+			writer = e.RuleID
+		}
 		rows, err = tx.Query(ctx, `SELECT id FROM automation_rules WHERE workspace_id = $1 AND trigger = $2 AND is_enabled
+			AND (NOT $3 OR (after_automation AND id <> $4))
 			ORDER BY created_at, id`,
-			e.WorkspaceID, e.Action)
+			e.WorkspaceID, e.Action, automated, writer)
 		if err != nil {
 			return err
 		}

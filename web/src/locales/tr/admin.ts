@@ -170,6 +170,8 @@ export const ta = {
   addAction: "İşlem ekle",
   enabled: "Etkin",
   disabled: "Kapalı",
+  afterAutomation: "Diğer kuralların değişikliklerinde de çalış",
+  afterAutomationHint: "Örneğin başka projeden kopyalanan alan da bu kuralı tetikler. Yalnızca bir seviye: bu kuralın kendi değişiklikleri hiçbir kuralı tetiklemez.",
   condFields: {
     type: "Tür", project: "Proje", status: "Durum", status_category: "Durum kategorisi", assignee: "Sorumlu",
     reporter: "Oluşturan", title: "Başlık", due_date: "Bitiş tarihi", changed: "Değişen alan",

@@ -710,7 +710,7 @@ export function ItemsPage() {
               ) : (
                 <>
                   <p>{t.noItemsYet}</p>
-                  {addRow && <div className="mx-auto mt-3 w-80 max-w-full rounded-md text-left ring-1 ring-zinc-200 dark:ring-zinc-800">{addRow}</div>}
+                  {addRow && <div className="mx-auto mt-3 w-[40rem] max-w-full rounded-md text-left ring-1 ring-zinc-200 dark:ring-zinc-800">{addRow}</div>}
                 </>
               )}
             </EmptyState>

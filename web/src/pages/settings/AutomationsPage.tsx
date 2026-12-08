@@ -138,12 +138,14 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
   const [trigger, setTrigger] = useState<Rule["trigger"]>(rule?.trigger ?? "item.created");
   const [conds, setConds] = useState<CondRow[]>(initial.conds);
   const [acts, setActs] = useState<ActRow[]>(initial.acts);
+  const [afterAutomation, setAfterAutomation] = useState(rule?.after_automation ?? false);
   const fieldByKey = new Map(ctx.fields.map((f) => [f.key, f]));
 
   const build = (): Omit<Rule, "id" | "updated_at"> => ({
     name,
     trigger,
     enabled: rule?.enabled ?? true,
+    after_automation: afterAutomation,
     conditions: conds.map((c): Condition => {
       if (c.field === "changed") return { field: "changed", op: "includes", value: c.text };
       const v = conditionValue(c.op, c.text);
@@ -189,6 +191,18 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
           <Select value={trigger} onChange={(e) => { setTrigger(e.target.value as Rule["trigger"]); }} className="w-56">
             {Object.entries(ta.triggers).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
+        </label>
+        <label className="flex max-w-md items-start gap-1.5 self-end text-xs" title={ta.afterAutomationHint}>
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-brand-600"
+            checked={afterAutomation}
+            onChange={(e) => { setAfterAutomation(e.target.checked); }}
+          />
+          <span>
+            {ta.afterAutomation}
+            <span className="block text-zinc-500 dark:text-zinc-400">{ta.afterAutomationHint}</span>
+          </span>
         </label>
       </div>
 

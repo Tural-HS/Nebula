@@ -77,7 +77,7 @@ export const t = {
   viewMode: "Görünüm türü",
   noItems: "Hiçbir şey bulunamadı.",
   noItemsFiltered: "Bu filtrelere uyan görev yok.",
-  noItemsYet: "Bu projede henüz görev yok. «Yeni görev» ile başlayın.",
+  noItemsYet: "Bu proje henüz boş.",
   loadingMore: "Daha fazlası yükleniyor…",
   groupBy: "Grupla",
   groupStatus: "Duruma göre",

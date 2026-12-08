@@ -49,12 +49,22 @@ type sourceKey struct{}
 type eventSource struct {
 	source string
 	ruleID uuid.UUID
+	depth  int
 }
 
-// WithAutomation marks every event written with ctx as caused by rule ruleID.
-// Automation rules never fire on such events, which prevents loops.
-func WithAutomation(ctx context.Context, ruleID uuid.UUID) context.Context {
-	return context.WithValue(ctx, sourceKey{}, eventSource{source: "automation", ruleID: ruleID})
+// MaxAutomationDepth: events written by a rule that itself ran on an
+// automation event (depth 2) trigger no rules at all (ADR-0093).
+const MaxAutomationDepth = 2
+
+// AutomationDepthKey is the payload key of an automation event's depth.
+const AutomationDepthKey = "automation_depth"
+
+// WithAutomation marks every event written with ctx as caused by rule ruleID,
+// depth rules away from a person's change (1: the rule ran on a person's or
+// the system's event). Only rules that opt in (after_automation) run on
+// depth-1 events, and nothing runs on deeper ones, which prevents loops.
+func WithAutomation(ctx context.Context, ruleID uuid.UUID, depth int) context.Context {
+	return context.WithValue(ctx, sourceKey{}, eventSource{source: "automation", ruleID: ruleID, depth: min(max(depth, 1), MaxAutomationDepth)})
 }
 
 // enqueueJob inserts a job. A non-empty dedupeKey makes the insert idempotent.
