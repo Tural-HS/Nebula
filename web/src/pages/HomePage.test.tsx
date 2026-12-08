@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,10 +24,12 @@ const row = (key: string, reason: HomeItem["reason"], slug = "acme"): HomeItem =
 
 let home: Home;
 let calls: string[] = [];
+let invitations: unknown[] = [];
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 
 beforeEach(() => {
   calls = [];
+  invitations = [];
   home = {
     counters: { overdue: 1, approvals: 1, week: 1, assigned: 2 },
     show: "attention",
@@ -37,8 +39,10 @@ beforeEach(() => {
     watching: [],
     recent_projects: [],
   };
-  vi.stubGlobal("fetch", vi.fn((url: string) => {
-    calls.push(url);
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${url}`);
+    if (url.includes("/me/invitations/") && url.endsWith("/accept")) return Promise.resolve(json({ workspace: "gamma" }));
+    if (url.includes("/me/invitations")) return Promise.resolve(json({ invitations }));
     if (url.includes("/me/home")) return Promise.resolve(json(home));
     if (url.includes("/me/notifications")) return Promise.resolve(json({ notifications: [], next_cursor: null }));
     if (url.includes("/me/requests")) return Promise.resolve(json({ requests: [], next_cursor: null, unseen: 0 }));
@@ -56,7 +60,10 @@ function renderAt(path: string) {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
-        <Routes><Route path="/" element={<HomePage />} /></Routes>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/w/:ws" element={<p>workspace page</p>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -109,5 +116,21 @@ describe("HomePage", () => {
     expect(screen.getByText(/keçid e-poçtunuzdadır/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Şablonla workspace yarat" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Sayğaclar" })).toBeNull();
+  });
+
+  it("shows invitations to the user's email and accepts one by id", async () => {
+    invitations = [{ id: "inv-1", workspace_slug: "gamma", workspace_name: "Gamma", role: "member", invited_by: "Alice", expires_at: "2031-03-17T00:00:00Z" }];
+    renderAt("/");
+    const box = await screen.findByTestId("home-invitations");
+    expect(within(box).getByText('Alice sizi "Gamma" workspace-inə üzv kimi dəvət edib.')).toBeTruthy();
+    fireEvent.click(within(box).getByRole("button", { name: "Qəbul et" }));
+    expect(await screen.findByText("workspace page")).toBeTruthy();
+    expect(calls.some((c) => c.startsWith("POST ") && c.includes("/me/invitations/inv-1/accept"))).toBe(true);
+  });
+
+  it("shows nothing when no invitation is waiting", async () => {
+    renderAt("/");
+    await screen.findByRole("heading", { level: 1, name: "Salam, Erin" });
+    expect(screen.queryByTestId("home-invitations")).toBeNull();
   });
 });

@@ -4,12 +4,13 @@
 // only lays it out. ?show=<kind> turns the summary into one full list.
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { formKeys, type MyRequestPage } from "../api/forms";
 import { HOME_LIMIT, HOME_MAX, isHomeShow, useHome, type Home, type HomeItem, type HomePinned, type HomeShow, type HomeWorkspace } from "../api/home";
 import { useMe } from "../api/hooks";
+import { useAcceptMyInvitation, useMyInvitations } from "../api/invitations";
 import { useMarkRead, useNotifications } from "../api/notifications";
 import { CreateWorkspaceDialog, NewWorkspaceButton } from "../components/CreateWorkspace";
 import { ArchivedWorkspaces } from "../components/Lifecycle";
@@ -21,6 +22,7 @@ import { Button, ErrorState, Spinner, StatusBadge } from "../components/ui";
 import { t } from "../i18n";
 import { ta } from "../i18n-admin";
 import { tai } from "../i18n-approval-inbox";
+import { ti } from "../i18n-invite";
 import { thm } from "../i18n-home";
 import { ts } from "../i18n-search";
 import { tth } from "../i18n-theme";
@@ -82,6 +84,7 @@ export function HomePage() {
       <div className="h-full overflow-y-auto">
         <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
           <Greeting />
+          <PendingInvitations />
           {body}
           {/* Phones: the header has no room for the language picker (ADR-0019, ADR-0025);
               below xl it has none for the theme picker either (ADR-0035). */}
@@ -339,6 +342,49 @@ function Calm({ home }: { home: Home }) {
       </p>
     </section>
   );
+}
+
+/** Invitations to the user's verified email that they have not accepted: the
+ *  emailed link is not the only way in (ADR-0016). Hidden when there are none. */
+function PendingInvitations() {
+  const q = useMyInvitations();
+  const accept = useAcceptMyInvitation();
+  const navigate = useNavigate();
+  const list = q.data ?? [];
+  if (list.length === 0) return null;
+  return (
+    <section aria-labelledby="home-invitations" data-testid="home-invitations" className="rounded-xl bg-white p-4 ring-1 ring-brand-300 dark:bg-zinc-900 dark:ring-brand-700">
+      <h2 id="home-invitations" className="text-base font-semibold">{ti.pendingTitle}</h2>
+      {accept.isError && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{explainAccept(accept.error)}</p>}
+      <ul className="mt-2 divide-y divide-zinc-100 dark:divide-zinc-800">
+        {list.map((inv) => (
+          <li key={inv.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <p className="min-w-0 text-sm">{ti.invitedBy(inv.invited_by || "—", inv.workspace_name, ta.roles[inv.role].toLowerCase())}</p>
+            <Button
+              variant="primary"
+              className="pointer-coarse:min-h-11"
+              disabled={accept.isPending}
+              onClick={() => {
+                accept.mutate(inv.id, { onSuccess: ({ workspace }) => void navigate(`/w/${encodeURIComponent(workspace)}`) });
+              }}
+            >
+              {ti.accept}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function explainAccept(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 404) return ti.invalid;
+    if (err.code === "invitation_used") return ti.used;
+    if (err.code === "invitation_expired") return ti.expired;
+    return err.message;
+  }
+  return t.errorGeneric;
 }
 
 function NoWorkspaces({ onCreate }: { onCreate: () => void }) {
