@@ -7,7 +7,7 @@ const ICONS: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "�
 /**
  * Colour theme picker (ADR-0035), beside the language picker. The header shows
  * it from xl up (a 1024 px tablet header has no room left, ADR-0019); smaller
- * screens have it on the workspace list. Changes apply without a reload.
+ * screens have it in the account menu. Changes apply without a reload.
  */
 export function ThemeMenu({ className, labelled = false }: { className?: string; labelled?: boolean }) {
   const theme = useTheme();

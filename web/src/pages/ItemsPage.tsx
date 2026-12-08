@@ -592,7 +592,8 @@ export function ItemsPage() {
           <div className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex flex-wrap items-center gap-2 px-4 py-2">
               {viewSwitcher}
-              {searchBox("w-44 min-w-32 xl:w-60")}
+              {/* grows into the row's free space, so a wrapped toolbar has no gap on the first row */}
+              {searchBox("w-44 min-w-32 max-w-sm grow xl:w-60")}
               {filtersMenu}
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 {view !== "calendar" && sortSelect("max-w-44")}

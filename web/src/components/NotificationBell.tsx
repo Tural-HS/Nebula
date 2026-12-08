@@ -93,7 +93,7 @@ export function NotificationBell() {
             void count.refetch();
           }
         }}
-        className="relative inline-flex size-8 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:text-zinc-300 dark:hover:bg-zinc-800"
+        className="relative inline-flex size-8 items-center justify-center rounded-md pointer-coarse:size-11 text-zinc-600 hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:text-zinc-300 dark:hover:bg-zinc-800"
       >
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
           <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" strokeLinecap="round" strokeLinejoin="round" />

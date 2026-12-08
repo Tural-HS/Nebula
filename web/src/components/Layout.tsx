@@ -7,6 +7,7 @@ import { useMe } from "../api/hooks";
 import { t } from "../i18n";
 import { tab } from "../i18n-absences";
 import { tf } from "../i18n-forms";
+import { tth } from "../i18n-theme";
 import { cn } from "../lib/cn";
 import { GlobalSearch } from "./GlobalSearch";
 import { AbsenceBanner } from "./Absence";
@@ -90,7 +91,7 @@ export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions
           <LanguageMenu className="max-sm:hidden" />
           {/* Only from xl: a 1024 px tablet header is full (ADR-0019); smaller screens pick it on the workspace list. */}
           <ThemeMenu className="max-xl:hidden" />
-          {me.data && absenceLink && (
+          {me.data && (
             <span className="max-sm:hidden">
               <Popover
                 align="right"
@@ -104,18 +105,19 @@ export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions
               >
                 <div className="flex flex-col gap-2">
                   <p className="font-medium [overflow-wrap:anywhere]">{me.data.display_name}</p>
-                  <Link to={absenceLink} className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline">
-                    <span aria-hidden>🌴</span>
-                    {tab.nav}
-                  </Link>
+                  {absenceLink && (
+                    <Link to={absenceLink} className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline">
+                      <span aria-hidden>🌴</span>
+                      {tab.nav}
+                    </Link>
+                  )}
+                  {/* Below xl the header has no room for the theme picker (ADR-0019): it lives here. */}
+                  <label className="flex flex-col gap-1 text-xs text-zinc-600 xl:hidden dark:text-zinc-400">
+                    {tth.theme}
+                    <ThemeMenu labelled />
+                  </label>
                 </div>
               </Popover>
-            </span>
-          )}
-          {me.data && !absenceLink && (
-            <span className="flex items-center gap-2 text-sm text-zinc-600 max-sm:hidden dark:text-zinc-400">
-              <Avatar name={me.data.display_name} />
-              <span className="hidden whitespace-nowrap xl:inline">{me.data.display_name}</span>
             </span>
           )}
           <Button variant="ghost" className="max-sm:hidden" onClick={() => void logout()}>
@@ -125,6 +127,7 @@ export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions
               account menu, so the header keeps the page title visible. */}
           <span className="sm:hidden">
             <Popover
+              plain
               align="right"
               summaryLabel={unseen > 0 ? `${t.account}: ${tf.unseen(unseen)}` : t.account}
               label={me.data ? <Avatar name={me.data.display_name} /> : <span aria-hidden>👤</span>}
@@ -143,7 +146,7 @@ export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions
                   </Link>
                 )}
                 <LanguageMenu />
-                <ThemeMenu />
+                <ThemeMenu labelled />
                 <Button className="self-start" onClick={() => void logout()}>
                   {t.signOut}
                 </Button>

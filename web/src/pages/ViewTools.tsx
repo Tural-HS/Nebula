@@ -17,8 +17,10 @@ import { useConfirm } from "../components/confirm-context";
  * it is a plain titled group instead (inside the phone filter sheet, where a
  * panel inside a panel would be hard to use).
  */
-export function Popover({ label, children, align = "left", inline = false, summaryLabel }: {
+export function Popover({ label, children, align = "left", inline = false, plain = false, summaryLabel }: {
   label: ReactNode; children: ReactNode; align?: "left" | "right"; inline?: boolean;
+  /** A borderless toggle, like the header's icon buttons (search, bell). */
+  plain?: boolean;
   /** Accessible name of the toggle when the label is only a symbol. */
   summaryLabel?: string;
 }) {
@@ -53,7 +55,15 @@ export function Popover({ label, children, align = "left", inline = false, summa
   }
   return (
     <details ref={ref} className="relative" onToggle={(e) => { setOpen(e.currentTarget.open); }}>
-      <summary aria-label={summaryLabel} className="inline-flex cursor-pointer list-none items-center justify-center gap-1 rounded-md pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-white px-3 py-1.5 text-sm font-medium whitespace-nowrap text-zinc-800 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-zinc-700 dark:hover:bg-zinc-800 [&::-webkit-details-marker]:hidden">
+      <summary
+        aria-label={summaryLabel}
+        className={cn(
+          "inline-flex cursor-pointer list-none items-center justify-center gap-1 rounded-md pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-sm font-medium whitespace-nowrap text-zinc-800 dark:text-zinc-100 [&::-webkit-details-marker]:hidden",
+          plain
+            ? "px-1.5 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            : "bg-white px-3 py-1.5 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:ring-zinc-700 dark:hover:bg-zinc-800",
+        )}
+      >
         {label}
       </summary>
       {open && <div
@@ -126,7 +136,8 @@ export function ViewSwitcher({ ws, project, views, active, dirty, state, isAdmin
         aria-label={tv.views}
         value={active?.id ?? ""}
         onChange={(e) => { onSelect(views.find((v) => v.id === e.target.value) ?? null); }}
-        className="max-w-48"
+        // As wide as the chosen view's name ("Əsas cədvəl · standart" was cut at 12rem), capped.
+        className="w-auto max-w-64 field-sizing-content"
       >
         <option value="">{tv.allItems}</option>
         {personal.length > 0 && (
@@ -159,9 +170,9 @@ export function ViewSwitcher({ ws, project, views, active, dirty, state, isAdmin
           setDialog("create");
         }}
       >
-        {/* Tablet and small desktop: a "+" keeps the toolbar one row (ADR-0035); the name stays for screen readers. */}
-        <span aria-hidden className="hidden md:max-xl:inline">＋</span>
-        <span className="md:max-xl:sr-only">{tv.saveAs}</span>
+        {/* Up to 1536 px a "+" keeps the toolbar one row (ADR-0035; at 1280 px the label wrapped it); the name stays for screen readers. */}
+        <span aria-hidden className="hidden md:max-2xl:inline">＋</span>
+        <span className="md:max-2xl:sr-only">{tv.saveAs}</span>
       </Button>
       {active?.can_edit && (
         <Popover label={<span aria-hidden>⋯</span>} summaryLabel={tv.viewMenu}>
