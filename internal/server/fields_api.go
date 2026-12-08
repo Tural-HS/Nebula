@@ -153,6 +153,8 @@ func (a *api) previewFormula(w http.ResponseWriter, r *http.Request) {
 		Key        string                     `json:"key"`
 		Expression string                     `json:"expression"`
 		Scale      *int                       `json:"scale"`
+		Link       *store.FormulaLinkInput    `json:"link"`  // ADR-0089
+		Bands      []float64                  `json:"bands"` // ADR-0089
 		Item       string                     `json:"item"`
 		Values     map[string]json.RawMessage `json:"values"`
 	}
@@ -161,7 +163,7 @@ func (a *api) previewFormula(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.store.PreviewFormula(r.Context(), store.FormulaPreviewParams{
 		WorkspaceID: workspaceFrom(r).ID, Viewer: viewer(r), Key: body.Key,
-		Formula: store.FormulaInput{Expression: body.Expression, Scale: body.Scale},
+		Formula: store.FormulaInput{Expression: body.Expression, Scale: body.Scale, Link: body.Link, Bands: body.Bands},
 		Item:    body.Item, Values: body.Values,
 	})
 	if err != nil {
