@@ -75,6 +75,8 @@ export const tp = {
   approversTitle: "Təsdiqləyicilər",
   approversIntro: "Workflow təsdiq tələb edən statusda bu layihədə kimin təsdiqlədiyini seçin. Təsdiq sayı və digər qaydalar workflow-da qalır. Açıq sorğular dəyişmir.",
   approversEmpty: "Heç bir workflow-da təsdiq qaydası yoxdur. Əvvəlcə Ayarlar → Workflow-lar-da statusa təsdiq qoyun.",
+  approversNoneUsed: "Bu layihədə təsdiq tələb edən workflow hələ işlənmir.",
+  approversOther: (n: number) => `Digər workflow-lar (${n})`,
   approversMin: (n: number) => `${String(n)} təsdiq lazımdır`,
   approversFromWorkflow: "Workflow üzrə",
   approversThisProject: "Bu layihədə",

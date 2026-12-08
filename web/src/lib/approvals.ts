@@ -57,3 +57,16 @@ export function approvalErrorText(err: unknown): string {
   if (known) return known;
   return err instanceof ApiError ? err.message : t.errorGeneric;
 }
+
+/**
+ * Human message for a failed item save from a list, board or calendar.
+ * A 409 is not always "someone else changed it": a pending approval locks
+ * the item too, and saying so tells people what to do next.
+ */
+export function itemSaveErrorText(err: unknown, fallback: string): string {
+  if (approvalErrorCode(err)) return approvalErrorText(err);
+  if (!(err instanceof ApiError)) return fallback;
+  if (err.code === "version_conflict") return t.conflict;
+  if (err.field === "status_id") return t.transitionNotAllowed;
+  return `${fallback}: ${err.message}`;
+}

@@ -10,7 +10,7 @@ import { ToastProvider } from "./toast";
 // ADR-0091: a project picks its own approvers for a guarded status. Synthetic people.
 const rule = (patch: Partial<ProjectApproverRule> = {}): ProjectApproverRule => ({
   workflow_id: "wf", workflow_name: "Post", status_id: "st", status_name: "Təsdiqləndi", min_approvals: 1,
-  workflow: { approver_roles: [], approver_user_ids: ["u1"] }, project: null, ...patch,
+  workflow: { approver_roles: [], approver_user_ids: ["u1"] }, project: null, in_use: true, ...patch,
 });
 const members = [
   { user_id: "u1", email: "a@example.com", display_name: "Aysel", role: "admin" },
@@ -66,6 +66,13 @@ describe("ProjectApprovers", () => {
     await waitFor(() => { expect(screen.getByTestId("approvers-current").textContent).toBe("Babək"); });
     fireEvent.click(screen.getByRole("button", { name: tp.approversReset }));
     await waitFor(() => { expect(calls.some((c) => c.method === "DELETE")).toBe(true); });
+  });
+
+  it("collapses rules of workflows the project does not use", async () => {
+    rules = [rule({ in_use: false, workflow_name: "Digər", status_id: "st2" })];
+    setup();
+    expect(await screen.findByText(tp.approversNoneUsed)).toBeTruthy();
+    expect(screen.getByText(tp.approversOther(1))).toBeTruthy();
   });
 
   it("is read-only without admin rights", async () => {

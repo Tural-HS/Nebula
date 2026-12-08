@@ -38,8 +38,11 @@ ayrıca seçmək istəyir: SMM postunu bir nəfər, maliyyə tapşırığını b
 ## Nəticələr
 
 - Açıq sorğular dəyişmir. Yeni təsdiqləyicilər yalnız sonra açılan sorğulara aiddir.
-- Workflow-lar layihəyə bağlı olmadığı üçün bölmədə iş sahəsindəki bütün təsdiq qaydaları göstərilir. İş sahəsində
-  bunlar azdır.
+- Workflow-lar layihəyə bağlı olmadığı üçün API iş sahəsindəki bütün təsdiq qaydalarını qaytarır. Hər qaydada
+  `in_use` bayrağı olur. Bayraq bu hallarda doğrudur: layihədə həmin workflow-un silinməmiş elementi var,
+  layihənin standart tipi o workflow-dadır, və ya layihənin bu status üçün öz seçimi var. UI bu qaydaları yuxarıda
+  göstərir. Qalanları "Digər workflow-lar" altında yığılı qalır və admin onları əvvəlcədən qura bilər.
+  Səbəb: v0.4.50-də REY ayarlarında SMM qaydası görünürdü.
 - Workflow-dan təsdiq qaydası silinsə, layihənin seçimi qalır, amma istifadə olunmur. Qayda yenidən qoyulanda
   seçim yenə tətbiq olunur. Status silinsə, seçim də silinir.
 - Geri qaytarmaq: miqrasiya 00062, köhnə image cədvəli oxumur (deploy README-dəki cədvələ bax).

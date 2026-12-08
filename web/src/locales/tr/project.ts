@@ -77,6 +77,8 @@ export const tp = {
   approversTitle: "Onaylayanlar",
   approversIntro: "Bir iş akışı durumu onay gerektirdiğinde bu projede kimin onaylayacağını seçin. Onay sayısı ve diğer kurallar iş akışında kalır. Açık talepler değişmez.",
   approversEmpty: "Hiçbir iş akışında onay kuralı yok. Önce Ayarlar → İş akışları'nda bir duruma onay ekleyin.",
+  approversNoneUsed: "Bu projede henüz onay kuralı olan bir iş akışı kullanılmıyor.",
+  approversOther: (n: number) => `Diğer iş akışları (${n})`,
   approversMin: (n: number) => `${String(n)} onay gerekli`,
   approversFromWorkflow: "İş akışına göre",
   approversThisProject: "Bu projede",
