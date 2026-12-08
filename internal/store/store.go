@@ -128,6 +128,16 @@ func appendEventID(ctx context.Context, q querier, workspaceID, actorID uuid.UUI
 	if v, ok := ctx.Value(sourceKey{}).(eventSource); ok {
 		src = v
 	}
+	if src.depth > 0 {
+		// The chain depth rides in the payload (ADR-0093), on a copy: the
+		// caller's map is not ours to change.
+		p := make(map[string]any, len(payload)+1)
+		for k, v := range payload {
+			p[k] = v
+		}
+		p[AutomationDepthKey] = src.depth
+		payload = p
+	}
 	var actor, rule any
 	if actorID != uuid.Nil {
 		actor = actorID

@@ -169,6 +169,8 @@ export const ta = {
   addAction: "Əməliyyat əlavə et",
   enabled: "Aktiv",
   disabled: "Söndürülüb",
+  afterAutomation: "Başqa qaydaların dəyişikliklərində də işlə",
+  afterAutomationHint: "Məsələn, başqa layihədən köçürülən sahə də bu qaydanı işə salır. Yalnız bir səviyyə: bu qaydanın öz dəyişiklikləri heç bir qaydanı işə salmır.",
   condFields: {
     type: "Tip", project: "Layihə", status: "Status", status_category: "Status kateqoriyası", assignee: "İcraçı",
     reporter: "Müəllif", title: "Başlıq", due_date: "Son tarix", changed: "Dəyişən sahə",

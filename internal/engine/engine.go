@@ -576,7 +576,7 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 	}
 	log := e.Logger.With("rule_id", rule.ID, "event_id", ev.ID, "item", item.Key)
 
-	actx := store.WithAutomation(ctx, rule.ID)
+	actx := store.WithAutomation(ctx, rule.ID, ev.Depth+1)
 	if item, err = e.applyMutations(actx, wsID, item, rule.Actions); err != nil {
 		var ve *store.ValidationError
 		if errors.As(err, &ve) {
@@ -596,7 +596,7 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 
 	// copy_fields (ADR-0056) reads the item after this rule's own set_*
 	// actions. Its writes carry the automation provenance (actx), so they
-	// never trigger rules in turn. A monthly close (ADR-0051) resets a whole
+	// trigger only opted-in rules, one level deep (ADR-0093). A monthly close (ADR-0051) resets a whole
 	// project at once; that reset is not copied into another project.
 	for _, a := range rule.Actions {
 		if a.Type != store.ActionCopyFields || isCycleReset(ev) {

@@ -78,7 +78,7 @@ export const t = {
   viewMode: "View type",
   noItems: "Nothing found.",
   noItemsFiltered: "No items match these filters.",
-  noItemsYet: "This project has no items yet. Start with “New item”.",
+  noItemsYet: "This project is empty.",
   loadingMore: "Loading more…",
   groupBy: "Group by",
   groupStatus: "By status",

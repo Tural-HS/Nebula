@@ -190,6 +190,8 @@ type ruleBody struct {
 	Conditions []store.Condition `json:"conditions"`
 	Actions    []store.Action    `json:"actions"`
 	Enabled    *bool             `json:"enabled"`
+	// AfterAutomation (ADR-0093): also run on other rules' changes.
+	AfterAutomation bool `json:"after_automation"`
 }
 
 func (a *api) listRules(w http.ResponseWriter, r *http.Request) {
@@ -209,6 +211,7 @@ func (a *api) createRule(w http.ResponseWriter, r *http.Request) {
 	enabled := body.Enabled == nil || *body.Enabled
 	rule, err := a.store.CreateRule(r.Context(), workspaceFrom(r).ID, principal(r).UserID, store.RuleInput{
 		Name: body.Name, Trigger: body.Trigger, Conditions: body.Conditions, Actions: body.Actions, Enabled: enabled,
+		AfterAutomation: body.AfterAutomation,
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -241,6 +244,7 @@ func (a *api) updateRule(w http.ResponseWriter, r *http.Request) {
 		Conditions opt.Field[[]store.Condition] `json:"conditions"`
 		Actions    opt.Field[[]store.Action]    `json:"actions"`
 		Enabled    opt.Field[bool]              `json:"enabled"`
+		After      opt.Field[bool]              `json:"after_automation"`
 	}
 	if !a.decode(w, r, &body) {
 		return
@@ -248,6 +252,7 @@ func (a *api) updateRule(w http.ResponseWriter, r *http.Request) {
 	rule, err := a.store.UpdateRule(r.Context(), store.UpdateRuleParams{
 		WorkspaceID: workspaceFrom(r).ID, ActorID: principal(r).UserID, ID: id,
 		Name: body.Name, Trigger: body.Trigger, Conditions: body.Conditions, Actions: body.Actions, Enabled: body.Enabled,
+		AfterAutomation: body.After,
 	})
 	if err != nil {
 		a.fail(w, r, err)

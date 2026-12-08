@@ -155,6 +155,8 @@ export interface Rule {
   conditions: Condition[];
   actions: RuleAction[];
   enabled: boolean;
+  // ADR-0093: also runs on changes made by other rules, one level deep.
+  after_automation: boolean;
   updated_at: string;
 }
 

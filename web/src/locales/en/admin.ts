@@ -171,6 +171,8 @@ export const ta = {
   addAction: "Add action",
   enabled: "Active",
   disabled: "Off",
+  afterAutomation: "Also run on changes made by other rules",
+  afterAutomationHint: "For example, a field copied from another project also triggers this rule. One level only: this rule's own changes trigger no rules.",
   condFields: {
     type: "Type", project: "Project", status: "Status", status_category: "Status category", assignee: "Assignee",
     reporter: "Reporter", title: "Title", due_date: "Due date", changed: "Changed field",

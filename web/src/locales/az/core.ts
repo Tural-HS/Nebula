@@ -77,7 +77,7 @@ export const t = {
   viewMode: "Görünüş növü",
   noItems: "Heç nə tapılmadı.",
   noItemsFiltered: "Bu filtrlərə uyğun tapşırıq yoxdur.",
-  noItemsYet: "Bu layihədə hələ tapşırıq yoxdur. «Yeni tapşırıq» ilə başlayın.",
+  noItemsYet: "Bu layihə hələ boşdur.",
   loadingMore: "Daha çox yüklənir…",
   groupBy: "Qruplaşdır",
   groupStatus: "Status üzrə",
