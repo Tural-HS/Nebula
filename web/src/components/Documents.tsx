@@ -224,27 +224,34 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
           <Button variant="primary" disabled={busy || !doc.signed_allowed} title={signedTitle} onClick={() => { render(true); }}>
             {tdoc.signed}
           </Button>
-          <Button disabled={busy} onClick={() => file.current?.click()}>{tdoc.uploadPdf}</Button>
-          <input
-            ref={file}
-            type="file"
-            accept="application/pdf,.pdf"
-            className="hidden"
-            data-testid="signed-pdf-input"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (!f) return;
-              if (!/\.pdf$/i.test(f.name)) {
-                toast("error", tdoc.pdfOnly);
-                return;
-              }
-              m.uploadSigned.mutate(
-                { file: f, item, statusId: doc.uploaded_status_id },
-                { onSuccess: () => { toast("success", tdoc.uploaded); }, onError: (err) => { toast("error", errorText(err)); } },
-              );
-            }}
-          />
+          {/* Only templates whose documents are signed on paper and scanned
+              back have an upload step (uploaded_status_id); otherwise the
+              approved, signed .docx is the document. */}
+          {doc.uploaded_status_id && (
+            <>
+              <Button disabled={busy} onClick={() => file.current?.click()}>{tdoc.uploadPdf}</Button>
+              <input
+                ref={file}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                data-testid="signed-pdf-input"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  if (!/\.pdf$/i.test(f.name)) {
+                    toast("error", tdoc.pdfOnly);
+                    return;
+                  }
+                  m.uploadSigned.mutate(
+                    { file: f, item, statusId: doc.uploaded_status_id },
+                    { onSuccess: () => { toast("success", tdoc.uploaded); }, onError: (err) => { toast("error", errorText(err)); } },
+                  );
+                }}
+              />
+            </>
+          )}
           {!doc.renewed_by && (
             <Button
               variant="ghost"

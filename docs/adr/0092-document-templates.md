@@ -116,6 +116,10 @@ Sənəd panelindəki "İmzalı PDF-i yüklə" faylı adi fayl kimi yükləyir (A
 statusuna keçirir. Keçid adi qaydalarla (workflow keçidləri, təsdiq) yoxlanılır. MAH-dakı işarə və REY-dəki bitmə
 tarixi mövcud `copy_fields` avtomatlaşdırması ilə yenilənir (ADR-0056). Bu, konfiqurasiyadır, kod deyil.
 
+Yeniləmə (2026-12-09): PDF addımı məcburi deyil. `uploaded_status_id` boşdursa, panel "İmzalı PDF-i yüklə" düyməsini
+göstərmir; təsdiqlənmiş, imzalı .docx sənədin özüdür. FinTez-də müştəri imzalamır: qayda Elmarın təsdiqindən sonra
+(`Təsdiqləndi`) işləyir, MAH və REY ondan yenilənir (ADR-0093).
+
 ### 8. İcazələr və audit
 
 - Şablonu yalnız admin idarə edir (yaratma, ayarlar, faylı dəyişmə, arxiv). Faylın açarı API-də heç vaxt göstərilmir.

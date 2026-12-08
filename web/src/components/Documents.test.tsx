@@ -107,6 +107,22 @@ describe("DocumentsSection", () => {
     expect(screen.getByRole("button", { name: tdoc.renew })).toBeTruthy();
   });
 
+  it("no upload step: the PDF upload is not offered", async () => {
+    const d = docInfo(true);
+    if (d.document) d.document.uploaded_status_id = null;
+    info = d;
+    setup(item({ key: "ETB-1", number: 1 }));
+    await screen.findByRole("button", { name: tdoc.signed });
+    expect(screen.queryByRole("button", { name: tdoc.uploadPdf })).toBeNull();
+    info = docInfo(true);
+  });
+
+  it("with an upload step the PDF upload is offered", async () => {
+    info = docInfo(true);
+    setup(item({ key: "ETB-1", number: 1 }));
+    expect(await screen.findByRole("button", { name: tdoc.uploadPdf })).toBeTruthy();
+  });
+
   it("signed rendering is offered once approved", async () => {
     info = docInfo(true);
     setup(item({ key: "ETB-1", number: 1 }));
