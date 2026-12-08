@@ -339,6 +339,10 @@ export interface MoneyInput {
 export interface FormulaInput {
   expression: string;
   scale?: number;
+  /** ADR-0089: another project's items with the same match value (for @link_overdue). */
+  link?: { project: string; match: string };
+  /** ADR-0089: colour band limits [green max, yellow max]. */
+  bands?: [number, number];
 }
 
 /**

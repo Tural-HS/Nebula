@@ -127,8 +127,15 @@ function FieldCard({ ws, field }: { ws: string; field: FieldDefinition }) {
   const [newChoice, setNewChoice] = useState("");
   const choices = field.options.choices ?? [];
   const saved = field.options.formula;
-  const [formula, setFormula] = useState<FormulaInput>({ expression: saved?.expression ?? "", ...(saved?.scale !== undefined ? { scale: saved.scale } : {}) });
-  const formulaDirty = !!saved && (formula.expression.trim() !== saved.expression || (formula.scale ?? saved.scale) !== saved.scale);
+  const [formula, setFormula] = useState<FormulaInput>({
+    expression: saved?.expression ?? "",
+    ...(saved?.scale !== undefined ? { scale: saved.scale } : {}),
+    ...(saved?.link ? { link: { project: saved.link.project, match: saved.link.match } } : {}),
+    ...(saved?.bands ? { bands: saved.bands } : {}),
+  });
+  const sameLink = (formula.link?.project ?? "") === (saved?.link?.project ?? "") && (formula.link?.match ?? "") === (saved?.link?.match ?? "");
+  const formulaDirty = !!saved && (formula.expression.trim() !== saved.expression || (formula.scale ?? saved.scale) !== saved.scale ||
+    !sameLink || JSON.stringify(formula.bands ?? null) !== JSON.stringify(saved.bands ?? null));
 
   const saveChoices = (next: (Choice | { label: string })[]) => {
     adm.updateField.mutate(
