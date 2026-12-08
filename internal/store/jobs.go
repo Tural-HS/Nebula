@@ -52,7 +52,7 @@ type eventSource struct {
 	depth  int
 }
 
-// MaxAutomationDepth: events written by a rule that itself ran on an
+// MaxAutomationDepth is the deepest chain: events written by a rule that ran on an
 // automation event (depth 2) trigger no rules at all (ADR-0093).
 const MaxAutomationDepth = 2
 
