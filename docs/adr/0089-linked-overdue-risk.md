@@ -32,7 +32,7 @@ Yeni sahə növü yox, **düstur sahəsinin genişlənməsi**:
 | Bağlı layihədə kart yaradılanda, silinəndə və ya statusu, son tarixi, sahələri, layihəsi dəyişəndə **DB trigger-i** (`items_formula_link_source`, miqrasiya 00061) workspace-in yenidən hesablama keçidini başladır; worker bir dəqiqə ərzində işləyir | Mənbə kartları çox yolla dəyişir (redaktə, toplu redaktə, idxal, aylıq bağlanış, təkrarlanan tapşırıqlar, qaydalar). Hamısını tutan tək yer trigger-dir | Hər yazma yolunda Go kodu: bir yol unudulsa dəyər köhnə qalardı |
 | Keçidin öz yazmaları (`nebula.computed_only`) trigger-i işə salmır | İki layihə bir-birinə bağlansa belə dövrə yoxdur | — |
 | Hesablama tapşırıq başına bir indeksli sorğudur, eyni dəyər üçün keçid daxilində yadda saxlanılır | 500-lük partiyada ən çox 500 kiçik sorğu | Bütün mənbə layihəni hər dəfə yükləmək: böyük layihədə baha |
-| `bands: [yaşıl ən çox, sarı ən çox]`, yalnız rəqəm nəticəli düsturda; `0 ≤ a < b ≤ 1e6`. Veb dəyəri rəngli nişanla göstərir: "Sarı · 7" | Rəng tək məna daşımır (ADR-0057): ad və rəqəm də yazılır. Hədlər sahəyə aiddir, başqa layihələr başqa hədlər seçə bilər | Hədləri vebdə sabit yazmaq: ADR-0057 hədləri (1–15/16–30/31+) ilə toqquşardı |
+| `bands: [yaşıl ən çox, sarı ən çox]`, yalnız rəqəm nəticəli düsturda; `0 ≤ a < b ≤ 1e6`. Veb dəyəri rəngli nişanla göstərir: "Orta · 7" (2026-12-08 yeniləmə: nişan rəngin adını yox, risk səviyyəsini yazır — Risksiz / Orta / Yüksək) | Rəng tək məna daşımır (ADR-0057): ad və rəqəm də yazılır. Hədlər sahəyə aiddir, başqa layihələr başqa hədlər seçə bilər | Hədləri vebdə sabit yazmaq: ADR-0057 hədləri (1–15/16–30/31+) ilə toqquşardı |
 
 ### Görünürlük
 

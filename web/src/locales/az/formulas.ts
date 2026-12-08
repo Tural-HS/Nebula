@@ -26,7 +26,7 @@ export const tf = {
   bandsHint: "Yaşıl ≤ birinci hədd, sarı ≤ ikinci hədd, qırmızı ondan çox",
   bandGreen: "Yaşıl ən çox",
   bandYellow: "Sarı ən çox",
-  bandLabels: { ok: "Yaşıl", warn: "Sarı", risk: "Qırmızı" } as Record<string, string>,
+  bandLabels: { ok: "Risksiz", warn: "Orta", risk: "Yüksək" } as Record<string, string>,
   save: "Düsturu saxla",
   readOnly: "Hesablanan sahə: dəyəri əl ilə dəyişdirilmir",
   title: (expr: string) => `ƒ = ${expr}`,

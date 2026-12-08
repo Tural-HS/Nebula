@@ -3,7 +3,7 @@ import { BAND_CHIP } from "../lib/bands";
 import { cn } from "../lib/cn";
 import { tf } from "../i18n-formulas";
 
-/** A banded number (ADR-0089): "Sarı · 7" on the band's colour. */
+/** A banded number (ADR-0089): "Orta · 7" on the band's colour (risk level, not the colour name). */
 export function BandChip({ band, text, className }: { band: Band; text: string; className?: string }) {
   const label = tf.bandLabels[band] ?? band;
   return (

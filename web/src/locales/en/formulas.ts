@@ -28,7 +28,7 @@ export const tf = {
   bandsHint: "Green ≤ first limit, yellow ≤ second limit, red above it",
   bandGreen: "Green up to",
   bandYellow: "Yellow up to",
-  bandLabels: { ok: "Green", warn: "Yellow", risk: "Red" } as Record<string, string>,
+  bandLabels: { ok: "Low", warn: "Medium", risk: "High" } as Record<string, string>,
   save: "Save formula",
   readOnly: "Computed field: its value cannot be edited",
   title: (expr: string) => `ƒ = ${expr}`,
