@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
-import { approvalErrorCode, approvalErrorText, isLocked, policyFor, policyProblem, progress } from "./approvals";
+import { t } from "../i18n";
+import { approvalErrorCode, approvalErrorText, isLocked, itemSaveErrorText, policyFor, policyProblem, progress } from "./approvals";
 
 describe("approvals", () => {
   it("locks everything an approver signs off on while a request is pending", () => {
@@ -40,5 +41,14 @@ describe("approvals", () => {
     expect(approvalErrorCode(new Error("x"))).toBeNull();
     expect(approvalErrorText(new ApiError(403, "self_approval", "raw"))).toBe("Öz sorğunuzu təsdiqləyə və ya rədd edə bilməzsiniz.");
     expect(approvalErrorText(new ApiError(422, "validation_failed", "raw"))).toBe("raw");
+  });
+
+  it("names the real reason a list save failed", () => {
+    expect(itemSaveErrorText(new ApiError(409, "approval_pending", "x"), "Failed")).toBe(approvalErrorText(new ApiError(409, "approval_pending", "x")));
+    expect(itemSaveErrorText(new ApiError(409, "approval_pending", "x"), "Failed")).not.toBe(t.conflict);
+    expect(itemSaveErrorText(new ApiError(409, "version_conflict", "x"), "Failed")).toBe(t.conflict);
+    expect(itemSaveErrorText(new ApiError(422, "validation_failed", "bad status", "status_id"), "Failed")).toBe(t.transitionNotAllowed);
+    expect(itemSaveErrorText(new ApiError(409, "project_archived", "project is archived"), "Failed")).toBe("Failed: project is archived");
+    expect(itemSaveErrorText(new Error("net"), "Failed")).toBe("Failed");
   });
 });

@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
-import { useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
+import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
 import { Layout } from "../components/Layout";
@@ -42,6 +42,7 @@ import { CardFieldsPicker, ColumnPicker, FilterPicker, Popover, ViewSwitcher } f
 import { ExportMenu } from "./ExportMenu";
 import { FilterChips, QueueStrip } from "./ListTools";
 import { filterChips } from "../lib/filterChips";
+import { itemSaveErrorText } from "../lib/approvals";
 import { tlg } from "../i18n-ledger";
 
 // The board (drag and drop) and the item panel (comments, activity) load on
@@ -317,16 +318,19 @@ export function ItemsPage() {
     : undefined;
 
   const optimistic = useOptimisticUpdate(ws, project);
+  const addChoice = useAddChoice(ws);
   const inline: InlineEdit | undefined = canEdit
     ? {
         ws,
         project,
         today,
         assignable,
+        isAdmin,
+        addChoice: async (key, label) => (await addChoice.mutateAsync({ key, label })).choice.id,
         commit: (item, patch, next) => {
           optimistic.mutate(
             { item, patch, optimistic: next },
-            { onError: (err) => { toast("error", err instanceof ApiError && err.isConflict ? t.conflict : err instanceof ApiError ? `${tc.saveFailed}: ${err.message}` : tc.saveFailed); } },
+            { onError: (err) => { toast("error", itemSaveErrorText(err, tc.saveFailed)); } },
           );
         },
       }

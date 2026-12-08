@@ -5,7 +5,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type Ref } from "react";
 
-import { api, ApiError, path } from "../api/client";
+import { api, path } from "../api/client";
 import { keys, useColumnItems, useItemCounts, useItemTypes, useUpdateItem, type ItemFilters } from "../api/hooks";
 import type { Item, Member, Status, StatusCategory } from "../api/types";
 import { useToast } from "../components/toast-context";
@@ -17,6 +17,7 @@ import { cn } from "../lib/cn";
 import { t } from "../i18n";
 import { daysLate, LATE_EDGE, lateLevel, localToday } from "../lib/overdue";
 import { buildColumns, columnCount, dropTargets, flattenPages, otherColumn, pickTargetStatus, typesInUse, type BoardColumn, type GroupBy } from "../lib/board";
+import { itemSaveErrorText } from "../lib/approvals";
 
 // ---------------------------------------------------------------------------
 // Board: one column per status (or per category). Every column loads its own
@@ -116,7 +117,7 @@ export function Board({ ws, project, filters, groupBy, members, canEdit, onOpen 
       // cancelling and restarting every column's request.
       await qc.invalidateQueries({ queryKey: keys.items(ws, project) }, { cancelRefetch: false });
     } catch (err) {
-      toast("error", err instanceof ApiError && err.isConflict ? t.conflict : err instanceof ApiError ? err.message : t.errorGeneric);
+      toast("error", itemSaveErrorText(err, t.errorGeneric));
     } finally {
       setMoves((m) => Object.fromEntries(Object.entries(m).filter(([id]) => id !== item.id)));
     }

@@ -28,7 +28,7 @@ export const tap = {
   locked: "Təsdiq gözlənilir: status, başlıq, təsvir, sahələr və fayllar kilidlidir.",
   closedBy: (name: string) => `Bağladı: ${name}`,
   errors: {
-    approval_pending: "Tapşırıq təsdiq gözləyir: bu dəyişiklik sorğu bağlanana qədər kilidlidir.",
+    approval_pending: "Tapşırıq təsdiq gözləyir, ona görə status, başlıq və sahələr kilidlidir. Dəyişmək üçün təsdiqçinin qərarını gözləyin və ya tapşırığı açıb sorğunu ləğv edin.",
     approval_required: "Bu statusa keçid təsdiq tələb edir.",
     self_approval: "Öz sorğunuzu təsdiqləyə və ya rədd edə bilməzsiniz.",
     not_an_approver: "Siz bu sorğunun təsdiqçisi deyilsiniz.",

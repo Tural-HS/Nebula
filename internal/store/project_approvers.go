@@ -31,10 +31,19 @@ type ProjectApproverRule struct {
 	MinApprovals int          `json:"min_approvals"`
 	Workflow     ApproverSet  `json:"workflow"`
 	Project      *ApproverSet `json:"project"` // nil: the workflow's approvers apply
+	// InUse: the project uses this workflow (an item in it, its default type)
+	// or has its own approvers for the status. Item types are workspace-wide,
+	// so every policy is listed; the UI shows the unused ones collapsed.
+	InUse bool `json:"in_use"`
 }
 
 const projectApproverSelect = `SELECT w.id, w.name, s.id, s.name, ap.min_approvals, ap.approver_roles, ap.approver_user_ids,
-		pa.approver_roles, pa.approver_user_ids
+		pa.approver_roles, pa.approver_user_ids,
+	(pa.project_id IS NOT NULL
+	 OR EXISTS (SELECT 1 FROM projects p JOIN item_types t ON t.id = p.default_type_id
+	            WHERE p.id = $2 AND t.workflow_id = ap.workflow_id)
+	 OR EXISTS (SELECT 1 FROM items i JOIN statuses st ON st.id = i.status_id
+	            WHERE i.project_id = $2 AND i.deleted_at IS NULL AND st.workflow_id = ap.workflow_id)) AS in_use
 	FROM approval_policies ap
 	JOIN workflows w ON w.id = ap.workflow_id
 	JOIN statuses s ON s.id = ap.status_id
@@ -46,7 +55,7 @@ func scanProjectApproverRule(row pgx.Row) (ProjectApproverRule, error) {
 	var pRoles []string
 	var pUsers []uuid.UUID
 	if err := row.Scan(&r.WorkflowID, &r.WorkflowName, &r.StatusID, &r.StatusName, &r.MinApprovals,
-		&r.Workflow.Roles, &r.Workflow.UserIDs, &pRoles, &pUsers); err != nil {
+		&r.Workflow.Roles, &r.Workflow.UserIDs, &pRoles, &pUsers, &r.InUse); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return r, ErrNotFound
 		}
@@ -63,7 +72,7 @@ func scanProjectApproverRule(row pgx.Row) (ProjectApproverRule, error) {
 // workspace with the project's approvers, if any. Workflows are not tied to
 // projects, so all of them are listed (a workspace has a handful).
 func (s *Store) ListProjectApprovers(ctx context.Context, wsID, projectID uuid.UUID) ([]ProjectApproverRule, error) {
-	rows, err := s.pool.Query(ctx, projectApproverSelect+` ORDER BY w.name, s.position, s.name`, wsID, projectID)
+	rows, err := s.pool.Query(ctx, projectApproverSelect+` ORDER BY in_use DESC, w.name, s.position, s.name`, wsID, projectID)
 	if err != nil {
 		return nil, err
 	}

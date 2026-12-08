@@ -77,6 +77,8 @@ export const tp = {
   approversTitle: "Approvers",
   approversIntro: "Choose who approves in this project where a workflow status needs approval. The number of approvals and other rules stay in the workflow. Open requests do not change.",
   approversEmpty: "No workflow has an approval rule. Add one to a status in Settings → Workflows first.",
+  approversNoneUsed: "No workflow with an approval rule is used in this project yet.",
+  approversOther: (n: number) => `Other workflows (${n})`,
   approversMin: (n: number) => `${String(n)} approval${n === 1 ? "" : "s"} needed`,
   approversFromWorkflow: "From the workflow",
   approversThisProject: "In this project",

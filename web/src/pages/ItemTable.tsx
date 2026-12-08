@@ -5,7 +5,7 @@ import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/ty
 import { SignalCell, StatusText } from "../components/Signals";
 import { isPhoneField, phoneText, telHref } from "../lib/phone";
 import { tc } from "../i18n-calendar";
-import { inlineKind, type InlineEdit } from "../lib/inline";
+import { inlineKind, lockedKind, type InlineEdit } from "../lib/inline";
 import { InlineCell } from "./InlineCell";
 import { Avatar, DueChip } from "../components/ui";
 import { t } from "../i18n";
@@ -600,7 +600,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   {columns.map((c, i) => {
                     if (groupOf(c)?.open === false) return <span key={c} role="cell" className={cn(tintOf(c) && GROUP_TINT, GROUP_EDGE)} />;
                     const over = c === "title" ? undefined : overlay?.(it, c);
-                    const kind = edit && over === undefined ? inlineKind(baseOf(c), fields) : null;
+                    const kind = edit && over === undefined ? lockedKind(it, inlineKind(baseOf(c), fields)) : null;
                     return (
                       <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, groupOf(c) ? groupCell(groupStart(i), tintOf(c)) : line(i), i === 0 && select && "flex items-center gap-2")}>
                         {i === 0 && select && (

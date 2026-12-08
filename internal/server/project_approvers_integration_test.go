@@ -36,6 +36,9 @@ func TestProjectApprovers(t *testing.T) {
 		}
 	}
 	got := e.must(200, "alice", "PUT", at, map[string]any{"approver_user_ids": []string{erin, erin}}).Body
+	if got["in_use"] != true {
+		t.Fatalf("own approvers mark the rule in use: %v", got)
+	}
 	if p := got["project"].(map[string]any); len(p["approver_user_ids"].([]any)) != 1 || len(p["approver_roles"].([]any)) != 0 {
 		t.Fatalf("stored: %v", got)
 	}
@@ -73,8 +76,8 @@ func TestProjectApprovers(t *testing.T) {
 	// Back to the workflow's approvers.
 	e.must(204, "alice", "DELETE", at, nil)
 	e.must(204, "alice", "DELETE", at, nil) // idempotent
-	if p := e.must(200, "alice", "GET", base, nil).Body["approvers"].([]any)[0].(map[string]any)["project"]; p != nil {
-		t.Fatalf("after clear: %v", p)
+	if p := e.must(200, "alice", "GET", base, nil).Body["approvers"].([]any)[0].(map[string]any); p["project"] != nil || p["in_use"] != true {
+		t.Fatalf("after clear (items use the workflow, so it stays in use): %v", p)
 	}
 	r = e.must(201, "carol", "POST", items+"/2/approvals", map[string]any{"version": 2, "to_status_id": done})
 	if roles := lastApproval(r)["approver_roles"]; roles == nil {
@@ -83,6 +86,9 @@ func TestProjectApprovers(t *testing.T) {
 
 	// A private project accepts only people who can see it.
 	e.must(201, "alice", "POST", projectsPath, map[string]any{"key": "SEC", "name": "Gizli", "visibility": "private"})
+	if p := e.must(200, "alice", "GET", projectsPath+"/SEC/approvers", nil).Body["approvers"].([]any)[0].(map[string]any); p["in_use"] != false {
+		t.Fatalf("a project without items of the workflow: %v", p)
+	}
 	if r := e.call("alice", "PUT", projectsPath+"/SEC/approvers/"+done, map[string]any{"approver_user_ids": []string{eve}}); r.Status != 422 {
 		t.Fatalf("approver who cannot see the private project: %d %s", r.Status, r.Raw)
 	}

@@ -3,12 +3,13 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { useTransitions } from "../api/hooks";
 import type { FieldDefinition, Item, Status } from "../api/types";
 import { useToast } from "../components/toast-context";
+import { AddChoice } from "../components/FieldEditor";
 import { MoneyEditor } from "../components/MoneyEditor";
 import { Button, Dialog, Input, Select, Textarea } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { overdueOn } from "../lib/calendar";
-import { draftOf, parseDraft, type InlineEdit, type InlineKind } from "../lib/inline";
+import { canAddChoice, draftOf, parseDraft, type InlineEdit, type InlineKind } from "../lib/inline";
 import { fieldKey, isFieldColumn } from "../lib/views";
 
 // ---------------------------------------------------------------------------
@@ -31,6 +32,8 @@ export function InlineCell({ item, col, kind, label, edit, fields, children }: {
   const button = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const wasEditing = useRef(false);
+  const [adding, setAdding] = useState(false); // the single-choice cell's "+ new choice" input
+  const pickedNew = useRef(false); // set while the <select> closes on "+ new choice"
   useEffect(() => {
     // Back to the cell after saving or cancelling, so the keyboard stays put.
     if (wasEditing.current && !editing) button.current?.focus();
@@ -55,7 +58,7 @@ export function InlineCell({ item, col, kind, label, edit, fields, children }: {
     );
   }
 
-  const done = () => { setEditing(false); };
+  const done = () => { setEditing(false); setAdding(false); pickedNew.current = false; };
   const key = isFieldColumn(col) ? fieldKey(col) : "";
   const def = key ? fields.get(key) : undefined;
   const aria = tc.edit(label, item.key);
@@ -93,13 +96,31 @@ export function InlineCell({ item, col, kind, label, edit, fields, children }: {
     case "select": {
       const value = draftOf(item.fields[key]);
       const choices = (def?.options.choices ?? []).filter((c) => !c.archived || c.id === value);
+      const set = (v: string) => { edit.commit(item, { fields: { [key]: v || null } }, { ...item, fields: { ...item.fields, [key]: v || null } }); };
+      const add = canAddChoice(edit, def) ? edit.addChoice : undefined;
+      if (adding && add) {
+        return (
+          <span onClick={(e) => { e.stopPropagation(); }}>
+            <AddChoice startOpen label={label} onAdd={(l) => add(key, l)} onAdded={(id) => { set(id); done(); }} onCancel={done} />
+          </span>
+        );
+      }
       return (
         <ChoiceEditor
           aria={aria}
           value={value}
-          options={[{ value: "", label: "—" }, ...choices.map((c) => ({ value: c.id, label: c.label }))]}
-          onDone={done}
-          onCommit={(v) => { edit.commit(item, { fields: { [key]: v || null } }, { ...item, fields: { ...item.fields, [key]: v || null } }); }}
+          options={[
+            { value: "", label: "—" },
+            ...choices.map((c) => ({ value: c.id, label: c.label })),
+            ...(add ? [{ value: NEW_CHOICE, label: t.newChoice }] : []),
+          ]}
+          onDone={() => { if (!pickedNew.current) done(); }}
+          onCommit={(v) => {
+            if (v === NEW_CHOICE) {
+              pickedNew.current = true;
+              setAdding(true);
+            } else set(v);
+          }}
         />
       );
     }
@@ -107,11 +128,13 @@ export function InlineCell({ item, col, kind, label, edit, fields, children }: {
       const raw = item.fields[key];
       const value = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
       const choices = (def?.options.choices ?? []).filter((c) => !c.archived || value.includes(c.id));
+      const add = canAddChoice(edit, def) ? edit.addChoice : undefined;
       return (
         <MultiEditor
           title={aria}
           value={value}
           choices={choices}
+          onAdd={add ? (l) => add(key, l) : undefined}
           onDone={done}
           onCommit={(v) => {
             const next = v.length > 0 ? v : null;
@@ -228,6 +251,9 @@ function TextEditor({ aria, type, inputMode, initial, onCommit, onDone }: {
   );
 }
 
+/** The option value that turns a single-choice cell into the "new choice" input. */
+const NEW_CHOICE = "\u0000new";
+
 function ChoiceEditor({ aria, value, options, onCommit, onDone }: {
   aria: string; value: string; options: { value: string; label: string }[]; onCommit: (v: string) => void; onDone: () => void;
 }) {
@@ -302,8 +328,9 @@ function CellDialog({ title, onSave, onDone, children }: { title: string; onSave
   );
 }
 
-function MultiEditor({ title, value, choices, onCommit, onDone }: {
-  title: string; value: string[]; choices: { id: string; label: string }[]; onCommit: (v: string[]) => void; onDone: () => void;
+function MultiEditor({ title, value, choices, onAdd, onCommit, onDone }: {
+  title: string; value: string[]; choices: { id: string; label: string }[];
+  onAdd?: ((label: string) => Promise<string>) | undefined; onCommit: (v: string[]) => void; onDone: () => void;
 }) {
   const [draft, setDraft] = useState(value);
   const same = draft.length === value.length && draft.every((x) => value.includes(x));
@@ -324,6 +351,11 @@ function MultiEditor({ title, value, choices, onCommit, onDone }: {
           </label>
         ))}
       </fieldset>
+      {onAdd && (
+        <div className="mt-2 px-2">
+          <AddChoice label={title} onAdd={onAdd} onAdded={(id) => { setDraft((d) => (d.includes(id) ? d : [...d, id])); }} />
+        </div>
+      )}
     </CellDialog>
   );
 }

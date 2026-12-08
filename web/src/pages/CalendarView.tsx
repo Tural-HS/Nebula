@@ -7,7 +7,7 @@ import { createContext, use, useEffect, useMemo, useState, type CSSProperties, t
 
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
-import { api, ApiError, path } from "../api/client";
+import { api, path } from "../api/client";
 import { keys, useItems, type ItemFilters } from "../api/hooks";
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
@@ -23,6 +23,7 @@ import { cardChips } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
 import { dayLookup, type DayInfo } from "../lib/workdays";
+import { itemSaveErrorText } from "../lib/approvals";
 
 // ---------------------------------------------------------------------------
 // Calendar (ADR-0023): the month's items by due date, Monday first, in the
@@ -172,7 +173,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
         { item: real, patch: { fields: { [key]: due } }, optimistic: { ...real, fields: { ...real.fields, [key]: due } } },
         {
           onSuccess: (saved) => { toast("success", tc.movedField(saved.key, dateField.name, due ? formatDate(due) : "—")); },
-          onError: (err) => { toast("error", err instanceof ApiError && err.isConflict ? t.conflict : err instanceof ApiError ? err.message : t.errorGeneric); },
+          onError: (err) => { toast("error", itemSaveErrorText(err, t.errorGeneric)); },
         },
       );
       return;
@@ -182,7 +183,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
       { item, patch: { due_date: due }, optimistic: { ...item, due_date: due, overdue: overdueOn(item, due, today) } },
       {
         onSuccess: (saved) => { toast("success", tc.moved(saved.key, due ? formatDate(due) : tc.noDue)); },
-        onError: (err) => { toast("error", err instanceof ApiError && err.isConflict ? t.conflict : err instanceof ApiError ? err.message : t.errorGeneric); },
+        onError: (err) => { toast("error", itemSaveErrorText(err, t.errorGeneric)); },
       },
     );
   };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition } from "../api/types";
-import { draftOf, inlineKind, parseDraft } from "./inline";
+import { canAddChoice, draftOf, inlineKind, lockedKind, parseDraft, type InlineEdit } from "./inline";
 
 const def = (key: string, type: FieldDefinition["type"], archived = false): FieldDefinition => ({ id: key, key, name: key, type, options: {}, archived });
 const fields = new Map([
@@ -34,5 +34,31 @@ describe("inline editing", () => {
     expect(parseDraft("text", "  hi ")).toBe("hi");
     expect(draftOf(null)).toBe("");
     expect(draftOf(3)).toBe("3");
+  });
+});
+
+describe("locked items and new choices", () => {
+  const pending = { approval: { id: "r", to_status: { id: "s", name: "Done", category: "done" as const }, requested_by: "u", approvals: 0, min_approvals: 1 } };
+
+  it("leaves only assignee and due date editable while an approval is pending", () => {
+    expect(lockedKind(pending, "select")).toBeNull();
+    expect(lockedKind(pending, "status")).toBeNull();
+    expect(lockedKind(pending, "boolean")).toBeNull();
+    expect(lockedKind(pending, "assignee")).toBe("assignee");
+    expect(lockedKind(pending, "due_date")).toBe("due_date");
+    expect(lockedKind({ approval: null }, "select")).toBe("select");
+    expect(lockedKind({}, null)).toBeNull();
+  });
+
+  it("offers a new choice to admins, or where the field allows members", () => {
+    const base: InlineEdit = { ws: "w", project: "P", today: "2026-12-08", assignable: [], commit: () => undefined, addChoice: () => Promise.resolve("c") };
+    const open = { ...def("tags", "multi_select"), options: { member_choices: true } };
+    const shut = def("plan", "select");
+    expect(canAddChoice({ ...base, isAdmin: false }, open)).toBe(true);
+    expect(canAddChoice({ ...base, isAdmin: false }, shut)).toBe(false);
+    expect(canAddChoice({ ...base, isAdmin: true }, shut)).toBe(true);
+    expect(canAddChoice({ ...base, isAdmin: true }, def("old", "select", true))).toBe(false);
+    expect(canAddChoice({ ...base, isAdmin: true, addChoice: undefined }, shut)).toBe(false);
+    expect(canAddChoice({ ...base, isAdmin: true }, undefined)).toBe(false);
   });
 });

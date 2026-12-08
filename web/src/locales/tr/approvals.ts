@@ -30,7 +30,7 @@ export const tap = {
   locked: "Onay bekleniyor: durum, başlık, açıklama, alanlar ve dosyalar kilitli.",
   closedBy: (name: string) => `Kapatan: ${name}`,
   errors: {
-    approval_pending: "Bu öğe onay bekliyor: talep kapanana kadar bu değişiklik kilitli.",
+    approval_pending: "Bu öğe onay bekliyor; durum, başlık ve alanlar kilitli. Onaylayanın kararını bekleyin ya da öğeyi açıp talebi iptal edin.",
     approval_required: "Bu duruma geçiş onay gerektirir.",
     self_approval: "Kendi talebinizi onaylayamaz veya reddedemezsiniz.",
     not_an_approver: "Bu talebin onaylayıcısı değilsiniz.",
