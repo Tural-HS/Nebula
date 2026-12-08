@@ -1,7 +1,7 @@
 # ADR-0046: Dəvətdə Keycloak hesabının yaradılması
 
 - Status: Qəbul edilib
-- Tarix: 2026-11-25
+- Tarix: 2026-11-25 (yeniləmə: 2026-12-08 — fine-grained admin permissions v2, aşağıda)
 - Əsas: [ADR-0002](0002-auth-and-api-conventions.md) (rollar), [ADR-0016](0016-invitations.md) (dəvətlər),
   [ADR-0018](0018-production-hardening.md) (`*_FILE` sirləri, admin API yalnız SSH tuneli ilə),
   [ADR-0025](0025-ui-languages.md) (4 dil), [ADR-0032](0032-intake-forms.md) (özünüqeydiyyat bağlıdır),
@@ -71,9 +71,9 @@ yeni işçi: Keycloak məktubu → email təsdiqi + OTP + parol → Nebula dəv�
 
 - Yeni işçi iki məktub alır: Keycloak-dan parol/OTP linki və Nebula-dan dəvət linki (ADR-0016). Hər ikisi lazımdır; dəvət
   hələ də yalnız təsdiqlənmiş email ilə qəbul olunur.
-- `nebula-provisioner` sirri praktiki olaraq **`nebula` realm-ın istifadəçi admini** deməkdir: `manage-users` ilə istənilən
-  realm istifadəçisinin parolu sıfırlana bilər. Qoruma: sirr yalnız faylda, admin API yalnız daxili şəbəkədən, Keycloak admin
-  events açıq, rotasiya runbook-da. Nebula kodu yalnız axtarış, yaratma və action email çağırır.
+- `nebula-provisioner` sirri realm-dakı bütün istifadəçiləri **görür** (`view-users`), amma 2026-12-08-dən yalnız
+  `nebula-provisioned` qrupunun üzvlərini **idarə edir** (aşağıdakı yeniləmə). Qoruma: sirr yalnız faylda, admin API yalnız
+  daxili şəbəkədən, Keycloak admin events açıq, rotasiya runbook-da. Nebula kodu yalnız axtarış, yaratma və action email çağırır.
 - `master` realm-a toxunulmur; Nebula-nın master-də client-i və ya istifadəçisi yoxdur.
 - Mövcud production realm şablondan yenidən import olunmur — client və SMTP runbook ilə (§3) əl ilə əlavə edilir.
 - Rate limit-lər və email kilidi replika başınadır (bir VPS-də kifayətdir).
@@ -81,10 +81,9 @@ yeni işçi: Keycloak məktubu → email təsdiqi + OTP + parol → Nebula dəv�
   (heç kim daxil ola bilmir); 72 saatlıq link isə ləğvdən sonra da işləyir — şəxs parol qura bilər, amma Nebula dəvəti
   olmadan workspace-ə düşmür. Hesabı tamamilə götürmək lazımdırsa operator onu admin konsolda silir və ya söndürür.
   Eyni ünvana yenidən dəvətdə Nebula atributdan hesabı tanıyır və (hələ credential yoxdursa) linki yenidən göndərir.
-- **`manage-users` bütün realm-a şamil olur** (review L4): Nebula kodu yalnız axtarış, yaratma və action email çağırır,
-  amma sirr sızsa hər realm istifadəçisinin parolu sıfırlana bilər. Qoruma yuxarıdakı kimidir (fayl, daxili şəbəkə, admin
-  events, rotasiya). **Növbəti addım**: Keycloak Fine-Grained Admin Permissions v2 ilə service account-u yalnız Nebula-nın
-  yaratdığı (məs. ayrıca qrupdakı) istifadəçilərlə məhdudlaşdırmaq — Açıq suallara bax.
+- **`manage-users` bütün realm-a şamil olurdu** (review L4) — 2026-12-08 yeniləməsi ilə həll olunub: rol götürülüb,
+  idarəetmə hüququ yalnız `nebula-provisioned` qrupu üzrədir. Dev realm (`deploy/keycloak`) sadəlik üçün hələ də rol
+  əsaslıdır (`manage-users`); production-da `scripts/keycloak-provisioner.sh` minimal hüququ qurur.
 - Qalıq oracle-lar (qəbul edilib, limitlə məhdud): SMTP qırıq olanda yeni hesab `email_failed`, mövcud isə `account_ensured`
   alır (admin SMTP xətasını görməlidir); `idp_conflict` başqa hesabın həmin username-i tutduğunu göstərir; cavab müddəti
   yaratmada bir neçə sorğu uzundur. Hamısı yalnız opt-in workspace-in adminlərinə və saatda 10 cəhdə qədər açıqdır.
@@ -93,12 +92,42 @@ yeni işçi: Keycloak məktubu → email təsdiqi + OTP + parol → Nebula dəv�
 
 ## Açıq suallar
 
-- **Növbəti addım (review L4):** Keycloak Fine-Grained Admin Permissions v2 ilə service account-u yalnız müəyyən qrupdakı
-  (Nebula-nın yaratdığı) istifadəçilərlə məhdudlaşdırmaq — `manage-users`-in bütün realm-a şamil olmasını aradan qaldırır.
-  Yaradılışda qrupa salmaq və icazə siyasətini realm şablonuna əlavə etmək lazımdır; real Keycloak ilə yoxlanmalıdır.
+- FGAP v2 icazəsini realm şablonunun özünə (import) daxil etmək — indi skriptlə qurulur; `admin-permissions` client-inin
+  authz ayarlarının importu Keycloak versiyaları arasında sabit olmayana qədər skript daha etibarlıdır.
+- `view-users` də realm-ın hamısına şamil olur (email ilə axtarış üçün lazımdır): sirr sızsa istifadəçi siyahısı (ad, email)
+  oxuna bilər, dəyişdirilə bilməz.
 - Rate limit və kilidi bir neçə replika üçün paylaşılan (DB/Redis) etmək — yalnız Nebula bir neçə replikada işləyəndə.
 - Dəvəti ləğv edəndə Nebula-nın yaratdığı, hələ credential-ı olmayan hesabı söndürmək (silmə yox): linkin ləğvdən sonra
   işləməsini bağlayar, amma Nebula-ya hesabı dəyişmə yolu açar.
 - Nebula-da Keycloak məktubu yerinə öz məktubunu göndərmək (bir məktub): action token-i Nebula yarada bilmir, ona görə
   Keycloak-ın ExtensionPoint-i və ya tək məktub şablonu lazımdır.
 - SSO/xarici IdP (Google/Microsoft) olan müştərilər üçün hesab yaratmaq əvəzinə IdP linki göndərmək.
+
+## Yeniləmə 2026-12-08: fine-grained admin permissions v2
+
+**Qərar:** `nebula-provisioner`-dən `manage-users` götürülür. Service account-da yalnız `view-users` qalır; idarəetmə
+Keycloak FGAP v2 (`adminPermissionsEnabled`) ilə **`nebula-provisioned` qrupuna** bağlanır: `Groups` resurs tipində həmin
+qrup üçün `view-members`, `manage-members`, `manage-membership` scope-ları, siyasət — yalnız bu client. Nebula hesabı
+yaradılış sorğusunun özündə (`"groups": ["/nebula-provisioned"]`) qrupa salır.
+
+**Yoxlanıb** (Keycloak 26.8.2, ayrıca test realm-da, real HTTP çağırışları):
+
+| Əməliyyat | Nəticə |
+|---|---|
+| Email ilə axtarış (istənilən hesab) | 200 |
+| Hesab yaratma qrupla (atribut + required actions ilə, Nebula-nın sorğusu) | 201 |
+| Hesab yaratma qrupsuz | 403 |
+| Qrup üzvünə `execute-actions-email` | icazə var (SMTP-siz realm-da 500 — icazə yoxlamasından keçir) |
+| Qrupdan kənar hesaba: `execute-actions-email`, `reset-password`, söndürmə, qrupa salma | 403 |
+
+`manage-membership` olmadan qrupla yaratma da 403 verir; qrupdan kənar hesabı qrupa salmaq isə onunla da 403-dür
+(istifadəçi tərəfində `manage-group-membership` lazımdır, verilmir) — yəni client başqasını öz qrupuna çəkib ələ keçirə bilmir.
+
+**Nəticələr:**
+- Sirr sızsa: realm istifadəçi siyahısı oxuna bilər; yalnız Nebula-nın yaratdığı hesablara parol linki göndərilə bilər.
+  Adminlər və əl ilə yaradılmış digər hesablar toxunulmazdır.
+- Qrup realm-da olmalıdır, yoxsa hesab yaratma uğursuz olur (`idp_error`). Şablonlarda var; mövcud realm üçün skript yaradır.
+- Bu dəyişiklikdən əvvəl yaradılmış Nebula hesabları qrupa skriptlə salınır (atribut `nebula_provisioned=true` ilə tapılır).
+- Quraşdırma artıq əl ilə konsolda deyil: `deploy/production/scripts/keycloak-provisioner.sh` (müvəqqəti master service
+  account, sonda silinir; idempotent; `--rotate` sirri yeniləyir).
+

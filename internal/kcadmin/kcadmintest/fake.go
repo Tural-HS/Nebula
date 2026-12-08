@@ -30,6 +30,7 @@ type User struct {
 	Disabled        bool
 	RequiredActions []string
 	Attributes      map[string][]string
+	Groups          []string
 }
 
 // Server is a fake Keycloak. Set SMTPBroken to make execute-actions-email
@@ -174,6 +175,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) func() {
 			Email           string              `json:"email"`
 			RequiredActions []string            `json:"requiredActions"`
 			Attributes      map[string][]string `json:"attributes"`
+			Groups          []string            `json:"groups"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		for _, u := range s.Users {
@@ -183,7 +185,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) func() {
 			}
 		}
 		u := &User{ID: uuid.NewString(), Username: body.Username, Email: body.Email, RequiredActions: body.RequiredActions,
-			Attributes: body.Attributes}
+			Attributes: body.Attributes, Groups: body.Groups}
 		s.Users[u.ID] = u
 		loc := "http://keycloak.internal.test" + admin + "/users/" + u.ID
 		if s.AfterCreate != nil {

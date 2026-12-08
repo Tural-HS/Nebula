@@ -50,6 +50,13 @@ var EmailActions = []string{"VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"}
 // Keycloak silently drops it.
 const ProvisionedAttribute = "nebula_provisioned"
 
+// ProvisionedGroup is the realm group every account Nebula creates joins, in
+// the request that creates it. Keycloak's fine-grained admin permissions (v2)
+// can then limit the provisioning client to this group's members: it creates
+// accounts only into the group and manages no one else's (ADR-0046). The group
+// must exist in the realm, or creating an account fails.
+const ProvisionedGroup = "nebula-provisioned"
+
 // LinkLifespan is how long the set-password link in Keycloak's email works.
 const LinkLifespan = 72 * time.Hour
 
@@ -367,6 +374,7 @@ func (c *Client) create(ctx context.Context, email string) (string, error) {
 		"username": email, "email": email, "enabled": true, "emailVerified": false,
 		"requiredActions": Actions,
 		"attributes":      map[string][]string{ProvisionedAttribute: {"true"}},
+		"groups":          []string{"/" + ProvisionedGroup},
 	}
 	res, err := c.call(ctx, "create user", http.MethodPost, c.admin+"/users", body)
 	if err != nil {

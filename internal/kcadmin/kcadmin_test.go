@@ -58,6 +58,10 @@ func TestProvisionCreatesAccountAndSendsActionsEmail(t *testing.T) {
 	if u.Username != "new@example.com" || !slices.Equal(u.RequiredActions, []string{"UPDATE_PASSWORD", "CONFIGURE_TOTP"}) {
 		t.Fatalf("new user %+v", u)
 	}
+	// Created straight into the group fine-grained permissions confine the client to.
+	if !slices.Equal(u.Groups, []string{"/nebula-provisioned"}) {
+		t.Fatalf("new user groups %v", u.Groups)
+	}
 	if !slices.Equal(kc.Emails, []string{u.ID}) || !slices.Equal(kc.Actions[0], []string{"VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"}) ||
 		kc.Lifespans[0] != "259200" || kc.ClientIDs[0] != "nebula-web" {
 		t.Fatalf("email %v %v %v %v", kc.Emails, kc.Actions, kc.Lifespans, kc.ClientIDs)
