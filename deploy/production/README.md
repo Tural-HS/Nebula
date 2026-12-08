@@ -208,35 +208,33 @@ artırılmalıdır (brauzer keşi 30 gün).
    lazım deyil: workspace sahibi/admini Nebula-da dəvət edəndə "Hesabı yoxdursa, giriş hesabı yarat" seçir, Nebula hesabı
    yaradır, Keycloak isə parol + OTP linki göndərir. Mövcud hesablar heç vaxt dəyişdirilmir; özünüqeydiyyat bağlı qalır.
    Workspace-i **istənilən** daxil olmuş istifadəçi yarada bilər, ona görə funksiya **yalnız operatorun adını çəkdiyi
-   workspace-lərdə** işləyir (`NEBULA_KEYCLOAK_PROVISION_WORKSPACES`, 4-cü bənd).
+   workspace-lərdə** işləyir (`NEBULA_KEYCLOAK_PROVISION_WORKSPACES`, 3-cü bənd).
    1. **Əvvəlcə SMTP (addım 4).** Keycloak linki **öz** SMTP-si ilə göndərir (Nebula-nın `NEBULA_SMTP_*`-i ilə yox).
       `nebula` realm → Realm settings → Email: host, port, From, şifrələmə, autentifikasiya → **Test connection** uğurlu olmalıdır
       (test məktubu girdiyiniz admin istifadəçinin emailinə gedir — emaili olmalıdır). SMTP olmadan Nebula hesabı yaradır,
       amma link getmir: dəvətdə "Parol linki göndərilmədi" və bu addımın izahı görünür; SMTP düzələndən sonra admin
       "Hesab məktubunu göndər" basır (ikinci hesab yaranmır).
-   1a. **User profile atributu `nebula_provisioned`.** Nebula yaratdığı hesabı bu atributla (`true`) işarələyir ki, ID-ni
-      qeyd edə bilmədiyi halda (DB xətası, cavabdan əvvəl timeout) təkrar cəhd hesabı tanısın. Realm 2026-11-25-dən sonra
-      şablondan yaradılıbsa atribut var. Əks halda: `nebula` realm → Realm settings → **User profile** → Create attribute:
-      Name `nebula_provisioned`, Display name `Nebula provisioned`, *Required* off, **Who can view: Admin**, **Who can edit:
-      Admin** (User seçilməsin — istifadəçi öz hesabını işarələyə bilməməlidir), Validator `pattern` = `^true$` → Create.
-      Atribut elan edilməsə Keycloak onu **səssizcə atır**: hər şey işləyir, amma uğursuz qeyddən sonra təkrar cəhd hesabı
-      "başqasının" sayır və link göndərmir (bərpa: Keycloak-da həmin istifadəçiyə *Send email: Update password*).
-   2. **Client.** Realm 2026-11-25-dən sonra şablondan yaradılıbsa `nebula-provisioner` artıq var — 3-cü bəndə keçin. Əks halda
-      admin konsolda (SSH tunel), `nebula` realm → Clients → Create client:
-      - Client ID `nebula-provisioner`; **Client authentication: On**; Authentication flow-da **yalnız** *Service accounts roles*
-        (Standard flow, Direct access grants, OAuth 2.0 Device, CIBA — söndürülmüş); redirect URI və web origin boş → Save.
-      - **Service accounts roles** → Assign role → *Filter by clients* → `realm-management`: **yalnız** `manage-users` və
-        `view-users`. Başqa rol (xüsusilə `realm-admin`, `manage-realm`, `manage-clients`, `impersonation`) vermirik;
-        `default-roles-nebula` varsa silin.
-      - Client scopes → `nebula-provisioner-dedicated` → Scope: **Full scope allowed: Off**, sonra Assign role →
-        `realm-management` `manage-users`, `view-users`. Client scopes tabında Default olaraq **yalnız** `basic` və `kc-admin-api` qalsın (`kc-admin-api` olmadan admin API `401` qaytarır — token-də `aud` yoxdur).
-      - `master` realm-da heç nə yaratmırıq və dəyişmirik.
-   3. **Sirr faylı.** Clients → `nebula-provisioner` → Credentials → Client secret → kopyalayın. Serverdə (sirr ekranda və
-      shell tarixçəsində qalmır; mövcud qurulumda fayl yoxdursa əvvəlcə `sudo ./scripts/gen-secrets.sh` onu boş yaradır):
+   2. **Keycloak tərəfi — bir skript.** Atribut, qrup, client, minimal hüquqlar və sirr faylı (ADR-0046, 2026-12-08 yeniləməsi):
       ```bash
-      read -rs s && printf '%s' "$s" | sudo tee /etc/nebula/secrets/nebula_keycloak_provisioner_secret >/dev/null; unset s
+      sudo ./scripts/keycloak-provisioner.sh
       ```
-   4. **Yandırmaq.** Əvvəlcə workspace-in özü mövcud olmalıdır (sahibi onu yaradıb). `.env`-də
+      Skript `master` realm-da **müvəqqəti** admin service account yaradır (təsadüfi sirr, heç yerdə göstərilmir), `kcadm`
+      ilə aşağıdakıları qurur və sonda müvəqqəti hesabı silir. Idempotentdir — realm bərpasından sonra və ya şübhədə yenidən
+      işlədin:
+      - user profile atributu `nebula_provisioned` (view/edit yalnız **admin**, validator `^true$`) — atribut elan edilməsə
+        Keycloak onu səssizcə atır;
+      - qrup **`nebula-provisioned`** — Nebula yaratdığı hər hesabı yaradılış sorğusunda bu qrupa salır;
+      - client `nebula-provisioner`: yalnız service account, Default client scope-lar yalnız `basic` + `kc-admin-api`
+        (`kc-admin-api` olmadan admin API `401` qaytarır), `fullScopeAllowed: false`;
+      - service account-un realm-management rolu **yalnız `view-users`** (email ilə hesab axtarışı); `manage-users` və
+        `default-roles-nebula` götürülür;
+      - **fine-grained admin permissions v2** (`adminPermissionsEnabled`): client yalnız `nebula-provisioned` qrupunun
+        üzvlərini görür/idarə edir və hesabı yalnız bu qrupa yarada bilər. Qrupdan kənar hesabın parolunu sıfırlaya, ona
+        məktub göndərə, onu söndürə və ya qrupa sala **bilmir** (403);
+      - bu dəyişiklikdən əvvəl Nebula-nın yaratdığı hesablar (`nebula_provisioned=true`) qrupa salınır;
+      - sirr faylı yoxdursa və ya boşdursa, client sirri `/etc/nebula/secrets/nebula_keycloak_provisioner_secret`-ə yazılır.
+      `master` realm-da müvəqqəti client-dən başqa heç nə yaradılmır və dəyişmir.
+   3. **Yandırmaq.** Əvvəlcə workspace-in özü mövcud olmalıdır (sahibi onu yaradıb). `.env`-də
       `NEBULA_KEYCLOAK_ADMIN_URL=http://keycloak:8080` (daxili compose ünvanı; Caddy `/admin`-i ictimai bağlayır, ona görə
       ictimai `https://auth…` ünvanı işləməz) və `NEBULA_KEYCLOAK_PROVISION_WORKSPACES=<slug>[,<slug>…]` — hesab yarada
       biləcək workspace-lərin slug-ları (URL-dəki `/w/<slug>`). Boşdursa funksiya **hər yerdə** söndürülüb. Mövcud olmayan
@@ -250,20 +248,21 @@ artırılmalıdır (brauzer keşi 30 gün).
       ```
       (Bu funksiyanı daşıyan image artıq deploy olunmalıdır; bu addım yalnız konfiqurasiyanı dəyişir.) Nebula startda konfiqurasiyanı yoxlayır (URL var, sirr boşdursa, realm `master`-dirsə, issuer `…/realms/<realm>`
       deyilsə, slug formatı səhvdirsə və ya URL olmadan workspace siyahısı verilibsə başlamır).
-   5. **Yoxlama.** Nebula → Ayarlar → Üzvlər: "Hesabı yoxdursa, giriş hesabı yarat" görünür. Nəzarət etdiyiniz yeni ünvana
+   4. **Yoxlama.** Nebula → Ayarlar → Üzvlər: "Hesabı yoxdursa, giriş hesabı yarat" görünür. Nəzarət etdiyiniz yeni ünvana
       dəvət → dəvət sətrində "Giriş hesabı hazırdır"; poçtda Keycloak məktubu (parol + OTP) və Nebula dəvəti. Admin-ə və
       workspace audit log-una hesabın əvvəldən olub-olmadığı **göstərilmir** (eyni status); fərq yalnız Nebula server
       logunda (`keycloak account attempt`, `outcome`/`created`, email-siz) və Keycloak-da: Realm settings → Events → Admin
       events-də `CREATE USER` service account `service-account-nebula-provisioner` adı ilə. Siyahıda olmayan workspace-də
       seçim görünmür, API `409 account_provisioning_disabled` qaytarır.
       Xəta kodları: `idp_unauthorized` — sirr və ya rollar səhvdir; `idp_unavailable` — URL/şəbəkə; `idp_email_failed` — SMTP.
-   6. **Rotasiya** (ən azı ildə bir dəfə və hər şübhədə): Credentials → *Regenerate* → 3-cü bənd → `docker compose up -d nebula`.
+   5. **Rotasiya** (ən azı ildə bir dəfə və hər şübhədə): `sudo ./scripts/keycloak-provisioner.sh --rotate` → `docker compose up -d nebula`.
       Köhnə sirr dərhal işləməz olur. **Söndürmək:** `.env`-də `NEBULA_KEYCLOAK_PROVISION_WORKSPACES=` (bir workspace üçün:
       onu siyahıdan çıxarın) və ya `NEBULA_KEYCLOAK_ADMIN_URL=` + yenidən deploy; təcili halda Keycloak-da client-i *Disable*
       edin. Dəvəti ləğv etmək Keycloak hesabını **silmir** — lazımdırsa admin konsolda əl ilə silin.
 
-   > Bu sirr praktiki olaraq `nebula` realm-ın **istifadəçi admini**dir (`manage-users` ilə istənilən realm istifadəçisinin
-   > parolu sıfırlana bilər). Yalnız sirr faylında saxlayın, heç vaxt `.env`-ə, chat-a və ya tiketə yazmayın.
+   > Bu sirr realm-dakı **bütün** istifadəçiləri görə bilir (`view-users`), amma yalnız `nebula-provisioned` qrupunun
+   > üzvlərini idarə edir. Skript işlədilməyibsə (köhnə qurulum, `manage-users`) istənilən istifadəçinin parolunu sıfırlaya
+   > bilər. Yalnız sirr faylında saxlayın, heç vaxt `.env`-ə, chat-a və ya tiketə yazmayın.
 
 Brute-force qoruması açıqdır (5 səhv → artan gözləmə, maks. 15 dəq), access token 5 dəq, SSO idle 30 dəq, maks. 10 saat, refresh token rotasiyası.
 

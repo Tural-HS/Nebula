@@ -155,6 +155,7 @@
       }
     ]
   },
+  "groups": [{ "name": "nebula-provisioned" }],
   "clientScopeMappings": {
     "realm-management": [{ "client": "nebula-provisioner", "roles": ["manage-users", "view-users"] }]
   },
