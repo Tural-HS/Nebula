@@ -74,3 +74,22 @@ export function parseDraft(kind: InlineKind, s: string): FieldValue | undefined 
   return v;
 }
 
+
+/**
+ * Where a URL or e-mail cell links to, or null for anything else. Only
+ * http(s) web links and mailto: are followed: a stored "javascript:" or
+ * "data:" value stays plain text, so a cell can never run script.
+ */
+export function cellHref(def: Pick<FieldDefinition, "type"> | undefined, v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s) return null;
+  if (def?.type === "email") return /^[^\s@/:?&#]+@[^\s@/?&#]+$/.test(s) ? `mailto:${s}` : null;
+  if (def?.type !== "url") return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
