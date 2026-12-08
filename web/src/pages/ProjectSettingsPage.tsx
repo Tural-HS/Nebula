@@ -18,6 +18,7 @@ import { ta } from "../i18n-admin";
 import { tf } from "../i18n-forms";
 import { tp } from "../i18n-project";
 import { useConfirm } from "../components/confirm-context";
+import { errorText } from "../lib/errors";
 
 export function ProjectSettingsPage() {
   const { ws = "", project = "" } = useParams();
@@ -139,12 +140,12 @@ function Members({ ws, project }: { ws: string; project: Project }) {
   const add = useMutation({
     mutationFn: (userID: string) => api<undefined>("PUT", path`/workspaces/${ws}/projects/${project.key}/members/${userID}`),
     onSuccess: () => { setPick(""); void refresh(); },
-    onError: () => { toast("error", t.errorGeneric); },
+    onError: (e) => { toast("error", errorText(e)); },
   });
   const remove = useMutation({
     mutationFn: (userID: string) => api<undefined>("DELETE", path`/workspaces/${ws}/projects/${project.key}/members/${userID}`),
     onSuccess: () => void refresh(),
-    onError: () => { toast("error", t.errorGeneric); },
+    onError: (e) => { toast("error", errorText(e)); },
   });
 
   if (members.isPending || all.isPending) return <Spinner />;

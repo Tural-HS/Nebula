@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { terr } from "../i18n-errors";
 // Thin, typed fetch wrapper around the Nebula REST API (same origin: /api/v1).
 
 export class ApiError extends Error {
@@ -8,13 +8,17 @@ export class ApiError extends Error {
   /** Seconds the server asked us to wait (Retry-After on 429/503), if any. */
   readonly retryAfter: number | undefined;
 
-  constructor(status: number, code: string, message: string, field?: string, retryAfter?: number) {
+  /** The server's own wording (English), kept for logs and support; `message` is for people. */
+  readonly detail: string | undefined;
+
+  constructor(status: number, code: string, message: string, field?: string, retryAfter?: number, detail?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.field = field;
     this.retryAfter = retryAfter;
+    this.detail = detail;
   }
 
   get isConflict(): boolean {
@@ -46,13 +50,46 @@ export async function parseError(res: Response): Promise<ApiError> {
     // non-JSON error (proxy, gateway): fall back to the status line
   }
   const code = body.error?.code ?? `http_${String(res.status)}`;
-  return new ApiError(
-    res.status,
-    code,
-    t.errorCodes[code] ?? body.error?.message ?? (res.statusText || "request failed"),
-    body.error?.field,
-    parseRetryAfter(res.headers.get("Retry-After")),
-  );
+  const retryAfter = parseRetryAfter(res.headers.get("Retry-After"));
+  return new ApiError(res.status, code, describeError(res.status, code, body.error?.message, retryAfter), body.error?.field, retryAfter, body.error?.message);
+}
+
+const CODES: Readonly<Record<string, string>> = terr.codes;
+const STATUS: Readonly<Record<number, string>> = terr.status;
+/** Codes whose server message ends in a list the person needs (": Ödədi, Portal"). */
+const LISTS = new Set(["close_lock", "complete_requires"]);
+
+/**
+ * The text people see for a failed request (every screen shows err.message):
+ * a translation of the server's code says what happened and what to do; a
+ * code we do not know yet falls back to the status, with the server's detail
+ * for input errors (only the server knows which value it refused). Server
+ * errors (5xx) never show internals.
+ */
+export function describeError(status: number, code: string, serverMessage: string | undefined, retryAfter?: number): string {
+  const detail = serverMessage?.trim() ?? "";
+  let text = CODES[code];
+  if (text !== undefined) {
+    const cut = detail.lastIndexOf(": ");
+    if (LISTS.has(code) && cut > 0 && cut + 2 < detail.length) text = terr.withDetail(text, detail.slice(cut + 2));
+  } else if (status >= 500) {
+    text = STATUS[status] ?? STATUS[500] ?? "";
+  } else {
+    const base = STATUS[status] ?? STATUS[400] ?? "";
+    text = detail ? terr.withDetail(base, detail) : base;
+  }
+  if (retryAfter !== undefined && retryAfter > 0 && (status === 429 || status === 503)) text = `${text} ${terr.retryIn(retryAfter)}`;
+  return text;
+}
+
+/** fetch, with a lost connection reported as an ApiError people can read. */
+async function send(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiError(0, "network", terr.network, undefined, undefined, e instanceof Error ? e.message : undefined);
+  }
 }
 
 /** Retry-After in delta-seconds form; the HTTP-date form is not used by our API. */
@@ -68,7 +105,7 @@ export async function api<T>(method: string, path: string, body?: unknown, fetch
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
-  const res = await fetchImpl("/api/v1" + path, {
+  const res = await send(fetchImpl, "/api/v1" + path, {
     method,
     headers,
     body: body === undefined ? null : JSON.stringify(body),
@@ -102,7 +139,7 @@ export async function apiUpload(
   const headers: Record<string, string> = { Accept: "application/json" };
   const token = await tokenProvider();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetchImpl("/api/v1" + path, { method: "POST", headers, body: form, credentials: "omit" });
+  const res = await send(fetchImpl, "/api/v1" + path, { method: "POST", headers, body: form, credentials: "omit" });
   if (res.status === 401) onUnauthorized();
   if (!res.ok && !bodyOn.includes(res.status)) throw await parseError(res);
   return { status: res.status, body: (await res.json()) as unknown };
@@ -117,7 +154,7 @@ export async function apiBlob(path: string, fetchImpl: typeof fetch = fetch): Pr
   const headers: Record<string, string> = {};
   const token = await tokenProvider();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetchImpl("/api/v1" + path, { headers, credentials: "omit" });
+  const res = await send(fetchImpl, "/api/v1" + path, { headers, credentials: "omit" });
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw await parseError(res);
   return res.blob();
@@ -132,7 +169,7 @@ export async function apiGetFile(path: string, fetchImpl: typeof fetch = fetch):
   const headers: Record<string, string> = {};
   const token = await tokenProvider();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetchImpl("/api/v1" + path, { headers, credentials: "omit" });
+  const res = await send(fetchImpl, "/api/v1" + path, { headers, credentials: "omit" });
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw await parseError(res);
   return { blob: await res.blob(), disposition: res.headers.get("Content-Disposition") };
@@ -151,7 +188,7 @@ export async function apiPostBlob(
   const headers: Record<string, string> = { Accept: "application/zip, application/json", "Content-Type": "application/json" };
   const token = await tokenProvider();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetchImpl("/api/v1" + path, { method: "POST", headers, body: JSON.stringify(body), credentials: "omit" });
+  const res = await send(fetchImpl, "/api/v1" + path, { method: "POST", headers, body: JSON.stringify(body), credentials: "omit" });
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw await parseError(res);
   return { blob: await res.blob(), disposition: res.headers.get("Content-Disposition"), headers: res.headers };

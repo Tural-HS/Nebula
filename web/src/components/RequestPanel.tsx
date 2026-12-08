@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { useItemRequest, useSetRequestMessage } from "../api/forms";
-import { t } from "../i18n";
 import { tf } from "../i18n-forms";
 import { formatDateTime } from "../lib/format";
 import { useToast } from "./toast-context";
 import { Button, FieldError } from "./ui";
+import { errorText } from "../lib/errors";
 
 /**
  * The submission behind a form-created item (ADR-0032), for the team: who
@@ -61,7 +61,7 @@ function MessageEditor({ ws, project, n, initial }: { ws: string; project: strin
         onClick={() => {
           save.mutate(text.trim() === "" ? null : text, {
             onSuccess: () => { toast("success", tf.messageSaved); },
-            onError: () => { toast("error", t.errorGeneric); },
+            onError: (e) => { toast("error", errorText(e)); },
           });
         }}
       >

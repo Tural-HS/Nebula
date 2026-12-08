@@ -208,8 +208,9 @@ export function FieldError({ error, field }: { error: unknown; field?: string })
   if (field && error.field !== field) return null;
   return (
     <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
-      {error.field ? `${error.field}: ` : ""}
-      {error.message}
+      {/* Under its own field: the server's specific reason; elsewhere the
+          localized sentence (ADR-0094). Never the raw key ("fields.amount"). */}
+      {field ? (error.detail ?? error.message) : error.message}
     </p>
   );
 }

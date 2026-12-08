@@ -35,6 +35,7 @@ import { WorkflowSteps } from "../components/WorkflowSteps";
 import { tlg } from "../i18n-ledger";
 import { tm } from "../i18n-mobile";
 import { Popover } from "./ViewTools";
+import { errorText } from "../lib/errors";
 
 /** Width at which the panel stops being modal (Tailwind lg). */
 const WIDE = "(min-width: 1024px)";
@@ -212,7 +213,9 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
       toast("error", approvalErrorText(err));
       void qc.invalidateQueries({ queryKey: keys.item(ws, project, item.number) });
     } else if (err instanceof ApiError && err.isConflict) {
-      toast("error", t.conflict);
+      // Only version_conflict means "someone else changed it"; other 409s
+      // (close_lock, complete_requires, archived…) say their own reason.
+      toast("error", err.code === "version_conflict" ? t.conflict : err.message);
       void qc.invalidateQueries({ queryKey: keys.item(ws, project, item.number) });
     } else if (err instanceof ApiError && err.field === "status_id") {
       toast("error", t.transitionNotAllowed);
@@ -301,7 +304,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
                   toast("success", t.deleted);
                   onClose();
                 },
-                onError: () => { toast("error", t.errorGeneric); },
+                onError: (e) => { toast("error", errorText(e)); },
               });
             }}
           >

@@ -64,7 +64,7 @@ function FillIn({ form, maxFileBytes }: { form: PublicForm; maxFileBytes: number
       }
       const key = valueKey(e.field);
       if (e.status === 422 && key && form.fields.some((f) => f.key === key)) {
-        setErrors({ [key]: e.message });
+        setErrors({ [key]: e.detail ?? e.message }); // under the field: the specific reason
         setShowSummary((n) => n + 1);
         return;
       }

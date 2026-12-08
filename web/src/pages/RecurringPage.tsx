@@ -15,6 +15,7 @@ import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
 import { describeSchedule, renderTitle, WEEKDAYS } from "../lib/recurrence";
 import { useConfirm } from "../components/confirm-context";
+import { errorText } from "../lib/errors";
 
 export function RecurringPage() {
   const { ws = "", project = "" } = useParams();
@@ -110,7 +111,7 @@ function RuleRow({ rule, assignee, isAdmin, onEdit, ws, project }: {
               variant="ghost"
               className="text-red-600"
               onClick={() => {
-                void confirm({ title: t.areYouSure, body: tr.confirmDelete, action: t.delete, danger: true }).then((ok) => { if (ok) rapi.remove.mutate(rule.id, { onError: () => { toast("error", t.errorGeneric); } }); });
+                void confirm({ title: t.areYouSure, body: tr.confirmDelete, action: t.delete, danger: true }).then((ok) => { if (ok) rapi.remove.mutate(rule.id, { onError: (e) => { toast("error", errorText(e)); } }); });
               }}
             >
               {t.delete}
