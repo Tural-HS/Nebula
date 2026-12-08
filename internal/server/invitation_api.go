@@ -28,6 +28,10 @@ func (a *api) invitationAdminRoutes(r chi.Router) {
 func (a *api) invitationPublicRoutes(r chi.Router) {
 	r.Post("/invitations/preview", a.previewInvitation)
 	r.Post("/invitations/accept", a.acceptInvitation)
+	// The caller's own pending invitations, found by their verified email, so a
+	// person who signs in without the emailed link still sees them (home page).
+	r.Get("/me/invitations", a.listMyInvitations)
+	r.Post("/me/invitations/{invitationID}/accept", a.acceptMyInvitation)
 }
 
 // acceptURL builds the email link; it fails closed without a public URL so a
@@ -166,6 +170,28 @@ func (a *api) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "invitation_email_mismatch", msg)
 		return
 	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workspace": slug})
+}
+
+func (a *api) listMyInvitations(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.MyInvitations(r.Context(), principal(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"invitations": nonNil(list)})
+}
+
+func (a *api) acceptMyInvitation(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.uuidParam(w, r, "invitationID")
+	if !ok {
+		return
+	}
+	slug, err := a.store.AcceptMyInvitation(r.Context(), id, principal(r))
 	if err != nil {
 		a.fail(w, r, err)
 		return

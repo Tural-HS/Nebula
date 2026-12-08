@@ -280,6 +280,12 @@ func pendingInvitation(ctx context.Context, q querier, token string, forUpdate b
 	if !ok {
 		return invitationRow{}, ErrNotFound
 	}
+	return findInvitation(ctx, q, forUpdate, "i.token_hash = $1", hash)
+}
+
+// findInvitation loads the one not-revoked invitation matching cond (with
+// args) and reports why it cannot be used: used, archived workspace, expired.
+func findInvitation(ctx context.Context, q querier, forUpdate bool, cond string, args ...any) (invitationRow, error) {
 	lock := ""
 	if forUpdate {
 		lock = " FOR UPDATE OF i"
@@ -290,7 +296,7 @@ func pendingInvitation(ctx context.Context, q querier, token string, forUpdate b
 		FROM workspace_invitations i
 		JOIN workspaces w ON w.id = i.workspace_id
 		LEFT JOIN users u ON u.id = i.invited_by
-		WHERE i.token_hash = $1 AND i.revoked_at IS NULL`+lock, hash).
+		WHERE `+cond+` AND i.revoked_at IS NULL`+lock, args...).
 		Scan(&r.id, &r.wsID, &r.email, &r.role, &r.slug, &r.wsName, &r.inviter, &r.expired, &r.accepted, &r.archived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return invitationRow{}, ErrNotFound
@@ -337,14 +343,74 @@ func (s *Store) PreviewInvitation(ctx context.Context, token string, who auth.Pr
 // valid and their IdP-verified email is the invited address. Returns the
 // workspace slug.
 func (s *Store) AcceptInvitation(ctx context.Context, token string, who auth.Principal) (string, error) {
+	return s.acceptInvitation(ctx, who, func(tx pgx.Tx) (invitationRow, error) {
+		r, err := pendingInvitation(ctx, tx, token, true)
+		if err == nil && (!who.EmailVerified || !strings.EqualFold(who.Email, r.email)) {
+			err = ErrInvitationEmailMismatch
+		}
+		return r, err
+	})
+}
+
+// MyInvitation is a pending invitation to the signed-in user's own verified
+// email address, listed on the home page so the emailed link is not the only
+// way in (a person who signs in directly would otherwise see no workspace).
+type MyInvitation struct {
+	ID            uuid.UUID `json:"id"`
+	WorkspaceSlug string    `json:"workspace_slug"`
+	WorkspaceName string    `json:"workspace_name"`
+	Role          string    `json:"role"`
+	InvitedBy     string    `json:"invited_by"`
+	ExpiresAt     time.Time `json:"expires_at"`
+}
+
+// MyInvitations lists the usable invitations to the caller's IdP-verified
+// email: not accepted, revoked or expired, in a live workspace they are not a
+// member of. An unverified email sees none, exactly as it could accept none.
+func (s *Store) MyInvitations(ctx context.Context, who auth.Principal) ([]MyInvitation, error) {
+	if !who.EmailVerified || who.Email == "" {
+		return []MyInvitation{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT i.id, w.slug, w.name, i.role, coalesce(u.display_name, ''), i.expires_at
+		FROM workspace_invitations i
+		JOIN workspaces w ON w.id = i.workspace_id
+		LEFT JOIN users u ON u.id = i.invited_by
+		WHERE i.email = lower($1) AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+		  AND w.archived_at IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = i.workspace_id AND m.user_id = $2)
+		ORDER BY i.created_at DESC, i.id`, who.Email, who.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (MyInvitation, error) {
+		var m MyInvitation
+		return m, r.Scan(&m.ID, &m.WorkspaceSlug, &m.WorkspaceName, &m.Role, &m.InvitedBy, &m.ExpiresAt)
+	})
+}
+
+// AcceptMyInvitation accepts an invitation by id instead of token. The
+// invitation must be addressed to the caller's IdP-verified email; any other
+// id is ErrNotFound, so ids of other people's invitations reveal nothing.
+// Possession of the token adds nothing here: the token only ever proved
+// access to that mailbox, and the verified email already does (ADR-0016).
+func (s *Store) AcceptMyInvitation(ctx context.Context, id uuid.UUID, who auth.Principal) (string, error) {
+	if !who.EmailVerified || who.Email == "" {
+		return "", ErrNotFound
+	}
+	return s.acceptInvitation(ctx, who, func(tx pgx.Tx) (invitationRow, error) {
+		// Someone else's invitation is not found, whatever its state.
+		return findInvitation(ctx, tx, true, "i.id = $1 AND i.email = lower($2)", id, who.Email)
+	})
+}
+
+// acceptInvitation adds the caller to the invitation's workspace; load finds
+// and checks the invitation (locked) inside the transaction.
+func (s *Store) acceptInvitation(ctx context.Context, who auth.Principal, load func(pgx.Tx) (invitationRow, error)) (string, error) {
 	var slug string
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		r, err := pendingInvitation(ctx, tx, token, true)
+		r, err := load(tx)
 		if err != nil {
 			return err
-		}
-		if !who.EmailVerified || !strings.EqualFold(who.Email, r.email) {
-			return ErrInvitationEmailMismatch
 		}
 		slug = r.slug
 		tag, err := tx.Exec(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)

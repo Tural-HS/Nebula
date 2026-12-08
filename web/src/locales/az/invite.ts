@@ -2,6 +2,7 @@
 export const ti = {
   title: "Workspace dəvəti",
   invitedBy: (who: string, ws: string, role: string) => `${who} sizi "${ws}" workspace-inə ${role} kimi dəvət edib.`,
+  pendingTitle: "Sizi gözləyən dəvətlər",
   accept: "Qəbul et",
   accepted: "Xoş gəlmisiniz!",
   alreadyMember: "Siz artıq bu workspace-in üzvüsünüz.",

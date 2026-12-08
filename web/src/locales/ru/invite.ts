@@ -4,6 +4,7 @@ import type { Messages } from "../../i18n/locale";
 export const ti = {
   title: "Приглашение в рабочее пространство",
   invitedBy: (who: string, ws: string, role: string) => `${who} приглашает вас в рабочее пространство «${ws}» с ролью «${role}».`,
+  pendingTitle: "Ожидающие вас приглашения",
   accept: "Принять",
   accepted: "Добро пожаловать!",
   alreadyMember: "Вы уже участник этого рабочего пространства.",
