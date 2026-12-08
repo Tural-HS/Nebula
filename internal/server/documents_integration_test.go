@@ -1,0 +1,321 @@
+package server
+
+// Document templates (ADR-0092). Synthetic people: alice owner, bob guest,
+// carol member (prepares documents), eve member outside the private
+// document project, erin member (approves). Names and numbers are made up.
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http/httptest"
+	"net/textproto"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	docTemplates = "/api/v1/workspaces/acme/document-templates"
+	docItems     = "/api/v1/workspaces/acme/projects/DOC/items"
+	sigBytes     = "FAKE-SIGNATURE-JPEG"
+)
+
+// testTemplate is a minimal .docx with placeholders and one signature image.
+func testTemplate(t *testing.T, body string) []byte {
+	t.Helper()
+	doc := `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w" xmlns:r="r" xmlns:wp="wp" xmlns:a="a"><w:body>` + body +
+		`<w:p><w:r><w:drawing><wp:anchor><wp:docPr id="1" name="Imza" descr="nebula:signature"/><a:blip r:embed="rId9"/></wp:anchor></w:drawing></w:r></w:p>` +
+		`</w:body></w:document>`
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range map[string]string{
+		"[Content_Types].xml":          `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`,
+		"word/document.xml":            doc,
+		"word/_rels/document.xml.rels": `<Relationships><Relationship Id="rId9" Target="media/image1.jpg"/></Relationships>`,
+		"word/media/image1.jpg":        sigBytes,
+	} {
+		w, _ := zw.Create(name)
+		_, _ = io.WriteString(w, content)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+const poaBody = `<w:p><w:r><w:t xml:space="preserve">№ KOD </w:t></w:r><w:r><w:t>{{field.phone | phone_local}}</w:t></w:r></w:p>` +
+	`<w:p><w:r><w:t>{{field.full_name | upper}} / {{field.dl_number}} / {{field.plate}}</w:t></w:r></w:p>` +
+	`<w:p><w:r><w:t>{{field.issue_date}} – {{field.valid_until}} ({{key}})</w:t></w:r></w:p>`
+
+func (e *attachEnv) sendTemplate(token, method, path string, config map[string]any, name string, data []byte) resp {
+	e.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if config != nil {
+		b, _ := json.Marshal(config)
+		_ = mw.WriteField("config", string(b))
+	}
+	hdr := textproto.MIMEHeader{}
+	hdr.Set("Content-Disposition", `form-data; name="file"; filename="`+name+`"`)
+	hdr.Set("Content-Type", "application/octet-stream")
+	pw, _ := mw.CreatePart(hdr)
+	_, _ = pw.Write(data)
+	_ = mw.Close()
+	req := httptest.NewRequestWithContext(e.t.Context(), method, path, &buf)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	r := resp{Status: rec.Code, Raw: rec.Body.String()}
+	_ = json.Unmarshal(rec.Body.Bytes(), &r.Body)
+	return r
+}
+
+// docxText returns word/document.xml and the signature image of a download.
+func docxText(t *testing.T, b []byte) (doc, sig string) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatalf("not a zip: %v", err)
+	}
+	for _, f := range zr.File {
+		rc, _ := f.Open()
+		body, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		switch f.Name {
+		case "word/document.xml":
+			doc = string(body)
+		case "word/media/image1.jpg":
+			sig = string(body)
+		}
+	}
+	return doc, sig
+}
+
+func (e *attachEnv) docSetup() (cfg map[string]any, todo, inProgress, done string) {
+	e.t.Helper()
+	wf, todo, inProgress, done := e.approvalSetup() // alice, bob, carol, eve, erin
+	for _, f := range []struct{ key, typ string }{
+		{"full_name", "text"}, {"phone", "text"}, {"dl_number", "text"}, {"plate", "text"},
+		{"issue_date", "date"}, {"valid_until", "date"},
+	} {
+		e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": f.key, "name": f.key, "type": f.typ})
+	}
+	wfID := wf["id"].(string)
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/item-types", map[string]any{"key": "driver", "name": "Sürücü", "workflow_id": wfID})
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/item-types", map[string]any{"key": "poa", "name": "Etibarnamə", "workflow_id": wfID})
+	for typ, keys := range map[string][]string{
+		"task":   {"full_name", "phone", "dl_number", "plate"},
+		"driver": {"full_name", "phone", "dl_number"},
+		"poa":    {"full_name", "phone", "dl_number", "plate", "issue_date", "valid_until"},
+	} {
+		for _, k := range keys {
+			e.must(200, "alice", "PUT", bindPath(typ, k), map[string]any{"required": false})
+		}
+	}
+	e.must(200, "alice", "PUT", policyPath(wf, done), map[string]any{"min_approvals": 1, "approver_user_ids": []string{e.userID("erin")},
+		"reapprove_on_change": true})
+	// The document project is private: carol and erin are in it, eve is not.
+	e.must(201, "alice", "POST", projectsPath, map[string]any{"key": "DOC", "name": "Etibarnamələr", "visibility": "private"})
+	for _, u := range []string{"carol", "erin"} {
+		e.must(204, "alice", "PUT", projectsPath+"/DOC/members/"+e.userID(u), map[string]any{})
+	}
+	cfg = map[string]any{"name": "Etibarnamə", "project": "DOC", "source_project": "ACME", "type_key": "poa",
+		"copy_fields": []string{"full_name", "phone", "dl_number", "plate"}, "holder_type_key": "driver",
+		"holder_fields": []string{"full_name", "phone", "dl_number"}, "start_field": "issue_date", "end_field": "valid_until",
+		"valid_months": 1, "signed_status_ids": []string{done}, "uploaded_status_id": done}
+	return cfg, todo, inProgress, done
+}
+
+func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
+	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
+	cfg, todo, _, done := e.docSetup()
+	tpl := testTemplate(t, poaBody)
+
+	// Only admins manage templates; bad settings and bad files are refused.
+	if r := e.sendTemplate("carol", "POST", docTemplates, cfg, "poa.docx", tpl); r.Status != 403 {
+		t.Fatalf("member creates a template: %d", r.Status)
+	}
+	with := func(k string, v any) map[string]any {
+		out := map[string]any{}
+		for kk, vv := range cfg {
+			out[kk] = vv
+		}
+		out[k] = v
+		return out
+	}
+	for name, tc := range map[string]struct {
+		cfg  map[string]any
+		file string
+		data []byte
+	}{
+		"unguarded signed status": {with("signed_status_ids", []string{todo}), "poa.docx", tpl},
+		"field not on the type":   {with("copy_fields", []string{"issue_date", "nope"}), "poa.docx", tpl},
+		"dates half set":          {with("valid_months", nil), "poa.docx", tpl},
+		"upload status elsewhere": {with("uploaded_status_id", "01a2b3c4-0000-7000-8000-000000000000"), "poa.docx", tpl},
+		"source is the project":   {with("source_project", "DOC"), "poa.docx", tpl},
+		"unknown field":           {cfg, "poa.docx", testTemplate(t, `<w:p><w:r><w:t>{{field.nope}}</w:t></w:r></w:p>`)},
+		"unknown name":            {cfg, "poa.docx", testTemplate(t, `<w:p><w:r><w:t>{{customer}}</w:t></w:r></w:p>`)},
+		"not docx":                {cfg, "poa.pdf", tpl},
+		"not zip":                 {cfg, "poa.docx", []byte("%PDF-1.7")},
+	} {
+		if r := e.sendTemplate("alice", "POST", docTemplates, tc.cfg, tc.file, tc.data); r.Status != 422 {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	created := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", tpl)
+	if created.Status != 201 || created.Body["signatures"] != 1.0 || len(created.Body["placeholders"].([]any)) != 7 {
+		t.Fatalf("create: %d %s", created.Status, created.Raw)
+	}
+	if strings.Contains(created.Raw, "storage_key") {
+		t.Fatal("the blob key leaks")
+	}
+	templateID := created.Body["id"].(string)
+	if rec := e.download("carol", docTemplates+"/"+templateID+"/file"); rec.Code != 403 {
+		t.Fatalf("member downloads the template (it holds the signature): %d", rec.Code)
+	}
+	if rec := e.download("alice", docTemplates+"/"+templateID+"/file"); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), tpl) {
+		t.Fatalf("admin download: %d", rec.Code)
+	}
+
+	// A lease and its extra driver.
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Müştəri Bir", "fields": map[string]any{
+		"full_name": "Əliyev Vəli Səməd oğlu", "phone": "0501234567", "dl_number": "XX000001", "plate": "00-ZZ-000"}})
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Sürücü İki", "type": "driver", "parent": "ACME-1", "fields": map[string]any{
+		"full_name": "İsmayılova Aygün Rəşid qızı", "phone": "+994 55 765 43 21", "dl_number": "XX000002"}})
+	info := e.must(200, "carol", "GET", items+"/1/documents", nil).Body
+	if len(info["templates"].([]any)) != 1 || len(info["holders"].([]any)) != 1 || info["document"] != nil {
+		t.Fatalf("panel: %v", info)
+	}
+	// eve cannot see the private document project: no templates, and no issuing.
+	if got := e.must(200, "eve", "GET", items+"/1/documents", nil).Body["templates"].([]any); len(got) != 0 {
+		t.Fatalf("eve sees templates of a private project: %v", got)
+	}
+	if r := e.call("eve", "POST", items+"/1/documents", map[string]any{"template_id": templateID}); r.Status != 403 {
+		t.Fatalf("eve issues into a private project: %d %s", r.Status, r.Raw)
+	}
+	if r := e.call("bob", "POST", items+"/1/documents", map[string]any{"template_id": templateID}); r.Status != 403 {
+		t.Fatalf("guest issues: %d", r.Status)
+	}
+	if r := e.call("carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID, "holder": 1}); r.Status != 422 {
+		t.Fatalf("the lease itself as a driver: %d %s", r.Status, r.Raw)
+	}
+
+	// Issue for the driver: holder fields win, the plate comes from the lease.
+	r := e.must(201, "carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID, "holder": 2})
+	item := r.Body["item"].(map[string]any)
+	f := item["fields"].(map[string]any)
+	today := e.wsToday("acme")
+	if item["key"] != "DOC-1" || item["title"] != "Sürücü İki" || f["full_name"] != "İsmayılova Aygün Rəşid qızı" || f["plate"] != "00-ZZ-000" ||
+		f["issue_date"] != today.Format(time.DateOnly) || f["valid_until"] != monthLater(today).Format(time.DateOnly) {
+		t.Fatalf("issued item: %v", item)
+	}
+	if r.Body["draft"] == nil || r.Body["draft_error"] != nil {
+		t.Fatalf("draft: %s", r.Raw)
+	}
+	draft := r.Body["draft"].(map[string]any)
+	rec := e.download("carol", docItems+"/1/attachments/"+draft["id"].(string)+"/content")
+	doc, sig := docxText(t, rec.Body.Bytes())
+	for _, want := range []string{"557654321", "İSMAYILOVA AYGÜN RƏŞİD QIZI / XX000002 / 00-ZZ-000", today.Format("02.01.2006"), "(DOC-1)"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("draft lacks %q:\n%s", want, doc)
+		}
+	}
+	if sig == sigBytes || strings.Contains(doc, "nebula:signature") {
+		t.Fatal("the draft carries the signature")
+	}
+	if links := e.linksOf("carol", items+"/1"); len(links) != 1 || !strings.Contains(links[0], "DOC-1") {
+		t.Fatalf("lease links: %v", links)
+	}
+	if got := e.must(200, "carol", "GET", items+"/1/documents", nil).Body["issued"].([]any); len(got) != 1 {
+		t.Fatalf("issued list: %v", got)
+	}
+
+	// No signature before approval.
+	if r := e.call("carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true}); r.Status != 409 || errCode(r) != "signing_not_allowed" {
+		t.Fatalf("signed before approval: %d %s", r.Status, r.Raw)
+	}
+	req := lastApproval(e.must(201, "carol", "POST", docItems+"/1/approvals", map[string]any{"version": 1, "to_status_id": done}))
+	e.must(200, "erin", "POST", docItems+"/1/approvals/"+req["id"].(string)+"/approve", map[string]any{})
+	panel := e.must(200, "carol", "GET", docItems+"/1/documents", nil).Body["document"].(map[string]any)
+	if panel["signed_allowed"] != true || panel["source"] != "ACME-1" || panel["holder"] != "ACME-2" || panel["uploaded_status_id"] != done {
+		t.Fatalf("document panel after approval: %v", panel)
+	}
+	signed := e.must(201, "carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true}).Body
+	if !strings.Contains(signed["filename"].(string), "imzalı") {
+		t.Fatalf("signed file name: %v", signed["filename"])
+	}
+	rec = e.download("carol", docItems+"/1/attachments/"+signed["id"].(string)+"/content")
+	if _, sig := docxText(t, rec.Body.Bytes()); sig != sigBytes {
+		t.Fatal("the signed document lost its signature")
+	}
+
+	// A change after approval sends it back (ADR-0034): no signature again.
+	cur := e.must(200, "carol", "GET", docItems+"/1", nil).Body
+	e.must(200, "carol", "PATCH", docItems+"/1", map[string]any{"version": cur["version"], "fields": map[string]any{"plate": "00-ZZ-001"}})
+	if r := e.call("carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true}); r.Status != 409 {
+		t.Fatalf("signed after a change: %d %s", r.Status, r.Raw)
+	}
+
+	// Renewal: the next month, from the lease's and driver's current data.
+	e.must(200, "carol", "PATCH", items+"/2", map[string]any{"version": 1, "fields": map[string]any{"dl_number": "XX000003"}})
+	r = e.must(201, "carol", "POST", docItems+"/1/documents/renew", map[string]any{})
+	next := r.Body["item"].(map[string]any)
+	nf := next["fields"].(map[string]any)
+	if next["key"] != "DOC-2" || nf["issue_date"] != f["valid_until"] || nf["dl_number"] != "XX000003" {
+		t.Fatalf("renewal: %v", next)
+	}
+	if r := e.call("carol", "POST", docItems+"/1/documents/renew", map[string]any{}); r.Status != 409 || errCode(r) != "already_renewed" {
+		t.Fatalf("second renewal: %d %s", r.Status, r.Raw)
+	}
+	panel = e.must(200, "carol", "GET", docItems+"/2/documents", nil).Body["document"].(map[string]any)
+	if panel["renewed_from"] != "DOC-1" {
+		t.Fatalf("renewal panel: %v", panel)
+	}
+
+	// The lease holds it itself; a missing value is reported, the item still exists.
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Müştəri Üç", "fields": map[string]any{"full_name": "Üç", "phone": "501112233"}})
+	r = e.must(201, "carol", "POST", items+"/3/documents", map[string]any{"template_id": templateID})
+	de := r.Body["draft_error"].(map[string]any)
+	if r.Body["draft"] != nil || de["code"] != "missing_values" || !strings.Contains(de["message"].(string), "field.dl_number") {
+		t.Fatalf("missing values: %s", r.Raw)
+	}
+	if r := e.call("carol", "POST", docItems+"/3/documents/render", map[string]any{}); r.Status != 422 {
+		t.Fatalf("draft with missing values: %d %s", r.Status, r.Raw)
+	}
+	// An ordinary item is not a document.
+	if r := e.call("carol", "POST", items+"/3/documents/render", map[string]any{}); r.Status != 422 {
+		t.Fatalf("render a non-document: %d %s", r.Status, r.Raw)
+	}
+
+	// Replacing the file purges the old blob only; the live one survives purges.
+	e.sendTemplate("alice", "PUT", docTemplates+"/"+templateID+"/file", nil, "poa-v2.docx", testTemplate(t, poaBody))
+	e.purge()
+	e.must(201, "carol", "POST", docItems+"/2/documents/render", map[string]any{})
+
+	// Archived: nothing new.
+	e.must(200, "alice", "POST", docTemplates+"/"+templateID+"/archive", map[string]any{})
+	if r := e.call("carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID}); r.Status != 422 {
+		t.Fatalf("issue with an archived template: %d %s", r.Status, r.Raw)
+	}
+	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 10 {
+		t.Fatalf("audit events: %d", n)
+	}
+	var orphan int
+	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM document_templates t
+		JOIN attachment_blob_purges p ON p.storage_key = t.storage_key`).Scan(&orphan)
+	if orphan != 0 {
+		t.Fatal("a live template blob is queued for purge")
+	}
+}
+
+// monthLater is one month on, clamped to the month's last day.
+func monthLater(d time.Time) time.Time {
+	first := time.Date(d.Year(), d.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	last := first.AddDate(0, 1, -1).Day()
+	return time.Date(first.Year(), first.Month(), min(d.Day(), last), 0, 0, 0, 0, time.UTC)
+}

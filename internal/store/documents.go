@@ -1,0 +1,1176 @@
+package store
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Tural-HS/Nebula/internal/doctemplate"
+)
+
+// Document templates (ADR-0092): a Word template filled from an item. A
+// template lives in the project its documents land in (an "issued
+// documents" project such as ETB); issuing from a source item (a lease in
+// REY) creates one item there with a snapshot of the source's fields, the
+// chosen holder's fields (the customer or one of the lease's driver
+// subtasks) and the validity dates. The document item is then rendered to a
+// .docx attachment: a draft without the signature images, or, once the item
+// is in an approval-guarded status, the signed version.
+
+const (
+	maxTemplatesPerWorkspace = 50
+	// Placeholders a template may use besides field.<key>.
+	docTitle = "title"
+	docKey   = "key"
+	docToday = "today"
+)
+
+// EventDocumentIssued and EventDocumentRendered are audit events on the
+// document item.
+const (
+	EventDocumentIssued   = "document.issued"
+	EventDocumentRendered = "document.rendered"
+)
+
+// DocumentTemplate is a template and how it issues documents.
+type DocumentTemplate struct {
+	ID               uuid.UUID                 `json:"id"`
+	Name             string                    `json:"name"`
+	ProjectKey       string                    `json:"project"`
+	SourceProjectKey *string                   `json:"source_project"`
+	TypeKey          string                    `json:"type_key"`
+	CopyFields       []string                  `json:"copy_fields"`
+	HolderTypeKey    string                    `json:"holder_type_key"`
+	HolderFields     []string                  `json:"holder_fields"`
+	StartField       string                    `json:"start_field"`
+	EndField         string                    `json:"end_field"`
+	ValidMonths      *int                      `json:"valid_months"`
+	SignedStatusIDs  []uuid.UUID               `json:"signed_status_ids"`
+	UploadedStatusID *uuid.UUID                `json:"uploaded_status_id"`
+	FileName         string                    `json:"file_name"`
+	SizeBytes        int64                     `json:"size_bytes"`
+	SHA256           string                    `json:"sha256"`
+	Placeholders     []doctemplate.Placeholder `json:"placeholders"`
+	Signatures       int                       `json:"signatures"`
+	Archived         bool                      `json:"archived"`
+	CreatedAt        time.Time                 `json:"created_at"`
+	UpdatedAt        time.Time                 `json:"updated_at"`
+
+	projectID  uuid.UUID
+	sourceID   *uuid.UUID
+	storageKey string
+}
+
+// StorageKey is the template's blob key (server use only, never in JSON).
+func (t DocumentTemplate) StorageKey() string { return t.storageKey }
+
+// DocumentTemplateInput configures a template. Projects are given by key.
+type DocumentTemplateInput struct {
+	Name            string      `json:"name"`
+	Project         string      `json:"project"`
+	SourceProject   string      `json:"source_project"`
+	TypeKey         string      `json:"type_key"`
+	CopyFields      []string    `json:"copy_fields"`
+	HolderTypeKey   string      `json:"holder_type_key"`
+	HolderFields    []string    `json:"holder_fields"`
+	StartField      string      `json:"start_field"`
+	EndField        string      `json:"end_field"`
+	ValidMonths     *int        `json:"valid_months"`
+	SignedStatusIDs []uuid.UUID `json:"signed_status_ids"`
+	// UploadedStatusID: where the item goes when its signed PDF is uploaded.
+	UploadedStatusID *uuid.UUID `json:"uploaded_status_id"`
+}
+
+// DocumentTemplateFile is a stored, parsed .docx.
+type DocumentTemplateFile struct {
+	Name         string
+	StorageKey   string
+	Size         int64
+	SHA256       []byte
+	Placeholders []doctemplate.Placeholder
+	Signatures   int
+}
+
+const templateSelect = `SELECT t.id, t.name, p.key, sp.key, t.type_key, t.copy_fields, t.holder_type_key, t.holder_fields,
+	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.file_name, t.size_bytes, t.sha256, t.placeholders,
+	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.project_id, t.source_project_id, t.storage_key
+	FROM document_templates t
+	JOIN projects p ON p.id = t.project_id
+	LEFT JOIN projects sp ON sp.id = t.source_project_id`
+
+func scanTemplate(row pgx.Row) (DocumentTemplate, error) {
+	var t DocumentTemplate
+	var sum []byte
+	err := row.Scan(&t.ID, &t.Name, &t.ProjectKey, &t.SourceProjectKey, &t.TypeKey, &t.CopyFields, &t.HolderTypeKey,
+		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.FileName, &t.SizeBytes, &sum,
+		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.projectID, &t.sourceID, &t.storageKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	t.SHA256 = hex.EncodeToString(sum)
+	return t, err
+}
+
+// ListDocumentTemplates returns the workspace's templates (admins).
+func (s *Store) ListDocumentTemplates(ctx context.Context, wsID uuid.UUID) ([]DocumentTemplate, error) {
+	rows, err := s.pool.Query(ctx, templateSelect+` WHERE t.workspace_id = $1 ORDER BY t.archived_at IS NOT NULL, t.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentTemplate, error) { return scanTemplate(r) })
+}
+
+// GetDocumentTemplate returns one template of the workspace.
+func (s *Store) GetDocumentTemplate(ctx context.Context, wsID, id uuid.UUID) (DocumentTemplate, error) {
+	return scanTemplate(s.pool.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2`, wsID, id))
+}
+
+// templateConfig is a validated input.
+type templateConfig struct {
+	name                 string
+	projectID            uuid.UUID
+	sourceID             *uuid.UUID
+	in                   DocumentTemplateInput
+	typeFields           map[string]string // key → field type, of the document item type
+	holderFieldTypes     map[string]string
+	signedStatusesSorted []uuid.UUID
+}
+
+func projectIDByKey(ctx context.Context, q querier, wsID uuid.UUID, key, field string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id FROM projects WHERE workspace_id = $1 AND key = $2
+		AND archived_at IS NULL AND deletion_requested_at IS NULL`, wsID, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, invalid(field, "no active project %q", key)
+	}
+	return id, err
+}
+
+// typeFieldTypes returns the active fields bound to an item type, by key.
+func typeFieldTypes(ctx context.Context, q querier, wsID uuid.UUID, typeKey, field string) (map[string]string, uuid.UUID, error) {
+	var typeID, workflowID uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id, workflow_id FROM item_types WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL`,
+		wsID, typeKey).Scan(&typeID, &workflowID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, uuid.Nil, invalid(field, "no active item type %q", typeKey)
+	}
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT f.key, f.field_type FROM item_type_fields b JOIN field_definitions f ON f.id = b.field_id
+		WHERE b.item_type_id = $1 AND f.archived_at IS NULL`, typeID)
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	out := map[string]string{}
+	var k, t string
+	_, err = pgx.ForEachRow(rows, []any{&k, &t}, func() error { out[k] = t; return nil })
+	return out, workflowID, err
+}
+
+func uniqueKeys(field string, keys []string, limit int) ([]string, error) {
+	if len(keys) > limit {
+		return nil, invalid(field, "at most %d fields", limit)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		k = strings.TrimSpace(k)
+		if !fieldKeyRe.MatchString(k) {
+			return nil, invalid(field, "%q is not a field key", k)
+		}
+		if seen[k] {
+			return nil, invalid(field, "%q is listed twice", k)
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	return out, nil
+}
+
+func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in DocumentTemplateInput, placeholders []doctemplate.Placeholder) (templateConfig, error) {
+	var c templateConfig
+	var err error
+	if c.name, err = text("name", in.Name, 1, 100); err != nil {
+		return c, err
+	}
+	if c.projectID, err = projectIDByKey(ctx, q, wsID, strings.TrimSpace(in.Project), "project"); err != nil {
+		return c, err
+	}
+	if src := strings.TrimSpace(in.SourceProject); src != "" {
+		id, err := projectIDByKey(ctx, q, wsID, src, "source_project")
+		if err != nil {
+			return c, err
+		}
+		if id == c.projectID {
+			return c, invalid("source_project", "must differ from project")
+		}
+		c.sourceID = &id
+	}
+	in.TypeKey = strings.TrimSpace(in.TypeKey)
+	if in.TypeKey == "" {
+		return c, invalid("type_key", "is required")
+	}
+	var workflowID uuid.UUID
+	if c.typeFields, workflowID, err = typeFieldTypes(ctx, q, wsID, in.TypeKey, "type_key"); err != nil {
+		return c, err
+	}
+	if in.CopyFields, err = uniqueKeys("copy_fields", in.CopyFields, 60); err != nil {
+		return c, err
+	}
+	if in.HolderFields, err = uniqueKeys("holder_fields", in.HolderFields, 30); err != nil {
+		return c, err
+	}
+	for _, list := range []struct {
+		name string
+		keys []string
+	}{{"copy_fields", in.CopyFields}, {"holder_fields", in.HolderFields}} {
+		for _, k := range list.keys {
+			t, ok := c.typeFields[k]
+			if !ok {
+				return c, invalid(list.name, "item type %q does not use field %q", in.TypeKey, k)
+			}
+			if t == FieldFormula {
+				return c, invalid(list.name, "%q is a formula field: it computes itself", k)
+			}
+		}
+	}
+	if c.sourceID == nil && (len(in.CopyFields) > 0 || in.HolderTypeKey != "") {
+		return c, invalid("source_project", "copy_fields and holder_type_key need a source project")
+	}
+	in.HolderTypeKey = strings.TrimSpace(in.HolderTypeKey)
+	if (in.HolderTypeKey == "") != (len(in.HolderFields) == 0) {
+		return c, invalid("holder_fields", "holder_type_key and holder_fields go together")
+	}
+	if in.HolderTypeKey != "" {
+		if c.holderFieldTypes, _, err = typeFieldTypes(ctx, q, wsID, in.HolderTypeKey, "holder_type_key"); err != nil {
+			return c, err
+		}
+	}
+	in.StartField, in.EndField = strings.TrimSpace(in.StartField), strings.TrimSpace(in.EndField)
+	if (in.StartField == "") != (in.EndField == "") || (in.EndField == "") != (in.ValidMonths == nil) {
+		return c, invalid("valid_months", "start_field, end_field and valid_months go together")
+	}
+	if in.ValidMonths != nil {
+		if *in.ValidMonths < 1 || *in.ValidMonths > 120 {
+			return c, invalid("valid_months", "must be 1 to 120")
+		}
+		if in.StartField == in.EndField {
+			return c, invalid("end_field", "must differ from start_field")
+		}
+		for name, k := range map[string]string{"start_field": in.StartField, "end_field": in.EndField} {
+			if c.typeFields[k] != FieldDate {
+				return c, invalid(name, "must be a date field of item type %q", in.TypeKey)
+			}
+			if slices.Contains(in.CopyFields, k) || slices.Contains(in.HolderFields, k) {
+				return c, invalid(name, "%q is set by the dates, not copied", k)
+			}
+		}
+	}
+	if len(in.SignedStatusIDs) > 10 {
+		return c, invalid("signed_status_ids", "at most 10 statuses")
+	}
+	c.signedStatusesSorted = slices.Clone(in.SignedStatusIDs)
+	slices.SortFunc(c.signedStatusesSorted, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	c.signedStatusesSorted = slices.Compact(c.signedStatusesSorted)
+	for _, id := range c.signedStatusesSorted {
+		var inWorkflow, guarded bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statuses WHERE id = $1 AND workflow_id = $2),
+				EXISTS (SELECT 1 FROM approval_policies WHERE status_id = $1)`, id, workflowID).Scan(&inWorkflow, &guarded); err != nil {
+			return c, err
+		}
+		if !inWorkflow {
+			return c, invalid("signed_status_ids", "status %s is not in the workflow of item type %q", id, in.TypeKey)
+		}
+		if !guarded {
+			// The approval is what stands behind the signature (ADR-0092).
+			return c, invalid("signed_status_ids", "status %s must require approval before signed documents are allowed in it", id)
+		}
+	}
+	if in.UploadedStatusID != nil {
+		var ok bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statuses WHERE id = $1 AND workflow_id = $2)`,
+			*in.UploadedStatusID, workflowID).Scan(&ok); err != nil {
+			return c, err
+		}
+		if !ok {
+			return c, invalid("uploaded_status_id", "the status is not in the workflow of item type %q", in.TypeKey)
+		}
+	}
+	if err := checkPlaceholders(ctx, q, wsID, placeholders); err != nil {
+		return c, err
+	}
+	c.in = in
+	return c, nil
+}
+
+// checkPlaceholders refuses names that can never have a value, so a typo in
+// the template is found when it is uploaded, not when a customer waits.
+func checkPlaceholders(ctx context.Context, q querier, wsID uuid.UUID, ps []doctemplate.Placeholder) error {
+	var keys []string
+	for _, p := range ps {
+		switch {
+		case p.Name == docTitle || p.Name == docKey || p.Name == docToday:
+		case strings.HasPrefix(p.Name, "field."):
+			keys = append(keys, strings.TrimPrefix(p.Name, "field."))
+		default:
+			return invalid("file", "unknown placeholder %s: use title, key, today or field.<key>", p)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT key FROM field_definitions WHERE workspace_id = $1 AND key = ANY($2) AND archived_at IS NULL`, wsID, keys)
+	if err != nil {
+		return err
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if !slices.Contains(found, k) {
+			return invalid("file", "placeholder {{field.%s}}: no active field %q", k, k)
+		}
+	}
+	return nil
+}
+
+func templatePayload(c templateConfig, f *DocumentTemplateFile) map[string]any {
+	p := map[string]any{"name": c.name, "project": c.in.Project, "source_project": c.in.SourceProject,
+		"type_key": c.in.TypeKey, "copy_fields": c.in.CopyFields, "holder_type_key": c.in.HolderTypeKey,
+		"holder_fields": c.in.HolderFields, "start_field": c.in.StartField, "end_field": c.in.EndField,
+		"valid_months": c.in.ValidMonths, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID}
+	if f != nil {
+		p["file_name"], p["size_bytes"], p["sha256"], p["signatures"] = f.Name, f.Size, hex.EncodeToString(f.SHA256), f.Signatures
+	}
+	return p
+}
+
+// CreateDocumentTemplate stores a template whose blob is already written
+// under f.StorageKey (reserved with ReserveBlobKey).
+func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.UUID, in DocumentTemplateInput, f DocumentTemplateFile) (DocumentTemplate, error) {
+	var out DocumentTemplate
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('nebula.doctemplates:' || $1::text, 0))`, wsID); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM document_templates WHERE workspace_id = $1`, wsID).Scan(&n); err != nil {
+			return err
+		}
+		if n >= maxTemplatesPerWorkspace {
+			return invalid("file", "a workspace can have at most %d templates", maxTemplatesPerWorkspace)
+		}
+		c, err := validateTemplateConfig(ctx, tx, wsID, in, f.Placeholders)
+		if err != nil {
+			return err
+		}
+		name, err := text("file_name", f.Name, 1, 255)
+		if err != nil {
+			return err
+		}
+		id := newID()
+		placeholders, _ := json.Marshal(f.Placeholders)
+		if _, err := tx.Exec(ctx, `INSERT INTO document_templates (id, workspace_id, project_id, source_project_id, name, type_key,
+				copy_fields, holder_type_key, holder_fields, start_field, end_field, valid_months, signed_status_ids, file_name,
+				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21)`,
+			id, wsID, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
+			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, name, f.StorageKey, f.Size, f.SHA256,
+			placeholders, f.Signatures, actorID, c.in.UploadedStatusID); err != nil {
+			return err
+		}
+		// The blob now belongs to a row: it must not be purged.
+		if _, err := tx.Exec(ctx, `DELETE FROM attachment_blob_purges WHERE storage_key = $1`, f.StorageKey); err != nil {
+			return err
+		}
+		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.created", templatePayload(c, &f)); err != nil {
+			return err
+		}
+		out, err = scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// UpdateDocumentTemplate changes a template's settings. The stored file's
+// placeholders are checked again (a field may have been archived since).
+func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uuid.UUID, in DocumentTemplateInput) (DocumentTemplate, error) {
+	var out DocumentTemplate
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		cur, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2 FOR UPDATE OF t`, wsID, id))
+		if err != nil {
+			return err
+		}
+		c, err := validateTemplateConfig(ctx, tx, wsID, in, cur.Placeholders)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE document_templates SET project_id = $2, source_project_id = $3, name = $4, type_key = $5,
+				copy_fields = $6, holder_type_key = $7, holder_fields = $8, start_field = $9, end_field = $10, valid_months = $11,
+				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, updated_at = now() WHERE id = $1`,
+			id, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
+			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID); err != nil {
+			return err
+		}
+		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.updated", templatePayload(c, nil)); err != nil {
+			return err
+		}
+		out, err = scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// ReplaceDocumentTemplateFile swaps the .docx of a template; the old blob
+// is purged after the purge delay (trigger). Documents rendered before keep
+// the old text: they are attachments.
+func (s *Store) ReplaceDocumentTemplateFile(ctx context.Context, wsID, actorID, id uuid.UUID, f DocumentTemplateFile) (DocumentTemplate, error) {
+	var out DocumentTemplate
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2 FOR UPDATE OF t`, wsID, id)); err != nil {
+			return err
+		}
+		if err := checkPlaceholders(ctx, tx, wsID, f.Placeholders); err != nil {
+			return err
+		}
+		name, err := text("file_name", f.Name, 1, 255)
+		if err != nil {
+			return err
+		}
+		placeholders, _ := json.Marshal(f.Placeholders)
+		if _, err := tx.Exec(ctx, `UPDATE document_templates SET file_name = $2, storage_key = $3, size_bytes = $4, sha256 = $5,
+				placeholders = $6, signatures = $7, updated_by = $8, updated_at = now() WHERE id = $1`,
+			id, name, f.StorageKey, f.Size, f.SHA256, placeholders, f.Signatures, actorID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM attachment_blob_purges WHERE storage_key = $1`, f.StorageKey); err != nil {
+			return err
+		}
+		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.file_replaced", map[string]any{
+			"file_name": name, "size_bytes": f.Size, "sha256": hex.EncodeToString(f.SHA256), "signatures": f.Signatures,
+		}); err != nil {
+			return err
+		}
+		out, err = scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// SetDocumentTemplateArchived archives (no new documents, no renderings) or
+// restores a template. Issued documents keep their record.
+func (s *Store) SetDocumentTemplateArchived(ctx context.Context, wsID, actorID, id uuid.UUID, archived bool) (DocumentTemplate, error) {
+	var out DocumentTemplate
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE document_templates SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, now()) END,
+			updated_by = $4, updated_at = now() WHERE workspace_id = $1 AND id = $2`, wsID, id, archived, actorID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		action := "document_template.restored"
+		if archived {
+			action = "document_template.archived"
+		}
+		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, action, nil); err != nil {
+			return err
+		}
+		out, err = scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// ---------------------------------------------------------------------------
+// Issuing
+// ---------------------------------------------------------------------------
+
+// IssueDocumentParams issue a document from a source item.
+type IssueDocumentParams struct {
+	WorkspaceID     uuid.UUID
+	SourceProjectID uuid.UUID
+	Number          int64 // the source item
+	TemplateID      uuid.UUID
+	// Holder is the number of a subtask of the source item whose type is the
+	// template's holder type; nil: the source item itself holds it.
+	Holder *int64
+	Actor  Viewer
+}
+
+type issueSource struct {
+	id, projectID uuid.UUID
+	title         string
+	fields        map[string]any
+}
+
+func loadIssueSource(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, number int64) (issueSource, error) {
+	var s issueSource
+	err := tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items
+		WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL FOR SHARE`,
+		wsID, projectID, number).Scan(&s.id, &s.projectID, &s.title, &s.fields)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+func loadHolder(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, src issueSource, holderType string, number int64) (issueSource, error) {
+	var h issueSource
+	err := tx.QueryRow(ctx, `SELECT i.id, i.project_id, i.title, i.fields FROM items i JOIN item_types t ON t.id = i.item_type_id
+		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL
+		  AND i.parent_id = $4 AND t.key = $5 FOR SHARE OF i`,
+		wsID, src.projectID, number, src.id, holderType).Scan(&h.id, &h.projectID, &h.title, &h.fields)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return h, invalid("holder", "item %d is not a %q of this item", number, holderType)
+	}
+	return h, err
+}
+
+// addMonths adds months, clamping to the month's last day (31 Jan + 1 month
+// = 28/29 Feb, not 3 Mar).
+func addMonths(d time.Time, months int) time.Time {
+	first := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, months, 0)
+	last := first.AddDate(0, 1, -1).Day()
+	return time.Date(first.Year(), first.Month(), min(d.Day(), last), 0, 0, 0, 0, time.UTC)
+}
+
+func liveTemplate(ctx context.Context, q querier, wsID, id uuid.UUID) (DocumentTemplate, error) {
+	t, err := scanTemplate(q.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2`, wsID, id))
+	if errors.Is(err, ErrNotFound) {
+		return t, invalid("template_id", "no such template")
+	}
+	if err != nil {
+		return t, err
+	}
+	if t.Archived {
+		return t, invalid("template_id", "the template is archived")
+	}
+	return t, nil
+}
+
+// issueTx creates the document item, links it to the source and records it.
+func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t DocumentTemplate, src issueSource,
+	holder *issueSource, start time.Time, renewedFrom *uuid.UUID) (Item, error) {
+	ok, err := canSeeProject(ctx, tx, wsID, t.projectID, actor.UserID)
+	if err != nil {
+		return Item{}, err
+	}
+	if !ok || (actor.AllowedProjects != nil && !slices.Contains(actor.AllowedProjects, t.projectID)) {
+		// The document project is private and the caller is not in it.
+		return Item{}, ErrForbidden
+	}
+	values := map[string]json.RawMessage{}
+	put := func(from map[string]any, k string) error {
+		v, ok := from[k]
+		if !ok || v == nil {
+			delete(values, k)
+			return nil
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		values[k] = b
+		return nil
+	}
+	for _, k := range t.CopyFields {
+		if err := put(src.fields, k); err != nil {
+			return Item{}, err
+		}
+	}
+	title := src.title
+	var holderID *uuid.UUID
+	if holder != nil {
+		for _, k := range t.HolderFields {
+			if err := put(holder.fields, k); err != nil {
+				return Item{}, err
+			}
+		}
+		title, holderID = holder.title, &holder.id
+	}
+	if t.ValidMonths != nil {
+		values[t.StartField] = jsonString(start.Format(time.DateOnly))
+		values[t.EndField] = jsonString(addMonths(start, *t.ValidMonths).Format(time.DateOnly))
+	}
+	item, err := createItemTx(ctx, tx, CreateItemParams{
+		WorkspaceID: wsID, ProjectID: t.projectID, ActorID: actor.UserID, Title: title, TypeKey: t.TypeKey, Fields: values,
+	}, map[string]any{"document_template_id": t.ID})
+	if err != nil {
+		return Item{}, err
+	}
+	var links int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_links WHERE source_id = $1 OR target_id = $1`, src.id).Scan(&links); err != nil {
+		return Item{}, err
+	}
+	if links >= MaxLinksPerItem {
+		return Item{}, invalid("number", "the item already has %d links", MaxLinksPerItem)
+	}
+	linkID := newID()
+	if _, err := tx.Exec(ctx, `INSERT INTO item_links (id, workspace_id, source_id, target_id, type) VALUES ($1, $2, $3, $4, $5)`,
+		linkID, wsID, item.ID, src.id, LinkRelates); err != nil {
+		return Item{}, err
+	}
+	if err := linkEvents(ctx, tx, wsID, actor.UserID, "link.added", linkID, LinkRelates, item.ID, src.id); err != nil {
+		return Item{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO document_issues (item_id, workspace_id, template_id, source_item_id, holder_item_id, renewed_from, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, item.ID, wsID, t.ID, src.id, holderID, renewedFrom, actor.UserID); err != nil {
+		return Item{}, err
+	}
+	return item, appendEvent(ctx, tx, wsID, actor.UserID, "item", item.ID, EventDocumentIssued, map[string]any{
+		"template_id": t.ID, "template": t.Name, "source_item_id": src.id, "holder_item_id": holderID, "renewed_from": renewedFrom,
+	})
+}
+
+// IssueDocument creates a document item from a source item.
+func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item, error) {
+	var item Item
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := liveTemplate(ctx, tx, p.WorkspaceID, p.TemplateID)
+		if err != nil {
+			return err
+		}
+		if t.sourceID == nil || *t.sourceID != p.SourceProjectID {
+			return invalid("template_id", "the template does not issue from this project")
+		}
+		src, err := loadIssueSource(ctx, tx, p.WorkspaceID, p.SourceProjectID, p.Number)
+		if err != nil {
+			return err
+		}
+		var holder *issueSource
+		if p.Holder != nil {
+			if t.HolderTypeKey == "" {
+				return invalid("holder", "the template has no holders")
+			}
+			h, err := loadHolder(ctx, tx, p.WorkspaceID, src, t.HolderTypeKey, *p.Holder)
+			if err != nil {
+				return err
+			}
+			holder = &h
+		}
+		today, err := workspaceToday(ctx, tx, p.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, today, nil)
+		return err
+	})
+	return item, err
+}
+
+// RenewDocument issues the next document of a series: the same template,
+// source and holder with their current data, starting when the renewed one
+// ends (or today, if it has ended).
+func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, number int64, actor Viewer) (Item, error) {
+	var item Item
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var oldID, templateID uuid.UUID
+		var srcID, holderID *uuid.UUID
+		var oldFields map[string]any
+		err := tx.QueryRow(ctx, `SELECT i.id, d.template_id, d.source_item_id, d.holder_item_id, i.fields
+			FROM items i JOIN document_issues d ON d.item_id = i.id
+			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL FOR UPDATE OF i`,
+			wsID, projectID, number).Scan(&oldID, &templateID, &srcID, &holderID, &oldFields)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("number", "the item is not an issued document")
+		}
+		if err != nil {
+			return err
+		}
+		t, err := liveTemplate(ctx, tx, wsID, templateID)
+		if err != nil {
+			return err
+		}
+		if srcID == nil {
+			return invalid("number", "the source item of this document was deleted")
+		}
+		var src issueSource
+		err = tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, *srcID).
+			Scan(&src.id, &src.projectID, &src.title, &src.fields)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("number", "the source item of this document was deleted")
+		}
+		if err != nil {
+			return err
+		}
+		var holder *issueSource
+		if holderID != nil {
+			var h issueSource
+			err := tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items
+				WHERE id = $1 AND parent_id = $2 AND deleted_at IS NULL FOR SHARE`, *holderID, src.id).
+				Scan(&h.id, &h.projectID, &h.title, &h.fields)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return invalid("number", "the holder of this document was removed from its source")
+			}
+			if err != nil {
+				return err
+			}
+			holder = &h
+		}
+		var already bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_issues d JOIN items i ON i.id = d.item_id
+			WHERE d.renewed_from = $1 AND i.deleted_at IS NULL)`, oldID).Scan(&already); err != nil {
+			return err
+		}
+		if already {
+			return &ConflictError{Code: "already_renewed", Message: "this document has already been renewed"}
+		}
+		start, err := workspaceToday(ctx, tx, wsID)
+		if err != nil {
+			return err
+		}
+		if t.ValidMonths != nil {
+			if s, ok := oldFields[t.EndField].(string); ok {
+				if end, err := time.Parse(time.DateOnly, s); err == nil && end.After(start) {
+					start = end
+				}
+			}
+		}
+		item, err = issueTx(ctx, tx, wsID, actor, t, src, holder, start, &oldID)
+		return err
+	})
+	return item, err
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+// RenderJob is what the server needs to fill a template for an item.
+type RenderJob struct {
+	Template DocumentTemplate
+	ItemKey  string
+	Version  int
+	Signed   bool
+	Values   map[string]string
+}
+
+// Value is the doctemplate lookup over the job's values.
+func (j RenderJob) Value(name string) (string, bool) {
+	v, ok := j.Values[name]
+	return v, ok
+}
+
+// FileName is the attachment name of the rendered document.
+func (j RenderJob) FileName() string {
+	kind := "qaralama"
+	if j.Signed {
+		kind = "imzalı"
+	}
+	return fmt.Sprintf("%s %s (%s).docx", j.Template.Name, j.ItemKey, kind)
+}
+
+// signedAllowed is the gate of a signed rendering: the item is in one of
+// the template's signed statuses, that status still requires approval, and
+// the item got there by an approval that a later change has not voided
+// (ADR-0034: a change voids it and moves the item back, so this mostly
+// holds by construction; checking it here keeps a policy edit or a direct
+// status write from ever producing a signed document).
+func signedAllowed(ctx context.Context, q querier, t DocumentTemplate, itemID, statusID uuid.UUID) (bool, string, error) {
+	if t.Signatures == 0 {
+		return false, "the template has no signature images", nil
+	}
+	if !slices.Contains(t.SignedStatusIDs, statusID) {
+		return false, "the item is not in a status approved for signing", nil
+	}
+	var guarded, approved, pending bool
+	if err := q.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM approval_policies WHERE status_id = $2),
+			EXISTS (SELECT 1 FROM approval_requests WHERE item_id = $1 AND to_status_id = $2
+				AND state = 'approved' AND invalidated_at IS NULL),
+			EXISTS (SELECT 1 FROM approval_requests WHERE item_id = $1 AND state = 'pending')`,
+		itemID, statusID).Scan(&guarded, &approved, &pending); err != nil {
+		return false, "", err
+	}
+	switch {
+	case !guarded:
+		return false, "the status no longer requires approval", nil
+	case pending:
+		return false, "an approval request is open", nil
+	case !approved:
+		return false, "the item has no valid approval for this status", nil
+	}
+	return true, "", nil
+}
+
+// PrepareRender loads the template and values for rendering an issued
+// document item. A signed rendering is refused (409 signing_not_allowed)
+// unless signedAllowed holds.
+func (s *Store) PrepareRender(ctx context.Context, wsID, projectID uuid.UUID, number int64, signed bool) (RenderJob, error) {
+	var job RenderJob
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		item, err := scanItem(tx.QueryRow(ctx, itemSelect+`
+			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL`, wsID, projectID, number))
+		if err != nil {
+			return err
+		}
+		var templateID uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT template_id FROM document_issues WHERE item_id = $1`, item.ID).Scan(&templateID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("number", "the item is not an issued document")
+		}
+		if err != nil {
+			return err
+		}
+		t, err := liveTemplate(ctx, tx, wsID, templateID)
+		if err != nil {
+			return err
+		}
+		if signed {
+			ok, why, err := signedAllowed(ctx, tx, t, item.ID, item.Status.ID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return &ConflictError{Code: "signing_not_allowed", Message: why}
+			}
+		}
+		values, err := documentValues(ctx, tx, wsID, item, t.Placeholders)
+		if err != nil {
+			return err
+		}
+		job = RenderJob{Template: t, ItemKey: item.Key, Version: item.Version, Signed: signed, Values: values}
+		return nil
+	})
+	return job, err
+}
+
+// AttachRenderedParams register a rendered document as an attachment.
+type AttachRenderedParams struct {
+	Attachment CreateAttachmentParams
+	Job        RenderJob
+}
+
+// AttachRendered records the rendered blob on the item if the item is still
+// the version it was rendered from (and, for a signed document, still
+// allowed to be signed): a change in between would otherwise put stale text
+// under a signature.
+func (s *Store) AttachRendered(ctx context.Context, p AttachRenderedParams) (Attachment, error) {
+	a := p.Attachment
+	name, err := text("filename", a.Filename, 1, 255)
+	if err != nil {
+		return Attachment{}, err
+	}
+	var out Attachment
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var itemID, statusID uuid.UUID
+		var version int
+		err := tx.QueryRow(ctx, `SELECT id, status_id, version FROM items
+			WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL FOR UPDATE`,
+			a.WorkspaceID, a.ProjectID, a.Number).Scan(&itemID, &statusID, &version)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if version != p.Job.Version {
+			return &ConflictError{Code: "version_conflict", Message: "the item changed while the document was being made; try again"}
+		}
+		if p.Job.Signed {
+			ok, why, err := signedAllowed(ctx, tx, p.Job.Template, itemID, statusID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return &ConflictError{Code: "signing_not_allowed", Message: why}
+			}
+		} else if err := requireNoPendingApproval(ctx, tx, itemID); err != nil {
+			return err
+		}
+		id, err := insertAttachmentTx(ctx, tx, a, itemID, name)
+		if err != nil {
+			return err
+		}
+		if err := appendEvent(ctx, tx, a.WorkspaceID, a.ActorID, "item", itemID, EventDocumentRendered, map[string]any{
+			"template_id": p.Job.Template.ID, "signed": p.Job.Signed, "attachment_id": id, "sha256": hex.EncodeToString(a.SHA256),
+		}); err != nil {
+			return err
+		}
+		out, err = scanAttachment(tx.QueryRow(ctx, attachmentSelect+` WHERE a.id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// documentValues formats the item's values the way a document shows them:
+// dates as dd.mm.yyyy, choices by label, people by name, yes/no in words.
+func documentValues(ctx context.Context, q querier, wsID uuid.UUID, item Item, ps []doctemplate.Placeholder) (map[string]string, error) {
+	today, err := workspaceToday(ctx, q, wsID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{docTitle: item.Title, docKey: item.Key, docToday: today.Format("02.01.2006")}
+	var keys []string
+	for _, p := range ps {
+		if k, ok := strings.CutPrefix(p.Name, "field."); ok {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, fieldSelect+` WHERE workspace_id = $1 AND key = ANY($2)`, wsID, keys)
+	if err != nil {
+		return nil, err
+	}
+	defs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (FieldDefinition, error) { return scanField(r) })
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range defs {
+		v, ok := item.Fields[f.Key]
+		if !ok || v == nil {
+			continue
+		}
+		s, err := formatDocValue(ctx, q, wsID, f, v)
+		if err != nil {
+			return nil, err
+		}
+		out["field."+f.Key] = s
+	}
+	return out, nil
+}
+
+func formatDocValue(ctx context.Context, q querier, wsID uuid.UUID, f FieldDefinition, v any) (string, error) {
+	label := func(id string) string {
+		for _, c := range f.Options.Choices {
+			if c.ID == id {
+				return c.Label
+			}
+		}
+		return ""
+	}
+	switch f.Type {
+	case FieldDate, FieldDateTime:
+		s, _ := v.(string)
+		if d, err := time.Parse(time.DateOnly, s[:min(len(s), 10)]); err == nil {
+			return d.Format("02.01.2006"), nil
+		}
+		return s, nil
+	case FieldBoolean:
+		if b, _ := v.(bool); b {
+			return "Bəli", nil
+		}
+		return "Xeyr", nil
+	case FieldSelect:
+		s, _ := v.(string)
+		return label(s), nil
+	case FieldMultiSelect:
+		arr, _ := v.([]any)
+		var labels []string
+		for _, x := range arr {
+			if s, ok := x.(string); ok && label(s) != "" {
+				labels = append(labels, label(s))
+			}
+		}
+		return strings.Join(labels, ", "), nil
+	case FieldUser:
+		s, _ := v.(string)
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return "", nil
+		}
+		var name string
+		err = q.QueryRow(ctx, `SELECT u.display_name FROM users u JOIN workspace_members m ON m.user_id = u.id
+			WHERE m.workspace_id = $1 AND u.id = $2`, wsID, id).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return name, err
+	case FieldMoney:
+		m, _ := v.(map[string]any)
+		amount, _ := m["amount"].(string)
+		currency, _ := m["currency"].(string)
+		return strings.TrimSpace(amount + " " + currency), nil
+	}
+	switch x := v.(type) {
+	case string:
+		return x, nil
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64), nil
+	case json.Number:
+		return x.String(), nil
+	case bool:
+		if x {
+			return "Bəli", nil
+		}
+		return "Xeyr", nil
+	}
+	return fmt.Sprint(v), nil
+}
+
+// ---------------------------------------------------------------------------
+// What the item panel shows
+// ---------------------------------------------------------------------------
+
+// DocumentRef is an issued document item as a list entry.
+type DocumentRef struct {
+	Key       string    `json:"key"`
+	Title     string    `json:"title"`
+	Status    Status    `json:"status"`
+	Start     *string   `json:"start"`
+	End       *string   `json:"end"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// IssuableTemplate is a template the item can issue documents with.
+type IssuableTemplate struct {
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	Project       string    `json:"project"`
+	HolderType    string    `json:"holder_type"`     // item type name of holders, "" when none
+	HolderTypeKey string    `json:"holder_type_key"` // for adding a holder as a subtask
+}
+
+// HolderOption is a subtask that can hold a document.
+type HolderOption struct {
+	Number int64  `json:"number"`
+	Key    string `json:"key"`
+	Title  string `json:"title"`
+}
+
+// IssuedInfo describes an issued document item.
+type IssuedInfo struct {
+	TemplateID  uuid.UUID `json:"template_id"`
+	Template    string    `json:"template"`
+	Archived    bool      `json:"archived"`
+	Source      *string   `json:"source"`       // key, nil when deleted
+	Holder      *string   `json:"holder"`       // key, nil: the source holds it
+	RenewedFrom *string   `json:"renewed_from"` // key
+	RenewedBy   *string   `json:"renewed_by"`   // key of the renewal, if any
+	Signatures  int       `json:"signatures"`
+	// UploadedStatusID: the status to move to after the signed PDF upload.
+	UploadedStatusID *uuid.UUID `json:"uploaded_status_id"`
+	SignedAllowed    bool       `json:"signed_allowed"`
+	SignedBlocking   string     `json:"signed_blocking,omitempty"`
+}
+
+// DocumentInfo is the documents panel of an item: what it can issue (a
+// source item) and what it is (an issued document).
+type DocumentInfo struct {
+	Templates []IssuableTemplate `json:"templates"`
+	Holders   []HolderOption     `json:"holders"`
+	Issued    []DocumentRef      `json:"issued"`
+	Document  *IssuedInfo        `json:"document"`
+}
+
+// DocumentInfo returns the documents panel of an item for a viewer.
+func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, number int64, v Viewer) (DocumentInfo, error) {
+	info := DocumentInfo{Templates: []IssuableTemplate{}, Holders: []HolderOption{}, Issued: []DocumentRef{}}
+	admin := v.Role == RoleAdmin || v.Role == RoleOwner
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var itemID, statusID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id, status_id FROM items WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL`,
+			wsID, projectID, number).Scan(&itemID, &statusID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// Templates issuing from this project into a project the viewer sees.
+		rows, err := tx.Query(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.source_project_id = $2 AND t.archived_at IS NULL
+			AND (p.visibility = 'workspace' OR $4 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $3))
+			ORDER BY t.name`, wsID, projectID, v.UserID, admin)
+		if err != nil {
+			return err
+		}
+		templates, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentTemplate, error) { return scanTemplate(r) })
+		if err != nil {
+			return err
+		}
+		var holderTypes []string
+		for _, t := range templates {
+			if v.AllowedProjects != nil && !slices.Contains(v.AllowedProjects, t.projectID) {
+				continue
+			}
+			it := IssuableTemplate{ID: t.ID, Name: t.Name, Project: t.ProjectKey, HolderTypeKey: t.HolderTypeKey}
+			if t.HolderTypeKey != "" {
+				if err := tx.QueryRow(ctx, `SELECT name FROM item_types WHERE workspace_id = $1 AND key = $2`, wsID, t.HolderTypeKey).
+					Scan(&it.HolderType); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+				holderTypes = append(holderTypes, t.HolderTypeKey)
+			}
+			info.Templates = append(info.Templates, it)
+		}
+		if len(holderTypes) > 0 {
+			rows, err := tx.Query(ctx, `SELECT i.number, p.key || '-' || i.number, i.title FROM items i
+				JOIN item_types t ON t.id = i.item_type_id JOIN projects p ON p.id = i.project_id
+				WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND t.key = ANY($2) ORDER BY i.number`, itemID, holderTypes)
+			if err != nil {
+				return err
+			}
+			if info.Holders, err = pgx.CollectRows(rows, pgx.RowToStructByPos[HolderOption]); err != nil {
+				return err
+			}
+		}
+		// Documents issued from this item, in projects the viewer sees.
+		rows, err = tx.Query(ctx, `SELECT p.key || '-' || i.number, i.title, s.id, s.name, s.category,
+				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at
+			FROM document_issues d
+			JOIN document_templates t ON t.id = d.template_id
+			JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
+			JOIN projects p ON p.id = i.project_id
+			JOIN statuses s ON s.id = i.status_id
+			WHERE d.source_item_id = $1
+			  AND (p.visibility = 'workspace' OR $3 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $2))
+			  AND ($4::uuid[] IS NULL OR p.id = ANY($4))
+			ORDER BY i.created_at DESC LIMIT 100`, itemID, v.UserID, admin, v.AllowedProjects)
+		if err != nil {
+			return err
+		}
+		if info.Issued, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentRef, error) {
+			var d DocumentRef
+			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt)
+			return d, err
+		}); err != nil {
+			return err
+		}
+		// This item as an issued document.
+		var templateID uuid.UUID
+		var doc IssuedInfo
+		err = tx.QueryRow(ctx, `SELECT d.template_id,
+				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.source_item_id AND i.deleted_at IS NULL),
+				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.holder_item_id AND i.deleted_at IS NULL),
+				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.renewed_from AND i.deleted_at IS NULL),
+				(SELECT p.key || '-' || i.number FROM document_issues n JOIN items i ON i.id = n.item_id JOIN projects p ON p.id = i.project_id
+					WHERE n.renewed_from = d.item_id AND i.deleted_at IS NULL LIMIT 1)
+			FROM document_issues d WHERE d.item_id = $1`, itemID).
+			Scan(&templateID, &doc.Source, &doc.Holder, &doc.RenewedFrom, &doc.RenewedBy)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		t, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.id = $1`, templateID))
+		if err != nil {
+			return err
+		}
+		doc.TemplateID, doc.Template, doc.Archived, doc.Signatures = t.ID, t.Name, t.Archived, t.Signatures
+		doc.UploadedStatusID = t.UploadedStatusID
+		if !t.Archived {
+			if doc.SignedAllowed, doc.SignedBlocking, err = signedAllowed(ctx, tx, t, itemID, statusID); err != nil {
+				return err
+			}
+		}
+		info.Document = &doc
+		return nil
+	})
+	return info, err
+}

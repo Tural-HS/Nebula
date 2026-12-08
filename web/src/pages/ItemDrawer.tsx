@@ -10,6 +10,7 @@ import { SlaPanel } from "../components/Sla";
 import { Attachments } from "../components/Attachments";
 import { Comments } from "../components/Comments";
 import { DescriptionField } from "../components/DescriptionField";
+import { DocumentsSection } from "../components/Documents";
 import { ItemEvidenceButton } from "../components/Evidence";
 import { FieldEditor } from "../components/FieldEditor";
 import { LinksSection } from "../components/Links";
@@ -479,6 +480,8 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
 
           {/* One level only: a subtask has no subtasks of its own (ADR-0021). */}
           {!item.parent && show("subtasks") && <SubtaskSection ws={ws} project={project} item={item} canEdit={canEdit} />}
+
+          <DocumentsSection ws={ws} project={project} item={item} canEdit={canEdit} />
 
           {show("links") && <LinksSection ws={ws} project={project} item={item} canEdit={canEdit} />}
 

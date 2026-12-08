@@ -56,6 +56,9 @@ func (a *api) attachmentRoutes(r chi.Router) {
 // isTransfer marks requests that move file bytes: they get their own, longer
 // deadline instead of the API-wide request timeout (see timeoutUnless).
 func isTransfer(r *http.Request) bool {
+	if isDocumentTransfer(r) {
+		return true
+	}
 	p := r.URL.Path
 	switch r.Method {
 	case http.MethodPost:

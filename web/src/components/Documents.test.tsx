@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { DocumentInfo } from "../api/documents";
+import type { Item } from "../api/types";
+import { tdoc } from "../i18n-documents";
+import { DocumentsSection } from "./Documents";
+import { ToastProvider } from "./toast";
+
+// Made-up people and numbers.
+const item = (patch: Partial<Item> = {}): Item =>
+  ({
+    id: "i1", key: "REY-7", number: 7, project_id: "p1", type: { id: "t", key: "lease", name: "Lizinq" },
+    status: { id: "s1", name: "Aktiv", category: "todo" }, title: "Müştəri Bir", description: null,
+    assignee_id: null, reporter_id: null, fields: {}, due_date: null, overdue: false, parent: null,
+    subtasks: { count: 1, done: 0 }, approval: null, sla: null, version: 3,
+    created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", ...patch,
+  });
+
+const sourceInfo: DocumentInfo = {
+  templates: [{ id: "tpl", name: "Etibarnamə", project: "ETB", holder_type: "Sürücü", holder_type_key: "driver" }],
+  holders: [{ number: 8, key: "REY-8", title: "Sürücü İki" }],
+  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z" }],
+  document: null,
+};
+
+const docInfo = (signed: boolean): DocumentInfo => ({
+  templates: [], holders: [], issued: [],
+  document: { template_id: "tpl", template: "Etibarnamə", archived: false, source: "REY-7", holder: "REY-8", renewed_from: null,
+    renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval" },
+});
+
+let info: DocumentInfo = sourceInfo;
+let calls: { method: string; url: string; body?: unknown }[] = [];
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+beforeEach(() => {
+  calls = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      calls.push({ method, url, body: init.body });
+      if (method === "GET" && url.endsWith("/documents")) return Promise.resolve(json(info));
+      if (method === "GET" && url.endsWith("/fields")) return Promise.resolve(json({ fields: [{ key: "dl_number", name: "Vəsiqə №" }] }));
+      if (method === "POST" && url.endsWith("/documents")) {
+        return Promise.resolve(json({ item: item({ key: "ETB-2", number: 2 }), draft: null,
+          draft_error: { code: "missing_values", message: "x", missing: ["field.dl_number"] } }, 201));
+      }
+      return Promise.resolve(json({}, 404));
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function setup(it: Item, canEdit = true) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <DocumentsSection ws="acme" project={it.key.split("-")[0] ?? ""} item={it} canEdit={canEdit} />
+        </ToastProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe("DocumentsSection", () => {
+  it("on a lease: lists drivers and issued documents, issues for the chosen driver", async () => {
+    info = sourceInfo;
+    setup(item());
+    await screen.findByText(tdoc.holdersHeading("Sürücü"));
+    expect(screen.getByText("08.12.2026 – 08.01.2027")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(tdoc.holderLabel), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: tdoc.issue("Etibarnamə") }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/items/7/documents"))).toBe(true); });
+    const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/items/7/documents"));
+    expect(JSON.parse(String(post?.body))).toEqual({ template_id: "tpl", holder: 8 });
+    // The draft could not be made: the person is told which value is missing, by its name.
+    await screen.findByText(tdoc.missing("Vəsiqə №"));
+  });
+
+  it("read-only viewers see the lists but no actions", async () => {
+    info = sourceInfo;
+    setup(item(), false);
+    await screen.findByText(tdoc.holdersHeading("Sürücü"));
+    expect(screen.getAllByText("Sürücü İki").length).toBe(2); // the driver and the document issued to them
+    expect(screen.queryByRole("button", { name: tdoc.issue("Etibarnamə") })).toBeNull();
+  });
+
+  it("on an issued document: the signed button waits for approval", async () => {
+    info = docInfo(false);
+    setup(item({ key: "ETB-1", number: 1 }));
+    const signed = await screen.findByRole("button", { name: tdoc.signed });
+    expect((signed as HTMLButtonElement).disabled).toBe(true);
+    expect(signed.getAttribute("title")).toBe(tdoc.signedNeedsApproval);
+    expect(screen.getByRole("button", { name: tdoc.renew })).toBeTruthy();
+  });
+
+  it("signed rendering is offered once approved", async () => {
+    info = docInfo(true);
+    setup(item({ key: "ETB-1", number: 1 }));
+    const signed = await screen.findByRole("button", { name: tdoc.signed });
+    expect((signed as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("an item with nothing to do with documents shows nothing", async () => {
+    info = { templates: [], holders: [], issued: [], document: null };
+    setup(item({ key: "MAH-1", number: 1 }));
+    await waitFor(() => { expect(calls.length).toBeGreaterThan(0); });
+    expect(screen.queryByText(tdoc.section)).toBeNull();
+  });
+});
