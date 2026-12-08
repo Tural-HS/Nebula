@@ -7,7 +7,9 @@ export const USERS = {
 } as const;
 export type User = keyof typeof USERS;
 
-const KEYCLOAK = "http://localhost:8081/realms/nebula/protocol/openid-connect/token";
+// E2E_KEYCLOAK_URL: a dev Keycloak other than the compose one on :8081 (same dev realm).
+export const KEYCLOAK_URL = process.env.E2E_KEYCLOAK_URL ?? "http://localhost:8081";
+const KEYCLOAK = `${KEYCLOAK_URL}/realms/nebula/protocol/openid-connect/token`;
 // E2E_API_URL: run against an API other than the compose one (e.g. a branch build on another port).
 export const API = process.env.E2E_API_URL ?? "http://localhost:8080/api/v1";
 export const MAILPIT = "http://localhost:8025/api/v1";
@@ -86,7 +88,7 @@ export async function seedWorkspace(bobRole: "guest" | "member" = "member"): Pro
 export const test = base;
 export { expect };
 
-const KEYCLOAK_ADMIN = "http://localhost:8081";
+const KEYCLOAK_ADMIN = KEYCLOAK_URL;
 
 /**
  * A third person for flows that need someone other than alice and bob (a

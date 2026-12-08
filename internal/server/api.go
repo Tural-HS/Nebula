@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -50,6 +51,13 @@ type api struct {
 	absenceLimiter *ratelimit.Limiter
 	// tokenDenials audits refused service token requests (servicetokens_api.go).
 	tokenDenials *tokenDenials
+	// accounts, accountWorkspaces and accountLimits: Keycloak accounts for
+	// invitations (invitation_account_api.go); accounts nil: disabled,
+	// otherwise only in the opted-in workspaces.
+	accounts          AccountProvisioner
+	accountWorkspaces map[string]bool // by slug
+	accountLimits     accountLimits
+	accountTimeout    time.Duration
 }
 
 type ctxKey int

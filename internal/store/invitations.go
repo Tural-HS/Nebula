@@ -45,6 +45,10 @@ type Invitation struct {
 	ExpiresAt time.Time  `json:"expires_at"`
 	CreatedAt time.Time  `json:"created_at"`
 	Accepted  *time.Time `json:"accepted_at"`
+	// AccountStatus is the outcome of the last Keycloak account attempt
+	// (ADR-0046): null (none), existing, email_sent, email_failed, failed.
+	AccountStatus *string `json:"account_status"`
+	AccountError  *string `json:"account_error"` // a code, never a Keycloak message
 }
 
 // InvitationPreview is what the invited person sees before accepting.
@@ -201,7 +205,8 @@ func queueInvitationEmail(ctx context.Context, q querier, wsID, id uuid.UUID, to
 
 // ListInvitations returns the workspace's pending invitations, newest first.
 func (s *Store) ListInvitations(ctx context.Context, wsID uuid.UUID) ([]Invitation, error) {
-	rows, err := s.pool.Query(ctx, `SELECT i.id, i.email, i.role, u.display_name, i.expires_at, i.created_at, i.accepted_at
+	rows, err := s.pool.Query(ctx, `SELECT i.id, i.email, i.role, u.display_name, i.expires_at, i.created_at, i.accepted_at,
+			i.account_status, i.account_error
 		FROM workspace_invitations i LEFT JOIN users u ON u.id = i.invited_by
 		WHERE i.workspace_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL
 		ORDER BY i.created_at DESC, i.id`, wsID)
@@ -210,7 +215,8 @@ func (s *Store) ListInvitations(ctx context.Context, wsID uuid.UUID) ([]Invitati
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Invitation, error) {
 		var inv Invitation
-		return inv, r.Scan(&inv.ID, &inv.Email, &inv.Role, &inv.InvitedBy, &inv.ExpiresAt, &inv.CreatedAt, &inv.Accepted)
+		return inv, r.Scan(&inv.ID, &inv.Email, &inv.Role, &inv.InvitedBy, &inv.ExpiresAt, &inv.CreatedAt, &inv.Accepted,
+			&inv.AccountStatus, &inv.AccountError)
 	})
 }
 

@@ -73,6 +73,18 @@ export interface Webhook {
   created_at: string;
 }
 
+/** Outcome of the last Keycloak account attempt for an invitation (ADR-0046).
+ *  account_ensured: the address has an account (it had one, or Nebula created
+ *  it and Keycloak sent the link); the server does not say which. */
+export type AccountStatus = "account_ensured" | "email_failed" | "failed";
+export type AccountErrorCode = "idp_email_failed" | "idp_unavailable" | "idp_unauthorized" | "idp_conflict" | "idp_error";
+
+export interface AccountResult {
+  status: AccountStatus;
+  code?: AccountErrorCode;
+  message?: string;
+}
+
 export interface Invitation {
   id: string;
   email: string;
@@ -80,13 +92,21 @@ export interface Invitation {
   invited_by: string | null;
   expires_at: string;
   created_at: string;
+  account_status: AccountStatus | null;
+  account_error: AccountErrorCode | null;
+}
+
+export interface InvitationList {
+  invitations: Invitation[];
+  /** The server can create Keycloak accounts for invitations (ADR-0046). */
+  account_provisioning: boolean;
 }
 
 export const useInvitations = (ws: string, enabled: boolean) =>
   useQuery({
     enabled,
     queryKey: ["ws", ws, "invitations"],
-    queryFn: async () => (await api<{ invitations: Invitation[] }>("GET", ws$(ws) + "/invitations")).invitations,
+    queryFn: () => api<InvitationList>("GET", ws$(ws) + "/invitations"),
   });
 
 export interface Delivery {
@@ -204,7 +224,14 @@ export function useAdminApi(ws: string) {
     addMember: useAdminMutation((b: { email: string; role: Role }) => api<Member>("POST", base + "/members", b), [members]),
     setRole: useAdminMutation((v: { id: string; role: Role }) => api<Member>("PATCH", base + path`/members/${v.id}`, { role: v.role }), [members]),
     removeMember: useAdminMutation((id: string) => api<undefined>("DELETE", base + path`/members/${id}`), [members]),
-    invite: useAdminMutation((b: { email: string; role: Role }) => api<Invitation>("POST", base + "/invitations", b), [["ws", ws, "invitations"]]),
+    invite: useAdminMutation(
+      (b: { email: string; role: Role; create_account?: boolean }) => api<Invitation & { account?: AccountResult }>("POST", base + "/invitations", b),
+      [["ws", ws, "invitations"]],
+    ),
+    retryAccount: useAdminMutation(
+      (id: string) => api<{ account: AccountResult }>("POST", base + path`/invitations/${id}/account`),
+      [["ws", ws, "invitations"]],
+    ),
     resendInvite: useAdminMutation((id: string) => api<undefined>("POST", base + path`/invitations/${id}/resend`), [["ws", ws, "invitations"]]),
     revokeInvite: useAdminMutation((id: string) => api<undefined>("DELETE", base + path`/invitations/${id}`), [["ws", ws, "invitations"]]),
 

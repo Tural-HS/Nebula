@@ -104,6 +104,7 @@ Hər mərhələ yalnız testlər, miqrasiyalar (up və down) və CI yaşıl oldu
 - [x] Cədvəlin üstündə xülasə zolağı: ayın hesabatı, seçilmiş cəmlər və fərqlər (ADR-0064).
 - [x] Layihə üzrə sayğaclar ("Bu ay bitir", "Tamamlanmış"), status kateqoriyası filtri (ADR-0065); aylıq hesabat paneli (ADR-0066).
 - [x] Təhlükəsizlik baxışının düzəlişləri: layihə siyahılı API tokeni son layihəsi silinəndə workspace-ə genişlənmir (`project_restricted`, silinmədə ləğv, miqrasiya 00036, ADR-0043); tarixçədə əlaqə etiketləri görünməyən layihələrin tapşırıq adlarını göstərmir (gizli layihələr, token siyahısı); 00032 Down gözləyən əvəzli qərarlarda dayanır; workspace silinəndə token prinsipalları deaktiv olur; xlsx ixracı mətni apostrofsuz, olduğu kimi yazır (ADR-0040)
+- [x] Dəvətdə Keycloak hesabının yaradılması: admin/sahib dəvət edəndə "Hesabı yoxdursa, giriş hesabı yarat" — Nebula ayrıca `nebula-provisioner` client-i ilə (yalnız `manage-users` + `view-users`, sirr `*_FILE`, admin API yalnız daxili şəbəkədən) hesab yaradır, Keycloak parol + OTP linki göndərir (72 saat); mövcud hesab heç vaxt dəyişdirilmir; workspace başına 10/saat; SMTP yoxdursa aydın bərpa izahı və "Hesab məktubunu göndər"; audit `invitation.account_provisioned`; özünüqeydiyyat bağlı, `master` toxunulmaz; 4 dil (ADR-0046, miqrasiya 00059–00060). Növbəti: FGAP v2 ilə qrup üzrə məhdudlaşdırma, tək məktub
 
 ## Phase 2: Şablonlar və görünüşlər
 - Proqram təminatı / HR / Satış / Marketinq şablonları; cədvəl, kanban, təqvim, forma görünüşləri

@@ -22,6 +22,7 @@ func (a *api) invitationAdminRoutes(r chi.Router) {
 	admin.Post("/invitations", a.createInvitation)
 	admin.Post("/invitations/{invitationID}/resend", a.resendInvitation)
 	admin.Delete("/invitations/{invitationID}", a.revokeInvitation)
+	admin.Post("/invitations/{invitationID}/account", a.retryInvitationAccount) // ADR-0046
 }
 
 func (a *api) invitationPublicRoutes(r chi.Router) {
@@ -45,7 +46,7 @@ func (a *api) listInvitations(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"invitations": nonNil(list)})
+	writeJSON(w, http.StatusOK, map[string]any{"invitations": nonNil(list), "account_provisioning": a.accountsEnabled(workspaceFrom(r))})
 }
 
 func (a *api) createInvitation(w http.ResponseWriter, r *http.Request) {
@@ -57,19 +58,52 @@ func (a *api) createInvitation(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Email string `json:"email"`
 		Role  string `json:"role"`
+		// CreateAccount: also create a Keycloak account if the address has
+		// none (ADR-0046). The invitation is committed first.
+		CreateAccount bool `json:"create_account"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
 	ws := workspaceFrom(r)
+	refund := func() {}
+	if body.CreateAccount {
+		if a.accountsDisabled(w, ws) {
+			return
+		}
+		// Taken before the invitation so a 429 leaves no invitation behind
+		// without its account; given back when the invitation is refused.
+		var ok bool
+		if refund, ok = a.takeAccount(w, r, ws.ID); !ok {
+			return
+		}
+	}
 	inv, err := a.store.CreateInvitation(r.Context(), store.InviteParams{
 		WorkspaceID: ws.ID, ActorID: principal(r).UserID, ActorRole: ws.Role, Email: body.Email, Role: body.Role, AcceptURL: link,
 	})
 	if err != nil {
+		refund()
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, inv)
+	out := struct {
+		store.Invitation
+		Account *accountView `json:"account,omitempty"`
+	}{Invitation: inv}
+	if body.CreateAccount {
+		// The invitation stands even if Keycloak fails: the outcome says
+		// what happened, and POST …/account retries.
+		view, err := a.provisionAccount(r, ws.ID, inv.ID, inv.Email, "")
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		out.Account, out.AccountStatus = &view, &view.Status
+		if view.Code != "" {
+			out.AccountError = &view.Code
+		}
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (a *api) resendInvitation(w http.ResponseWriter, r *http.Request) {

@@ -32,6 +32,7 @@ import (
 	"github.com/Tural-HS/Nebula/internal/database"
 	"github.com/Tural-HS/Nebula/internal/engine"
 	"github.com/Tural-HS/Nebula/internal/evidence"
+	"github.com/Tural-HS/Nebula/internal/kcadmin"
 	"github.com/Tural-HS/Nebula/internal/mail"
 	"github.com/Tural-HS/Nebula/internal/mailroute"
 	"github.com/Tural-HS/Nebula/internal/observability"
@@ -279,6 +280,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	accounts, accountWorkspaces, err := accountProvisioner(ctx, cfg.Keycloak, rt.store, logger)
+	if err != nil {
+		return err
+	}
 	api := newHTTPServer(cfg.HTTPAddr, server.NewAPIHandler(server.Deps{
 		Mail:      mailroute.Router{Instance: sender, Store: rt.store, Policy: mailPolicy(cfg)},
 		Logger:    logger,
@@ -290,12 +295,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Verifier: auth.NewOIDCVerifier(auth.OIDCConfig{
 			Issuer: cfg.OIDCIssuer, Audience: cfg.OIDCAudience, JWKSURL: cfg.OIDCJWKSURL,
 		}),
-		Version:        version,
-		RequestTimeout: cfg.RequestTimeout,
-		RateLimit:      cfg.RateLimit,
-		TrustedProxies: cfg.TrustedProxies,
-		Attachments:    attachmentDeps(cfg.Attachments, rt.blobs),
-		EvidenceSigner: rt.signer,
+		Version:           version,
+		RequestTimeout:    cfg.RequestTimeout,
+		RateLimit:         cfg.RateLimit,
+		TrustedProxies:    cfg.TrustedProxies,
+		Attachments:       attachmentDeps(cfg.Attachments, rt.blobs),
+		EvidenceSigner:    rt.signer,
+		Accounts:          accounts,
+		AccountWorkspaces: accountWorkspaces,
 	}), cfg.RequestTimeout)
 	admin := newHTTPServer(cfg.AdminAddr, server.NewAdminHandler(metrics), 10*time.Second)
 
@@ -336,4 +343,36 @@ func newHTTPServer(addr string, h http.Handler, requestTimeout time.Duration) *h
 		MaxHeaderBytes:    1 << 20,
 		BaseContext:       func(net.Listener) context.Context { return context.Background() },
 	}
+}
+
+// accountProvisioner returns the Keycloak client that creates accounts for
+// invitations (ADR-0046) and the slugs of the workspaces it is enabled for,
+// or nil (a nil interface) when it is not configured or no workspace is
+// opted in. Slugs are immutable, but a listed slug that does not exist can
+// be claimed by any signed-in user who creates a workspace with it, so
+// startup warns about each one.
+func accountProvisioner(ctx context.Context, k config.Keycloak, st *store.Store, logger *slog.Logger) (server.AccountProvisioner, []string, error) {
+	if !k.Enabled() {
+		if k.AdminURL != "" {
+			logger.Warn("NEBULA_KEYCLOAK_ADMIN_URL is set but NEBULA_KEYCLOAK_PROVISION_WORKSPACES is empty: account creation is off in every workspace")
+		}
+		return nil, nil, nil
+	}
+	found, err := st.WorkspaceIDsBySlug(ctx, k.Workspaces)
+	if err != nil {
+		return nil, nil, fmt.Errorf("check NEBULA_KEYCLOAK_PROVISION_WORKSPACES: %w", err)
+	}
+	for _, slug := range k.Workspaces {
+		if _, ok := found[slug]; !ok {
+			logger.Warn("NEBULA_KEYCLOAK_PROVISION_WORKSPACES names a workspace that does not exist; whoever creates it can create Keycloak accounts: create it first or remove the slug",
+				"slug", slug)
+		}
+	}
+	c, err := kcadmin.New(kcadmin.Config{BaseURL: k.AdminURL, Realm: k.Realm, ClientID: k.ClientID,
+		ClientSecret: k.ClientSecret, LoginClientID: k.LoginClientID})
+	if err != nil {
+		return nil, nil, err
+	}
+	logger.Info("keycloak account creation enabled", "workspaces", k.Workspaces)
+	return c, k.Workspaces, nil
 }

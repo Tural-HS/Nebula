@@ -55,14 +55,24 @@ func New(rps float64, burst int) *Limiter {
 
 // Allow consumes one token for key. When denied it returns how long to wait.
 func (l *Limiter) Allow(key string) (bool, time.Duration) {
+	ok, wait, _ := l.Take(key)
+	return ok, wait
+}
+
+// Take is Allow that can be undone: when the token was granted, refund gives
+// it back (as far as later requests have not used the capacity), for work
+// that turned out not to run, e.g. because another limiter said no or the
+// request was invalid. refund is never nil and may be called more than once.
+func (l *Limiter) Take(key string) (ok bool, wait time.Duration, refund func()) {
+	noop := func() {}
 	if l == nil {
-		return true, 0
+		return true, 0, noop
 	}
 	l.mu.Lock()
 	now := l.now()
 	l.sweep(now)
-	b, ok := l.buckets[key]
-	if !ok {
+	b, found := l.buckets[key]
+	if !found {
 		if len(l.buckets) >= l.maxKeys {
 			// Bounded memory under key-flooding: start over rather than grow.
 			clear(l.buckets)
@@ -75,13 +85,15 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 
 	r := b.lim.ReserveN(now, 1)
 	if !r.OK() {
-		return false, time.Second
+		return false, time.Second, noop
 	}
 	if d := r.DelayFrom(now); d > 0 {
 		r.CancelAt(now) // a denied request must not consume future tokens
-		return false, d
+		return false, d, noop
 	}
-	return true, 0
+	var once sync.Once
+	// CancelAt the reservation time: rate ignores a cancel later than that.
+	return true, 0, func() { once.Do(func() { r.CancelAt(now) }) }
 }
 
 // sweep drops idle buckets; callers hold l.mu.

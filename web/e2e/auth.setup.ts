@@ -1,4 +1,4 @@
-import { authFile, expect, signIn, test, type User } from "./fixtures";
+import { authFile, expect, KEYCLOAK_URL, signIn, test, type User } from "./fixtures";
 
 // Signs each user in once through Keycloak. The saved state holds only the
 // IdP's SSO cookies (Nebula keeps tokens in memory), so every test page still
@@ -9,7 +9,7 @@ for (const user of ["alice", "bob"] as User[]) {
     expect(health.ok(), "API not reachable: run `make up` first").toBeTruthy();
 
     await page.goto("/");
-    await expect(page).toHaveURL(/localhost:8081\/realms\/nebula\/protocol\/openid-connect\/auth/);
+    await expect(page).toHaveURL(new RegExp(`^${KEYCLOAK_URL}/realms/nebula/protocol/openid-connect/auth`));
     expect(page.url()).toContain("code_challenge_method=S256");
     await signIn(page, user);
     await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible(); // the home page (ADR-0037)
