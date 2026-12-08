@@ -5,7 +5,7 @@ import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/ty
 import { SignalCell, StatusText } from "../components/Signals";
 import { isPhoneField, phoneText, telHref } from "../lib/phone";
 import { tc } from "../i18n-calendar";
-import { inlineKind, lockedKind, type InlineEdit } from "../lib/inline";
+import { cellHref, inlineKind, lockedKind, type InlineEdit } from "../lib/inline";
 import { InlineCell } from "./InlineCell";
 import { Avatar, DueChip } from "../components/ui";
 import { t } from "../i18n";
@@ -371,6 +371,19 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     // Tap to call where cells do not edit in place (touch, read-only); a link
     // inside the inline editor's button would be invalid and unclickable.
     const tel = !edit && isPhoneField(def) ? telHref(raw) : null;
+    // URL and e-mail cells open the link; with inline editing, InlineCell
+    // puts the link beside its pencil instead (a link inside its button
+    // would not be clickable).
+    const link = !edit ? cellHref(def, raw) : null;
+    if (link) {
+      const web = link.startsWith("http");
+      return (
+        <a href={link} target={web ? "_blank" : undefined} rel={web ? "noopener noreferrer" : undefined}
+          className="block min-w-0 truncate text-brand-700 underline-offset-2 hover:underline dark:text-brand-300" title={link}>
+          {text}
+        </a>
+      );
+    }
     if (tel) {
       return (
         <a href={tel} className="block min-w-0 truncate text-brand-700 tabular-nums hover:underline dark:text-brand-300" title={text}>
@@ -619,7 +632,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                         ) : over !== undefined ? (
                           over
                         ) : kind && edit ? (
-                          <InlineCell item={it} col={baseOf(c)} kind={kind} label={fullHeader(c)} edit={edit} fields={fields}>
+                          <InlineCell item={it} col={baseOf(c)} kind={kind} label={fullHeader(c)} edit={edit} fields={fields}
+                            href={isFieldColumn(baseOf(c)) ? cellHref(fields.get(fieldKey(baseOf(c))), it.fields[fieldKey(baseOf(c))]) : null}>
                             {lateCell(it, baseOf(c), cell(it, baseOf(c)))}
                           </InlineCell>
                         ) : (

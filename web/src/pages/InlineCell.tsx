@@ -19,13 +19,15 @@ import { fieldKey, isFieldColumn } from "../lib/views";
 // the item's version, so a concurrent change is a 409 as in the item panel.
 // ---------------------------------------------------------------------------
 
-export function InlineCell({ item, col, kind, label, edit, fields, children }: {
+export function InlineCell({ item, col, kind, label, edit, fields, href, children }: {
   item: Item;
   col: string;
   kind: InlineKind;
   label: string;
   edit: InlineEdit;
   fields: ReadonlyMap<string, FieldDefinition>;
+  /** A link cell (URL, e-mail): the value opens the link, a pencil edits it. */
+  href?: string | null | undefined;
   children: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
@@ -41,6 +43,33 @@ export function InlineCell({ item, col, kind, label, edit, fields, children }: {
   }, [editing]);
 
   if (kind === "boolean") return <BooleanToggle item={item} col={col} label={label} edit={edit} />;
+
+  if (!editing && href) {
+    const web = href.startsWith("http");
+    return (
+      <span className="group/cell -mx-1 flex h-8 w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 px-1">
+        <a
+          href={href}
+          target={web ? "_blank" : undefined}
+          rel={web ? "noopener noreferrer" : undefined}
+          title={href}
+          className="min-w-0 truncate text-brand-700 underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:text-brand-300"
+        >
+          {children}
+        </a>
+        <button
+          ref={button}
+          type="button"
+          aria-label={tc.edit(label, item.key)}
+          title={tc.edit(label, item.key)}
+          onClick={() => { setEditing(true); }}
+          className="ml-auto shrink-0 rounded px-1 text-zinc-400 opacity-0 group-hover/cell:opacity-100 hover:text-zinc-700 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none pointer-coarse:opacity-100 dark:hover:text-zinc-200"
+        >
+          <span aria-hidden>✎</span>
+        </button>
+      </span>
+    );
+  }
 
   if (!editing) {
     return (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition } from "../api/types";
-import { canAddChoice, draftOf, inlineKind, lockedKind, parseDraft, type InlineEdit } from "./inline";
+import { canAddChoice, cellHref, draftOf, inlineKind, lockedKind, parseDraft, type InlineEdit } from "./inline";
 
 const def = (key: string, type: FieldDefinition["type"], archived = false): FieldDefinition => ({ id: key, key, name: key, type, options: {}, archived });
 const fields = new Map([
@@ -60,5 +60,28 @@ describe("locked items and new choices", () => {
     expect(canAddChoice({ ...base, isAdmin: true }, def("old", "select", true))).toBe(false);
     expect(canAddChoice({ ...base, isAdmin: true, addChoice: undefined }, shut)).toBe(false);
     expect(canAddChoice({ ...base, isAdmin: true }, undefined)).toBe(false);
+  });
+});
+
+describe("link cells", () => {
+  const url = { type: "url" as const };
+  const email = { type: "email" as const };
+
+  it("links web addresses and e-mails only", () => {
+    expect(cellHref(url, "https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
+    expect(cellHref(url, " http://example.com ")).toBe("http://example.com/");
+    expect(cellHref(email, "a@example.com")).toBe("mailto:a@example.com");
+    expect(cellHref({ type: "text" }, "https://example.com")).toBeNull();
+    expect(cellHref(url, "")).toBeNull();
+    expect(cellHref(url, null)).toBeNull();
+  });
+
+  it("never links a script or data URL", () => {
+    expect(cellHref(url, "javascript:alert(1)")).toBeNull();
+    expect(cellHref(url, "JaVaScRiPt:alert(1)")).toBeNull();
+    expect(cellHref(url, "data:text/html,<b>x</b>")).toBeNull();
+    expect(cellHref(url, "not a url")).toBeNull();
+    expect(cellHref(email, "javascript:a@b.c")).toBeNull();
+    expect(cellHref(email, "a@b.c?cc=x")).toBeNull(); // no extra mailto headers
   });
 });
