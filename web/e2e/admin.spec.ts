@@ -29,7 +29,7 @@ test("admin configures a required field and an automation; both take effect", as
   await page.getByRole("button", { name: "Yeni qayda" }).click();
   await page.getByLabel(/^Ad/).fill("Yüksək bug-lar Bob-a");
   await page.getByRole("button", { name: "Şərt əlavə et" }).click();
-  await page.getByLabel("field", { exact: true }).selectOption("fields.prioritet");
+  await page.getByLabel("Sahə", { exact: true }).selectOption("fields.prioritet");
   await page.getByLabel("Dəyər").selectOption({ label: "Yüksək" });
   await page.getByLabel("İcraçı", { exact: true }).selectOption({ label: "Bob Developer" });
   await page.getByRole("button", { name: "Yadda saxla" }).click();

@@ -21,9 +21,9 @@ test("a new item gets a linked item with a fixed value", async ({ page }) => {
   await page.getByRole("button", { name: "Yeni qayda" }).click();
   await page.getByLabel(/^Ad/).fill("Yeni lizinqə KASKO");
   await page.getByRole("button", { name: "Şərt əlavə et" }).click();
-  await page.getByLabel("field", { exact: true }).selectOption("project");
+  await page.getByLabel("Sahə", { exact: true }).selectOption("project");
   await page.getByLabel("Dəyər", { exact: true }).fill("QA");
-  await page.getByLabel("action").selectOption("create_linked");
+  await page.getByLabel("Əməliyyat", { exact: true }).selectOption("create_linked");
   await page.getByLabel("Hədəf layihə").selectOption("POL");
   await page.getByLabel("Sabit sahə").selectOption("kind");
   await page.getByLabel("Dəyər").last().selectOption({ label: "KASKO" });
