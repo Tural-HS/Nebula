@@ -118,6 +118,22 @@ func TestFormulaLink(t *testing.T) {
 		t.Fatalf("not yet due: %v", v)
 	}
 
+	// --- Preview: the editor validates a linked draft before saving --------------
+	const preview = fieldsPath + "/formula-preview"
+	pv := e.must(200, "alice", "POST", preview, map[string]any{"expression": "@link_overdue", "scale": 0,
+		"link": link, "bands": []any{3, 15}, "item": "ACME-1"})
+	if pv.Body["valid"] != true || pv.Body["value"] != float64(0) || pv.Body["volatile"] != true {
+		t.Fatalf("linked preview: %s", pv.Raw)
+	}
+	pv = e.must(200, "alice", "POST", preview, map[string]any{"expression": "@link_overdue", "link": map[string]any{"project": "NOPE", "match": "nv"}})
+	if pv.Body["valid"] != false {
+		t.Fatalf("preview with an unknown project: %s", pv.Raw)
+	}
+	pv = e.must(200, "alice", "POST", preview, map[string]any{"expression": "@link_overdue"})
+	if pv.Body["valid"] != false {
+		t.Fatalf("preview without a link: %s", pv.Raw)
+	}
+
 	// --- The item's own match value: computed on write ----------------------------
 	it := e.must(200, "carol", "PATCH", items+"/1", map[string]any{"version": 1, "fields": map[string]any{"nv": nil}})
 	if v, ok := itemFields(t, it)["risk"]; ok {
