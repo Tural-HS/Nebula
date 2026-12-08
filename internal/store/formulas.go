@@ -42,21 +42,63 @@ const (
 	formulaBatch = 500
 )
 
-// FormulaOptions is options.formula of a formula field. Expression and
-// Scale are set by admins; the rest is derived on save.
+// FormulaOptions is options.formula of a formula field. Expression, Scale,
+// Link and Bands are set by admins; the rest is derived on save.
 type FormulaOptions struct {
-	Expression string   `json:"expression"`
-	Scale      *int     `json:"scale,omitempty"` // decimals of a number result (0..10)
-	ResultType string   `json:"result_type"`     // number, date or boolean
-	Refs       []string `json:"refs"`            // field keys and built-ins used
-	Volatile   bool     `json:"volatile,omitempty"`
-	Calendar   bool     `json:"calendar,omitempty"`
+	Expression string       `json:"expression"`
+	Scale      *int         `json:"scale,omitempty"` // decimals of a number result (0..10)
+	Link       *FormulaLink `json:"link,omitempty"`  // ADR-0089: the project @link_overdue reads
+	Bands      []float64    `json:"bands,omitempty"` // ADR-0089: [green max, yellow max] of a number result
+	ResultType string       `json:"result_type"`     // number, date or boolean
+	Refs       []string     `json:"refs"`            // field keys and built-ins used
+	Volatile   bool         `json:"volatile,omitempty"`
+	Calendar   bool         `json:"calendar,omitempty"`
+}
+
+// FormulaLink ties a formula to the items of another project that share the
+// value of a match field (ADR-0089), like copy_fields does (ADR-0056).
+// ProjectID is derived on save; the database trigger that restarts the
+// recompute when those items change looks it up.
+type FormulaLink struct {
+	Project   string    `json:"project"` // project key, e.g. "MAH"
+	Match     string    `json:"match"`   // text or number field key, e.g. "nv_number"
+	ProjectID uuid.UUID `json:"project_id"`
+}
+
+// FormulaLinkInput is the admin-editable part of a link.
+type FormulaLinkInput struct {
+	Project string `json:"project"`
+	Match   string `json:"match"`
 }
 
 // FormulaInput is the admin-editable part of a formula.
 type FormulaInput struct {
-	Expression string `json:"expression"`
-	Scale      *int   `json:"scale"`
+	Expression string            `json:"expression"`
+	Scale      *int              `json:"scale"`
+	Link       *FormulaLinkInput `json:"link"`
+	Bands      []float64         `json:"bands"`
+}
+
+// LinkOverdueRef is the built-in a linked formula reads (ADR-0089): the most
+// days any live linked item is overdue (0 when none is; empty when the item
+// has no match value or no item shares it). Overdue means what it means
+// everywhere else: a due date before the workspace's today and a status that
+// is not done or cancelled.
+const LinkOverdueRef = "@link_overdue"
+
+// maxBand bounds band limits: a day count, not an amount.
+const maxBand = 1e6
+
+// input returns the admin-editable part of o, to recompile it.
+func (o *FormulaOptions) input() FormulaInput {
+	if o == nil {
+		return FormulaInput{}
+	}
+	in := FormulaInput{Expression: o.Expression, Scale: o.Scale, Bands: o.Bands}
+	if o.Link != nil {
+		in.Link = &FormulaLinkInput{Project: o.Link.Project, Match: o.Link.Match}
+	}
+	return in
 }
 
 // FormulaError is a compile error with its position, so the UI can point at
@@ -105,14 +147,21 @@ func plainFormulaType(t string) (formula.Type, bool) {
 	return 0, false
 }
 
-// formulaResolver resolves references against defs for the formula self.
-func formulaResolver(defs map[string]formulaDef, self string) formula.Resolver {
+// formulaResolver resolves references against defs for the formula self;
+// linked says whether it has a link (only then is @link_overdue known).
+func formulaResolver(defs map[string]formulaDef, self string, linked bool) formula.Resolver {
 	return func(ref string) (formula.Type, error) {
 		if ref == formula.DueDateRef {
 			return formula.TypeDate, nil
 		}
+		if ref == LinkOverdueRef {
+			if !linked {
+				return 0, fmt.Errorf("%s needs a linked project (options.formula.link)", LinkOverdueRef)
+			}
+			return formula.TypeNumber, nil
+		}
 		if strings.HasPrefix(ref, "@") {
-			return 0, fmt.Errorf("unknown field %q (built-in fields: %s)", ref, formula.DueDateRef)
+			return 0, fmt.Errorf("unknown field %q (built-in fields: %s, %s)", ref, formula.DueDateRef, LinkOverdueRef)
 		}
 		if ref == self {
 			return 0, errors.New("a formula cannot use its own value")
@@ -152,16 +201,25 @@ func formulaValidation(err error) error {
 }
 
 // compileFormulaDef validates in for the field key against the workspace's
-// definitions and returns the options to store. The cycle check treats in as
-// key's new expression.
-func compileFormulaDef(defs map[string]formulaDef, key string, in FormulaInput) (*FormulaOptions, *formula.Program, error) {
+// definitions (and, for a link, its projects) and returns the options to
+// store. The cycle check treats in as key's new expression.
+func compileFormulaDef(ctx context.Context, q querier, wsID uuid.UUID, defs map[string]formulaDef, key string, in FormulaInput) (*FormulaOptions, *formula.Program, error) {
 	expr := strings.TrimSpace(in.Expression)
-	prog, err := formula.Compile(expr, formulaResolver(defs, key))
+	prog, err := formula.Compile(expr, formulaResolver(defs, key, in.Link != nil))
 	if err != nil {
 		return nil, nil, formulaValidation(err)
 	}
-	out := &FormulaOptions{Expression: expr, ResultType: prog.Result.String(), Refs: prog.Refs,
-		Volatile: prog.Volatile, Calendar: prog.Calendar}
+	link, err := compileFormulaLink(ctx, q, wsID, defs, in.Link)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A linked value changes with the date (overdue days) like today().
+	usesLink := slices.Contains(prog.Refs, LinkOverdueRef)
+	if link != nil && !usesLink {
+		return nil, nil, invalid("options.formula.link", "the expression does not use %s; remove the link or use it", LinkOverdueRef)
+	}
+	out := &FormulaOptions{Expression: expr, Link: link, ResultType: prog.Result.String(), Refs: prog.Refs,
+		Volatile: prog.Volatile || usesLink, Calendar: prog.Calendar}
 	if out.Refs == nil {
 		out.Refs = []string{}
 	}
@@ -178,12 +236,49 @@ func compileFormulaDef(defs map[string]formulaDef, key string, in FormulaInput) 
 	case in.Scale != nil:
 		return nil, nil, invalid("options.formula.scale", "only formulas with a number result have decimals")
 	}
+	if len(in.Bands) > 0 {
+		if prog.Result != formula.TypeNumber {
+			return nil, nil, invalid("options.formula.bands", "only formulas with a number result have bands")
+		}
+		if len(in.Bands) != 2 || in.Bands[0] < 0 || in.Bands[0] >= in.Bands[1] || in.Bands[1] > maxBand {
+			return nil, nil, invalid("options.formula.bands", "must be two limits, 0 <= green < yellow <= %g", float64(maxBand))
+		}
+		out.Bands = slices.Clone(in.Bands)
+	}
 	next := maps.Clone(defs)
 	next[key] = formulaDef{key: key, typ: FieldFormula, formula: out}
 	if err := checkFormulaGraph(next, key); err != nil {
 		return nil, nil, err
 	}
 	return out, prog, nil
+}
+
+// compileFormulaLink validates a link: a live project of the workspace and an
+// active text or number match field (identifiers, as in copy_fields).
+func compileFormulaLink(ctx context.Context, q querier, wsID uuid.UUID, defs map[string]formulaDef, in *FormulaLinkInput) (*FormulaLink, error) {
+	if in == nil {
+		return nil, nil
+	}
+	pk := strings.ToUpper(strings.TrimSpace(in.Project))
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id FROM projects WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL`, wsID, pk).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, invalid("options.formula.link.project", "unknown or archived project %q", pk)
+	}
+	if err != nil {
+		return nil, err
+	}
+	match := strings.TrimSpace(in.Match)
+	d, ok := defs[match]
+	switch {
+	case !ok:
+		return nil, invalid("options.formula.link.match", "unknown field %q", match)
+	case d.archived:
+		return nil, invalid("options.formula.link.match", "field %q is archived", match)
+	case d.typ != FieldText && d.typ != FieldNumber:
+		return nil, invalid("options.formula.link.match", "must be a text or number field (an identifier such as a contract number)")
+	}
+	return &FormulaLink{Project: pk, Match: match, ProjectID: id}, nil
 }
 
 // checkFormulaGraph rejects a cycle through start and chains longer than
@@ -239,7 +334,7 @@ func checkFormulaGraph(defs map[string]formulaDef, start string) error {
 func formulaUsers(ctx context.Context, q querier, wsID uuid.UUID, key string) ([]string, error) {
 	rows, err := q.Query(ctx, `SELECT key FROM field_definitions
 		WHERE workspace_id = $1 AND field_type = 'formula' AND archived_at IS NULL AND key <> $2
-		  AND options -> 'formula' -> 'refs' ? $2 ORDER BY key`, wsID, key)
+		  AND (options -> 'formula' -> 'refs' ? $2 OR options -> 'formula' -> 'link' ->> 'match' = $2) ORDER BY key`, wsID, key)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +368,7 @@ type compiledFormula struct {
 	key   string
 	prog  *formula.Program
 	scale int
+	link  *FormulaLink
 }
 
 // formulaSet is the workspace's active formulas in dependency order, ready
@@ -284,6 +380,7 @@ type formulaSet struct {
 	today              time.Time
 	cal                *recur.Calendar
 	needCal, calLoaded bool
+	linked             map[string]formula.Value // @link_overdue by project, match and value
 }
 
 // loadFormulaSet compiles the active formulas. With lock, it share-locks the
@@ -347,7 +444,7 @@ func loadFormulaSet(ctx context.Context, q querier, wsID uuid.UUID, lock bool) (
 		}
 		// Validated on save; a stored formula that no longer compiles (a
 		// manual SQL edit) is skipped and its values are left untouched.
-		prog, err := formula.Compile(d.formula.Expression, formulaResolver(defs, k))
+		prog, err := formula.Compile(d.formula.Expression, formulaResolver(defs, k, d.formula.Link != nil))
 		if err != nil || prog.Result.String() != d.formula.ResultType {
 			continue
 		}
@@ -355,7 +452,7 @@ func loadFormulaSet(ctx context.Context, q querier, wsID uuid.UUID, lock bool) (
 		if d.formula.Scale != nil {
 			scale = *d.formula.Scale
 		}
-		compiled[k] = compiledFormula{key: k, prog: prog, scale: scale}
+		compiled[k] = compiledFormula{key: k, prog: prog, scale: scale, link: d.formula.Link}
 	}
 	// Dependency order: a formula is computed after the formulas it uses.
 	// Formulas in a cycle (impossible through the API) are left out.
@@ -409,10 +506,14 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 		out = map[string]any{}
 	}
 	computed := make(map[string]formula.Value, len(fs.list))
+	var linked formula.Value // @link_overdue of the formula being computed
 	env := formula.Env{
 		Today:    fs.today,
 		Workdays: fs.cal.WorkdaysBetween,
 		Ref: func(ref string) formula.Value {
+			if ref == LinkOverdueRef {
+				return linked
+			}
 			t := fs.types[ref]
 			if ref == formula.DueDateRef {
 				if due == nil {
@@ -427,6 +528,14 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 		},
 	}
 	for _, c := range fs.list {
+		linked = formula.Null(formula.TypeNumber)
+		if c.link != nil {
+			v, err := fs.linkOverdue(ctx, q, c.link, fields)
+			if err != nil {
+				return nil, err
+			}
+			linked = v
+		}
 		stored := c.prog.Eval(env).JSON(c.scale)
 		// Later formulas read the stored (rounded) value: what users see is
 		// what is used.
@@ -437,6 +546,42 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 			out[c.key] = stored
 		}
 	}
+	return out, nil
+}
+
+// linkOverdue computes @link_overdue for an item with fields: the most days a
+// live item of the linked project with the same match value is overdue. One
+// indexed query per distinct value (items_fields_idx), memoized for the set.
+func (fs *formulaSet) linkOverdue(ctx context.Context, q querier, l *FormulaLink, fields map[string]any) (formula.Value, error) {
+	v, ok := fields[l.Match]
+	if s, isStr := v.(string); !ok || v == nil || (isStr && strings.TrimSpace(s) == "") {
+		return formula.Null(formula.TypeNumber), nil
+	}
+	probe, err := json.Marshal(map[string]any{l.Match: v})
+	if err != nil {
+		return formula.Value{}, err
+	}
+	memo := l.ProjectID.String() + "\x00" + string(probe)
+	if got, ok := fs.linked[memo]; ok {
+		return got, nil
+	}
+	var n int
+	var days *int
+	if err := q.QueryRow(ctx, `SELECT count(*), max(CASE WHEN s.category IN ('todo', 'in_progress') AND i.due_date < $3
+				THEN $3 - i.due_date ELSE 0 END)
+		FROM items i JOIN statuses s ON s.id = i.status_id
+		WHERE i.workspace_id = $4 AND i.project_id = $1 AND i.deleted_at IS NULL AND i.fields @> $2::jsonb`,
+		l.ProjectID, string(probe), fs.today, fs.wsID).Scan(&n, &days); err != nil {
+		return formula.Value{}, err
+	}
+	out := formula.Null(formula.TypeNumber)
+	if n > 0 && days != nil {
+		out = formula.FromJSON(formula.TypeNumber, float64(*days))
+	}
+	if fs.linked == nil {
+		fs.linked = map[string]formula.Value{}
+	}
+	fs.linked[memo] = out
 	return out, nil
 }
 
@@ -648,17 +793,17 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 	} else if d, ok := defs[key]; !ok || d.typ != FieldFormula {
 		return FormulaPreview{}, invalid("key", "unknown formula field")
 	}
-	if _, err := formula.Compile(strings.TrimSpace(p.Formula.Expression), formulaResolver(defs, key)); err != nil {
+	if _, err := formula.Compile(strings.TrimSpace(p.Formula.Expression), formulaResolver(defs, key, p.Formula.Link != nil)); err != nil {
 		var fe *formula.Error
 		if errors.As(err, &fe) {
 			return FormulaPreview{Error: &FormulaError{Position: fe.Pos, Message: fe.Msg}}, nil
 		}
 		return FormulaPreview{}, err
 	}
-	opts, prog, err := compileFormulaDef(defs, key, p.Formula)
+	opts, prog, err := compileFormulaDef(ctx, s.pool, p.WorkspaceID, defs, key, p.Formula)
 	if err != nil {
 		var ve *ValidationError
-		if errors.As(err, &ve) { // scale, cycles, chain depth
+		if errors.As(err, &ve) { // scale, bands, link, cycles, chain depth
 			return FormulaPreview{Error: &FormulaError{Message: ve.Message}}, nil
 		}
 		return FormulaPreview{}, err
@@ -740,13 +885,22 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 		scale = *opts.Scale
 	}
 	types := fs.types
+	linked := formula.Null(formula.TypeNumber)
+	if opts.Link != nil {
+		if linked, err = fs.linkOverdue(ctx, s.pool, opts.Link, fields); err != nil {
+			return FormulaPreview{}, err
+		}
+	}
 	v := prog.Eval(formula.Env{
 		Today:    fs.today,
 		Workdays: fs.cal.WorkdaysBetween,
 		Ref: func(ref string) formula.Value {
+			if ref == LinkOverdueRef {
+				return linked
+			}
 			t, ok := types[ref]
 			if !ok {
-				t, _ = formulaResolver(defs, key)(ref)
+				t, _ = formulaResolver(defs, key, opts.Link != nil)(ref)
 			}
 			if ref == formula.DueDateRef {
 				if due == nil {
@@ -769,6 +923,12 @@ func formulaAudit(o *FormulaOptions) any {
 	m := map[string]any{"expression": o.Expression, "result_type": o.ResultType}
 	if o.Scale != nil {
 		m["scale"] = *o.Scale
+	}
+	if o.Link != nil {
+		m["link"] = map[string]any{"project": o.Link.Project, "match": o.Link.Match}
+	}
+	if len(o.Bands) > 0 {
+		m["bands"] = o.Bands
 	}
 	return m
 }

@@ -1,10 +1,13 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/Tural-HS/Nebula/internal/formula"
 )
@@ -16,7 +19,7 @@ func TestFormulaGraph(t *testing.T) {
 		"old":    {key: "old", typ: FieldNumber, archived: true},
 	}
 	add := func(key, expr string) error {
-		opts, _, err := compileFormulaDef(defs, key, FormulaInput{Expression: expr})
+		opts, _, err := compileFormulaDef(context.Background(), nil, uuid.Nil, defs, key, FormulaInput{Expression: expr}) // no link: no queries
 		if err == nil {
 			defs[key] = formulaDef{key: key, typ: FieldFormula, formula: opts}
 		}

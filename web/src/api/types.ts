@@ -119,6 +119,10 @@ export interface FormulaOptions {
   expression: string;
   /** Decimal places of a number result. */
   scale?: number;
+  /** ADR-0089: the project @link_overdue reads, matched on a text/number field. */
+  link?: { project: string; match: string; project_id?: string };
+  /** ADR-0089: [green max, yellow max] of a number result; above is red. */
+  bands?: [number, number];
   result_type: "number" | "date" | "boolean";
   refs: string[];
   volatile?: boolean;

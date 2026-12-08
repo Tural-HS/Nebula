@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { previewFormula, type FormulaInput } from "../../api/admin";
+import { useFields, useProjects } from "../../api/hooks";
 import type { FieldDefinition } from "../../api/types";
-import { Input } from "../../components/ui";
+import { Input, Select } from "../../components/ui";
 import { tf } from "../../i18n-formulas";
 import { cn } from "../../lib/cn";
 import { isFormulaError, splitAt } from "../../lib/formula";
@@ -24,6 +25,8 @@ function useDebounced(value: string, ms: number): string {
 interface Draft {
   expression: string;
   scale?: number;
+  link?: FormulaInput["link"];
+  bands?: FormulaInput["bands"];
   item: string;
 }
 
@@ -44,7 +47,13 @@ export function FormulaEditor({ ws, fieldKey, value, onChange, disabled }: {
   const id = useId();
   const [sample, setSample] = useState("");
   // Debounced as text: a new object with the same content is no change.
-  const now: Draft = { expression: value.expression.trim(), scale: value.scale, item: SAMPLE_KEY.test(sample.trim()) ? sample.trim() : "" };
+  const now: Draft = {
+    expression: value.expression.trim(), scale: value.scale, link: value.link, bands: value.bands,
+    item: SAMPLE_KEY.test(sample.trim()) ? sample.trim() : "",
+  };
+  const projects = useProjects(ws).data ?? [];
+  // Identifiers only (ADR-0056 rule): text and number fields can match.
+  const matchFields = (useFields(ws).data ?? []).filter((f) => !f.archived && (f.type === "text" || f.type === "number"));
   const settled = useDebounced(JSON.stringify(now), PREVIEW_DELAY_MS);
   const draft = useMemo(() => JSON.parse(settled) as Draft, [settled]);
   const check = useQuery({
@@ -55,6 +64,8 @@ export function FormulaEditor({ ws, fieldKey, value, onChange, disabled }: {
     queryFn: () => previewFormula(ws, {
       expression: draft.expression,
       ...(draft.scale !== undefined ? { scale: draft.scale } : {}),
+      ...(draft.link ? { link: draft.link } : {}),
+      ...(draft.bands ? { bands: draft.bands } : {}),
       ...(fieldKey ? { key: fieldKey } : {}),
       ...(draft.item ? { item: draft.item } : {}),
     }),
@@ -100,6 +111,81 @@ export function FormulaEditor({ ws, fieldKey, value, onChange, disabled }: {
         <summary className="cursor-pointer select-none">{tf.helpTitle}</summary>
         <p className="mt-1">{tf.help}</p>
       </details>
+
+      <fieldset className="space-y-1">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-zinc-500 dark:text-zinc-400">
+            {tf.link}
+            <Select
+              disabled={disabled}
+              value={value.link?.project ?? ""}
+              onChange={(e) => {
+                const project = e.target.value;
+                if (!project) {
+                  onChange({ ...value, link: undefined });
+                  return;
+                }
+                onChange({ ...value, link: { project, match: value.link?.match ?? matchFields[0]?.key ?? "" } });
+              }}
+            >
+              <option value="">{tf.linkNone}</option>
+              {projects.map((p) => <option key={p.id} value={p.key}>{p.key} · {p.name}</option>)}
+            </Select>
+          </label>
+          {value.link && (
+            <label className="text-xs text-zinc-500 dark:text-zinc-400">
+              {tf.linkMatch}
+              <Select
+                disabled={disabled}
+                value={value.link.match}
+                onChange={(e) => { onChange({ ...value, link: { project: value.link?.project ?? "", match: e.target.value } }); }}
+              >
+                {matchFields.map((f) => <option key={f.key} value={f.key}>{f.name} ({f.key})</option>)}
+              </Select>
+            </label>
+          )}
+        </div>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{tf.linkHint}</p>
+      </fieldset>
+
+      {resultType === "number" && (
+        <fieldset className="space-y-1">
+          <label className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <input
+              type="checkbox"
+              className="size-4 accent-brand-600"
+              disabled={disabled}
+              checked={!!value.bands}
+              onChange={(e) => {
+                onChange({ ...value, bands: e.target.checked ? [3, 15] : undefined });
+              }}
+            />
+            {tf.bands}
+          </label>
+          {value.bands && (
+            <div className="flex flex-wrap items-end gap-3">
+              {([0, 1] as const).map((i) => (
+                <label key={i} className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {i === 0 ? tf.bandGreen : tf.bandYellow}
+                  <Input
+                    type="number"
+                    min={0}
+                    className="w-24"
+                    disabled={disabled}
+                    value={value.bands?.[i] ?? 0}
+                    onChange={(e) => {
+                      const next: [number, number] = [...(value.bands ?? [3, 15])];
+                      next[i] = Math.max(0, Number(e.target.value) || 0);
+                      onChange({ ...value, bands: next });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">{tf.bandsHint}</p>
+        </fieldset>
+      )}
 
       <div className="flex flex-wrap items-end gap-3">
         {resultType === "number" && (

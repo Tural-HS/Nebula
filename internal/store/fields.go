@@ -232,7 +232,7 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 			if _, taken := defs[key]; taken {
 				return &ConflictError{Code: "field_key_taken", Message: "a field with this key already exists (keys of archived fields stay reserved)"}
 			}
-			if opts.Formula, _, err = compileFormulaDef(defs, key, *p.Formula); err != nil {
+			if opts.Formula, _, err = compileFormulaDef(ctx, tx, p.WorkspaceID, defs, key, *p.Formula); err != nil {
 				return err
 			}
 			payload["formula"] = formulaAudit(opts.Formula)
@@ -446,10 +446,7 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 		// A changed or restored formula is compiled against the current
 		// fields; its result type cannot change (like a field's type).
 		if cur.Type == FieldFormula && !next.Archived && (p.Formula != nil || cur.Archived) {
-			in := FormulaInput{}
-			if cur.Options.Formula != nil {
-				in = FormulaInput{Expression: cur.Options.Formula.Expression, Scale: cur.Options.Formula.Scale}
-			}
+			in := cur.Options.Formula.input()
 			if p.Formula != nil {
 				in = *p.Formula
 			}
@@ -457,7 +454,7 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 			if err != nil {
 				return err
 			}
-			opts, _, err := compileFormulaDef(defs, cur.Key, in)
+			opts, _, err := compileFormulaDef(ctx, tx, p.WorkspaceID, defs, cur.Key, in)
 			if err != nil {
 				return err
 			}

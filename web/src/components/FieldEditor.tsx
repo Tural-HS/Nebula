@@ -8,6 +8,8 @@ import { draftOf } from "../lib/inline";
 import { formatFieldValue } from "../lib/views";
 import { MoneyEditor } from "./MoneyEditor";
 import { Input, Select } from "./ui";
+import { BandChip } from "./BandChip";
+import { bandOf } from "../lib/bands";
 
 /**
  * Edits one custom field value. Text-like inputs commit on blur/Enter; choice
@@ -34,12 +36,17 @@ export function FieldEditor({
     case "formula": {
       // Computed by the server (ADR-0030): shown, never edited.
       const expr = def.options.formula?.expression ?? "";
+      const band = bandOf(def, value);
       return (
         <output id={id} data-formula="" className="flex min-w-0 items-baseline gap-1.5 text-sm" title={`${tf.readOnly}\n${tf.title(expr)}`}>
           <span aria-hidden className="font-serif text-zinc-400 italic">ƒ</span>
-          <span className={cn("truncate", isNumeric(def) && "tabular-nums", isFormulaError(value) && "text-red-600 dark:text-red-400")}>
-            {formatFieldValue(def, value, new Map()) || "—"}
-          </span>
+          {band ? (
+            <BandChip band={band} text={formatFieldValue(def, value, new Map())} />
+          ) : (
+            <span className={cn("truncate", isNumeric(def) && "tabular-nums", isFormulaError(value) && "text-red-600 dark:text-red-400")}>
+              {formatFieldValue(def, value, new Map()) || "—"}
+            </span>
+          )}
         </output>
       );
     }

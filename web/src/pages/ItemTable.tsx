@@ -26,6 +26,8 @@ import { tf } from "../i18n-formulas";
 import { tlg } from "../i18n-ledger";
 import { ROW_STRIPE, rowSignal } from "../lib/queues";
 import { ChoiceChip } from "../components/ChoiceChip";
+import { BandChip } from "../components/BandChip";
+import { bandOf } from "../lib/bands";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
@@ -377,6 +379,14 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       );
     }
     const expr = isFormula(def) ? def?.options.formula?.expression : undefined;
+    const band = bandOf(def, raw);
+    if (band) {
+      return (
+        <span className="block min-w-0 flex-1 truncate text-right" title={expr !== undefined ? `${text}\n${tf.title(expr)}` : text} data-formula="">
+          <BandChip band={band} text={text} />
+        </span>
+      );
+    }
     return (
       <span
         className={cn("block min-w-0 flex-1 truncate", numeric(col) && "text-right tabular-nums", expr !== undefined && "text-zinc-700 dark:text-zinc-300")}
