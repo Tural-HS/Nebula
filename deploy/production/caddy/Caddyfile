@@ -75,6 +75,9 @@
 			# One hop, the resolved client: Nebula trusts only this Caddy and reads X-Forwarded-For right
 			# to left, so a trusted outer proxy's address must not be appended after the client's.
 			header_up X-Forwarded-For {client_ip}
+			# Nebula sets X-Frame-Options itself; the site block above already does, and reverse_proxy
+			# adds upstream headers rather than replacing them, so API responses carried it twice.
+			header_down -X-Frame-Options
 			# During a container restart (deploy), hold requests up to 15 s instead of failing.
 			lb_try_duration 15s
 			lb_try_interval 250ms
