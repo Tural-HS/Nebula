@@ -111,8 +111,58 @@ func (e *Engine) createNotifications(ctx context.Context, j store.Job) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.Store.CreateNotifications(ctx, ev)
-	return err
+	if _, err := e.Store.CreateNotifications(ctx, ev); err != nil {
+		return err
+	}
+	if ev.Action == store.EventApprovalRequested {
+		return e.approvalRequestMail(ctx, ev)
+	}
+	return nil
+}
+
+// approvalRequestMail mails the people asked to approve, right away and to
+// their own address (ADR-0096): the same people the in-app notification
+// reached, so absences, delegates and the requester are handled once.
+func (e *Engine) approvalRequestMail(ctx context.Context, ev store.Event) error {
+	to, err := e.Store.NotifiedEmails(ctx, ev.WorkspaceID, ev.ID, store.NotifyApprovalRequested)
+	if err != nil || len(to) == 0 {
+		return err
+	}
+	l, err := e.Store.ItemLabelByID(ctx, ev.WorkspaceID, ev.EntityID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	requester := ""
+	if ev.ActorID != nil {
+		names, err := e.Store.DisplayNames(ctx, []uuid.UUID{*ev.ActorID})
+		if err != nil {
+			return err
+		}
+		requester = names[*ev.ActorID]
+	}
+	subject, body := approvalRequestMail(l, requester, ItemURL(e.PublicURL, ev.WorkspaceSlug, l))
+	return e.Store.EnqueueDirectEmail(ctx, ev.WorkspaceID, to, truncate(subject, 300), body, fmt.Sprintf("apr:%d", ev.ID))
+}
+
+// approvalRequestMail renders the approval request mail (Azerbaijani, like
+// the workspace's other mail).
+func approvalRequestMail(l store.ItemLabel, requester, link string) (string, string) {
+	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(fmt.Sprintf("Təsdiqinizi gözləyir: %s %s", l.Key, l.Title))
+	var b strings.Builder
+	if requester != "" {
+		fmt.Fprintf(&b, "%s təsdiqinizi istəyir:\n\n", requester)
+	} else {
+		b.WriteString("Təsdiqinizi gözləyən sorğu var:\n\n")
+	}
+	fmt.Fprintf(&b, "%s %s\n", l.Key, l.Title)
+	if link != "" {
+		fmt.Fprintf(&b, "%s\n", link)
+	}
+	b.WriteString("\nTəsdiqləmək və ya rədd etmək üçün tapşırığı açın.\n\n— Nebula")
+	return subject, b.String()
 }
 
 // dateReminderMail sends one day's date reminders of a project as a single
@@ -631,7 +681,11 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 		}
 		subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(Render(a.Subject, item, rule.Name, ev.WorkspaceSlug))
 		body := Render(a.Body, item, rule.Name, ev.WorkspaceSlug)
-		if err := e.Store.EnqueueEmail(ctx, wsID, to, truncate(subject, 300), body,
+		enqueue := e.Store.EnqueueEmail
+		if a.Direct {
+			enqueue = e.Store.EnqueueDirectEmail // ADR-0096
+		}
+		if err := enqueue(ctx, wsID, to, truncate(subject, 300), body,
 			fmt.Sprintf("em:%s:%d:%d", rule.ID, ev.ID, i)); err != nil {
 			return err
 		}
@@ -777,9 +831,9 @@ func (e *Engine) sendEmail(ctx context.Context, j store.Job) error {
 			return nil
 		}
 	}
-	// One notification address (ADR-0078): every mail but account mail goes
-	// only there, once.
-	if wsID != uuid.Nil && !m.Account {
+	// One notification address (ADR-0078): every mail but account mail and
+	// direct mail (ADR-0096) goes only there, once.
+	if wsID != uuid.Nil && !m.Account && !m.Direct {
 		addr, err := e.Store.NotifyEmail(ctx, wsID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err

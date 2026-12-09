@@ -221,6 +221,18 @@ type EmailJob struct {
 	Account bool `json:"account,omitempty"`
 	// Digest: the daily combined mail itself (ADR-0081), sent as is.
 	Digest bool `json:"digest,omitempty"`
+	// Direct mail (ADR-0096) goes to its own recipients right away: an
+	// approval request to its approvers, or a rule's send_email marked
+	// direct. It bypasses the notification address and the daily mail.
+	Direct bool `json:"direct,omitempty"`
+}
+
+// EnqueueDirectEmail queues mail for its own recipients, sent right away even
+// when the workspace has a notification address (ADR-0096).
+func (s *Store) EnqueueDirectEmail(ctx context.Context, wsID uuid.UUID, to []string, subject, body, dedupeKey string) error {
+	j := emailPayload(wsID, to, subject, body)
+	j.Direct = true
+	return enqueueJob(ctx, s.pool, JobSendEmail, j, 8, dedupeKey)
 }
 
 func emailPayload(wsID uuid.UUID, to []string, subject, body string) EmailJob {
@@ -290,6 +302,21 @@ func (s *Store) ItemLabelByID(ctx context.Context, wsID, id uuid.UUID) (ItemLabe
 	}
 	l.Key = fmt.Sprintf("%s-%d", l.ProjectKey, l.Number)
 	return l, err
+}
+
+// NotifiedEmails returns the addresses of the active members an event
+// notified in the app with the given kind, e.g. the approvers of a request
+// (ADR-0096): the mail goes to exactly the people the bell went to.
+func (s *Store) NotifiedEmails(ctx context.Context, wsID uuid.UUID, eventID int64, kind string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u.email FROM notifications n
+		JOIN users u ON u.id = n.recipient_id AND u.is_active
+		JOIN workspace_members m ON m.user_id = u.id AND m.workspace_id = n.workspace_id
+		WHERE n.workspace_id = $1 AND n.event_id = $2 AND n.kind = $3
+		ORDER BY u.email`, wsID, eventID, kind)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // DisplayNames returns display names of the given users (former members

@@ -145,3 +145,17 @@ func TestOverdueDigestMail(t *testing.T) {
 		t.Errorf("empty digest mailed: %q %q", s, b)
 	}
 }
+
+func TestApprovalRequestMail(t *testing.T) {
+	l := store.ItemLabel{Key: "ETB-3", ProjectKey: "ETB", Number: 3, Title: "Etibarnamə\nyeni"}
+	subject, body := approvalRequestMail(l, "Aydan", ItemURL("https://n.test", "fintez", l))
+	if subject != "Təsdiqinizi gözləyir: ETB-3 Etibarnamə yeni" {
+		t.Fatalf("subject %q", subject)
+	}
+	if !strings.HasPrefix(body, "Aydan təsdiqinizi istəyir:") || !strings.Contains(body, "https://n.test/w/fintez/p/ETB?item=3") {
+		t.Fatalf("body %q", body)
+	}
+	if _, body := approvalRequestMail(l, "", ""); !strings.HasPrefix(body, "Təsdiqinizi gözləyən sorğu var:") || strings.Contains(body, "https://") {
+		t.Fatalf("body without requester or link %q", body)
+	}
+}

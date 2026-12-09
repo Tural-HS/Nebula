@@ -190,6 +190,8 @@ export const ta = {
   subject: "Тема",
   body: "Текст",
   templateHint: "Подстановки: {{item.key}} {{item.title}} {{item.type}} {{item.status}} {{item.project}}",
+  emailDirect: "Отправлять сразу",
+  emailDirectHint: "Письмо уходит получателям сразу, а не на адрес уведомлений в ежедневную сводку.",
   value: "Значение",
   valueJsonHint: "Значение в JSON, например \"c_abc\", 5, true, [\"a\",\"b\"]",
   copyProject: "Целевой проект",
