@@ -121,8 +121,9 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const undatedQ = useItems(ws, project, { ...filters, due: "none", sort: "number" }, showUndated && !byField);
   // Overdue items, whatever month they fell due in: every day they have
   // been late is marked in its band colour (ADR-0057). The first page (the
-  // longest overdue first) is enough for a month view.
-  const showLate = !compact && !byField && (!filters.due || filters.due === "overdue");
+  // longest overdue first) is enough for a month view. "month" is due by the
+  // end of this month, earlier months included, so its late items show too.
+  const showLate = !compact && !byField && (!filters.due || filters.due === "overdue" || filters.due === "month");
   const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate);
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
