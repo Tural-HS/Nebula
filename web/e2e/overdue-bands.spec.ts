@@ -36,3 +36,10 @@ test("the calendar marks every late day", async ({ page }) => {
   await expect(marks.first()).toHaveAttribute("data-late", "1");
   await expect(page.getByTestId("calendar-late").filter({ hasText: /^Otuz beş gün/ }).locator("text=/^3[1-5]$/").first()).toBeVisible();
 });
+
+test("the calendar marks late days with the 'this month (and earlier)' filter", async ({ page }) => {
+  // A saved view of a monthly ledger filters by due=month; its late items
+  // must still be marked on every late day, as without a due filter.
+  await page.goto(seed.url + "?view=calendar&due=month");
+  await expect.poll(() => page.getByTestId("calendar-late").filter({ hasText: /^Beş gün/ }).count()).toBeGreaterThan(0);
+});
