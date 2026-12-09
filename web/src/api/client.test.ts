@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { api, ApiError, path, setTokenProvider, setUnauthorizedHandler } from "./client";
+import { terr } from "../i18n-errors";
+import { api, ApiError, describeError, path, setTokenProvider, setUnauthorizedHandler } from "./client";
 import { itemsQueryString } from "./hooks";
 
 function fakeFetch(status: number, body?: unknown) {
@@ -27,14 +28,15 @@ describe("api", () => {
     const f = fakeFetch(422, { error: { code: "validation_failed", message: "is required", field: "title" } });
     const err = await api("POST", "/x", {}, f).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(err).toMatchObject({ status: 422, code: "validation_failed", field: "title", message: "is required" });
+    expect(err).toMatchObject({ status: 422, code: "validation_failed", field: "title", detail: "is required" });
+    expect((err as ApiError).message).toBe(terr.withDetail(terr.status[422], "is required"));
   });
 
   it("flags conflicts and handles non-JSON errors", async () => {
     const conflict = await api("PATCH", "/x", {}, fakeFetch(409, { error: { code: "version_conflict", message: "m" } })).catch((e: unknown) => e);
     expect((conflict as ApiError).isConflict).toBe(true);
     const gw = await api("GET", "/x", undefined, vi.fn<typeof fetch>(() => Promise.resolve(new Response("<html>", { status: 502 })))).catch((e: unknown) => e);
-    expect(gw).toMatchObject({ status: 502, code: "http_502" });
+    expect(gw).toMatchObject({ status: 502, code: "http_502", message: terr.status[502] });
   });
 
   it("calls the unauthorized handler on 401", async () => {
@@ -42,6 +44,12 @@ describe("api", () => {
     setUnauthorizedHandler(onUnauth);
     await api("GET", "/me", undefined, fakeFetch(401, { error: { code: "invalid_token", message: "m" } })).catch(() => undefined);
     expect(onUnauth).toHaveBeenCalledOnce();
+  });
+
+  it("reports a lost connection in words people understand", async () => {
+    const down = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
+    const err = await api("GET", "/x", undefined, down).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 0, code: "network", message: terr.network, detail: "Failed to fetch" });
   });
 
   it("returns undefined for 204", async () => {
@@ -64,5 +72,28 @@ describe("itemsQueryString", () => {
     const qs = new URLSearchParams(itemsQueryString({ q: " login ", assignee: "me" }, "abc"));
     expect(Object.fromEntries(qs)).toEqual({ limit: "100", q: "login", assignee: "me", cursor: "abc" });
     expect(itemsQueryString({ q: "", assignee: "" }, null)).toBe("limit=100");
+  });
+});
+
+describe("describeError", () => {
+  it("translates known codes instead of showing the server's English", () => {
+    expect(describeError(409, "approval_pending", "this item is waiting for approval")).toBe(terr.codes.approval_pending);
+    expect(describeError(409, "status_in_use", "items still use this status; move them first")).toBe(terr.codes.status_in_use);
+  });
+
+  it("keeps the list the person needs", () => {
+    expect(describeError(409, "close_lock", "these fields are all set, clear one before reopening: Ödədi, Portal"))
+      .toBe(terr.withDetail(terr.codes.close_lock, "Ödədi, Portal"));
+  });
+
+  it("falls back to the status, with the detail only for input errors", () => {
+    expect(describeError(422, "new_code", "title is too long")).toBe(terr.withDetail(terr.status[422], "title is too long"));
+    expect(describeError(500, "internal", "internal server error")).toBe(terr.codes.internal);
+    expect(describeError(503, "x", "pq: connection refused")).toBe(terr.status[503]); // no internals
+    expect(describeError(418, "x", undefined)).toBe(terr.status[400]);
+  });
+
+  it("says when to retry", () => {
+    expect(describeError(429, "rate_limited", "slow down", 7)).toBe(`${terr.codes.rate_limited} ${terr.retryIn(7)}`);
   });
 });

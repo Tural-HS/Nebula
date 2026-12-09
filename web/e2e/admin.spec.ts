@@ -62,5 +62,5 @@ test("member roles can be changed, the last owner is protected", async ({ page }
   await page.getByLabel("Bob Developer role").selectOption("admin");
   await expect(page.getByText("Yadda saxlanıldı").first()).toBeVisible();
   await page.getByLabel("Alice Developer role").selectOption("member");
-  await expect(page.getByRole("alert").filter({ hasText: "at least one owner" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "ən azı bir sahib qalmalıdır" })).toBeVisible();
 });

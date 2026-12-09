@@ -1,11 +1,11 @@
 // Saves one period field from a year tab (ADR-0076).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { api, ApiError, path } from "../api/client";
+import { api, path } from "../api/client";
 import { keys, useUpdateItem, type PeriodCell } from "../api/hooks";
 import type { FieldValue, Item } from "../api/types";
-import { t } from "../i18n";
 import { useToast } from "./toast-context";
+import { errorText } from "../lib/errors";
 
 /** Saves one period field, reporting conflicts, then refreshes the period table. */
 export function usePeriodSave(ws: string, project: string, periodProjectKey: string) {
@@ -15,7 +15,7 @@ export function usePeriodSave(ws: string, project: string, periodProjectKey: str
   return (c: PeriodCell, key: string, v: FieldValue) => {
     if (JSON.stringify(c.fields[key] ?? null) === JSON.stringify(v ?? null)) return;
     update.mutate({ n: c.number, patch: { version: c.version, fields: { [key]: v } } }, {
-      onError: (e) => { toast("error", e instanceof ApiError && e.isConflict ? t.conflict : t.errorGeneric); },
+      onError: (e) => { toast("error", errorText(e)); },
       onSettled: () => { void qc.invalidateQueries({ queryKey: ["ws", ws, "p", project, "periods"] }); },
     });
   };
@@ -41,7 +41,7 @@ export function useNextPeriod(ws: string, project: string) {
   return (row: Item, field: string, value: FieldValue) => {
     if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return;
     update.mutate({ row, field, value }, {
-      onError: (e) => { toast("error", e instanceof ApiError && e.isConflict ? t.conflict : e instanceof ApiError ? `${t.errorGeneric}: ${e.message}` : t.errorGeneric); },
+      onError: (e) => { toast("error", errorText(e)); },
     });
   };
 }
