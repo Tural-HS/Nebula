@@ -8,7 +8,7 @@ import { createContext, use, useEffect, useMemo, useState, type CSSProperties, t
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
 import { api, path } from "../api/client";
-import { keys, useItems, type ItemFilters } from "../api/hooks";
+import { itemsQueryString, keys, useItems, type ItemFilters } from "../api/hooks";
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { ChoiceChip } from "../components/ChoiceChip";
@@ -70,13 +70,10 @@ function useRangeItems(ws: string, project: string, filters: ItemFilters, from: 
     queryKey: [...keys.items(ws, project), "calendar", f],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
-      const p = new URLSearchParams(byField ? { limit: String(PAGE), sort: "number" } : { limit: String(PAGE), sort: "due", due_from: from, due_to: to });
-      if (f.q.trim()) p.set("q", f.q.trim());
-      if (f.assignee) p.set("assignee", f.assignee);
-      if (f.due) p.set("due", f.due);
-      if (f.status && f.status.length > 0) p.set("status", f.status.join(","));
-      for (const [k, v] of Object.entries(f.fields ?? {}).sort(([a], [b]) => a.localeCompare(b))) p.set("field." + k, v);
-      if (pageParam) p.set("cursor", pageParam);
+      // The same filters as the list (queue, approval, blocked, SLA too), so
+      // the grid never shows items the side list hides.
+      const p = new URLSearchParams(itemsQueryString(f, pageParam));
+      p.set("limit", String(PAGE));
       return api<ItemPage>("GET", path`/workspaces/${ws}/projects/${project}/items` + "?" + p.toString());
     },
     getNextPageParam: (last) => last.next_cursor,

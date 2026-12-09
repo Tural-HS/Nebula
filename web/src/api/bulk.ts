@@ -1,5 +1,6 @@
 // Bulk and inline item edits (ADR-0023).
 
+import { useRef } from "react";
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, path } from "./client";
@@ -109,9 +110,18 @@ export function replaceInLists(qc: QueryClient, ws: string, project: string, ite
  */
 export function useOptimisticUpdate(ws: string, project: string) {
   const qc = useQueryClient();
+  // Quick edits on one row (cell A, then cell B before A is answered) used to
+  // send the same old version, so B came back as "someone else changed it".
+  // Edits now run one after another (scope) and each sends the newest
+  // version this page has seen for the item, as the drawer does.
+  const latest = useRef(new Map<number, number>());
   return useMutation({
+    scope: { id: `items-${ws}-${project}` },
     mutationFn: ({ item, patch }: { item: Item; patch: Omit<ItemPatch, "version">; optimistic: Item }) =>
-      api<Item>("PATCH", path`/workspaces/${ws}/projects/${project}/items/${item.number}`, { ...patch, version: item.version }),
+      api<Item>("PATCH", path`/workspaces/${ws}/projects/${project}/items/${item.number}`, {
+        ...patch,
+        version: Math.max(item.version, latest.current.get(item.number) ?? 0),
+      }),
     onMutate: async ({ optimistic }) => {
       await qc.cancelQueries({ queryKey: keys.items(ws, project) });
       const before = qc.getQueriesData({ queryKey: keys.items(ws, project) });
@@ -122,6 +132,7 @@ export function useOptimisticUpdate(ws: string, project: string) {
       for (const [key, data] of ctx?.before ?? []) qc.setQueryData(key, data);
     },
     onSuccess: (item) => {
+      latest.current.set(item.number, item.version);
       replaceInLists(qc, ws, project, item);
       qc.setQueryData(keys.item(ws, project, item.number), item);
     },

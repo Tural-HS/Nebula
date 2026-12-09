@@ -102,7 +102,7 @@ export function StatusText({ name, category }: { name: string; category: StatusC
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5", category === "canceled" && "text-zinc-500 dark:text-zinc-400 line-through")}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-[2px]", DOT[category])} />
-      <span className="truncate">{name}</span>
+      <span className="truncate" title={name}>{name}</span>
     </span>
   );
 }

@@ -103,8 +103,8 @@ function WorkflowCard({ ws, wf }: { ws: string; wf: Workflow }) {
             {wf.statuses.map((s, i) => (
               <li key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex flex-col text-2xs leading-none text-zinc-400">
-                  <button type="button" aria-label="up" disabled={i === 0} onClick={() => void move(i, -1)} className="disabled:opacity-30">▲</button>
-                  <button type="button" aria-label="down" disabled={i === wf.statuses.length - 1} onClick={() => void move(i, 1)} className="disabled:opacity-30">▼</button>
+                  <button type="button" aria-label={ta.a11y.moveUp} disabled={i === 0} onClick={() => void move(i, -1)} className="disabled:opacity-30">▲</button>
+                  <button type="button" aria-label={ta.a11y.moveDown} disabled={i === wf.statuses.length - 1} onClick={() => void move(i, 1)} className="disabled:opacity-30">▼</button>
                 </span>
                 <StatusBadge name={s.name} category={s.category} />
                 <Select
@@ -138,7 +138,7 @@ function WorkflowCard({ ws, wf }: { ws: string; wf: Workflow }) {
             }}
           >
             <Input required maxLength={100} placeholder={ta.newStatus} value={stName} onChange={(e) => { setStName(e.target.value); }} className="w-40" />
-            <Select aria-label="category" value={stCat} onChange={(e) => { setStCat(e.target.value as StatusCategory); }} className="w-36">
+            <Select aria-label={ta.a11y.category} value={stCat} onChange={(e) => { setStCat(e.target.value as StatusCategory); }} className="w-36">
               {CATEGORIES.map((c) => <option key={c} value={c}>{t.category[c]}</option>)}
             </Select>
             <Button type="submit">{ta.add}</Button>

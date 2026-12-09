@@ -140,4 +140,5 @@ export const t = {
     done: "Готово",
     canceled: "Отменено",
   } satisfies Record<StatusCategory, string>,
+  breadcrumb: "Навигационная цепочка",
 } as const satisfies Messages["core"];

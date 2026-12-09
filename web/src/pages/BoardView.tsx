@@ -273,7 +273,7 @@ function CardBody({ item, members, className, ref, ...rest }: HTMLAttributes<HTM
       )}
     >
       <p className="line-clamp-3 [overflow-wrap:anywhere]">{item.title}</p>
-      {item.due_date !== null || (item.subtasks?.count ?? 0) > 0 || item.approval ? (
+      {item.due_date !== null || (item.subtasks?.count ?? 0) > 0 || item.approval || item.blocked ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {item.due_date && <DueChip date={item.due_date} overdue={item.overdue} />}
           <SubtaskBadge summary={item.subtasks} />

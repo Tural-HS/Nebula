@@ -212,19 +212,19 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         <div className="space-y-2">
           {conds.map((c, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <Select aria-label="field" value={c.field} className="w-48" onChange={(e) => {
+              <Select aria-label={ta.a11y.field} value={c.field} className="w-48" onChange={(e) => {
                 // A value only makes sense for the field it was picked for: reset it.
                 setConds(update(conds, i, { field: e.target.value, op: e.target.value === "changed" ? "includes" : c.op === "includes" ? "eq" : c.op, text: "" }));
               }}>
                 {condFieldOptions.map((f) => <option key={f} value={f}>{ta.condFields[f] ?? fieldByKey.get(f.replace("fields.", ""))?.name ?? f}</option>)}
               </Select>
               {c.field !== "changed" && (
-                <Select aria-label="operator" value={c.op} className="w-40" onChange={(e) => { setConds(update(conds, i, { op: e.target.value as ConditionOp })); }}>
+                <Select aria-label={ta.a11y.operator} value={c.op} className="w-40" onChange={(e) => { setConds(update(conds, i, { op: e.target.value as ConditionOp })); }}>
                   {OPS.map((o) => <option key={o} value={o}>{ta.ops[o]}</option>)}
                 </Select>
               )}
               {c.field === "changed" ? (
-                <Select aria-label="changed field" value={c.text} className="w-48" onChange={(e) => { setConds(update(conds, i, { text: e.target.value })); }}>
+                <Select aria-label={ta.a11y.changedField} value={c.text} className="w-48" onChange={(e) => { setConds(update(conds, i, { text: e.target.value })); }}>
                   <option value="">—</option>
                   {[...CHANGEABLE, ...ctx.fields.map((f) => "fields." + f.key)].map((f) => <option key={f} value={f}>{f}</option>)}
                 </Select>
@@ -245,7 +245,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         <div className="space-y-3">
           {acts.map((a, i) => (
             <div key={i} className="flex flex-wrap items-start gap-2 rounded-lg bg-zinc-50 p-2 dark:bg-zinc-950">
-              <Select aria-label="action" value={a.type} className="w-44" onChange={(e) => { setActs(update(acts, i, { type: e.target.value as RuleAction["type"] })); }}>
+              <Select aria-label={ta.a11y.action} value={a.type} className="w-44" onChange={(e) => { setActs(update(acts, i, { type: e.target.value as RuleAction["type"] })); }}>
                 {Object.entries(ta.actionTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </Select>
               {a.type === "set_status" && (
@@ -262,7 +262,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
               )}
               {a.type === "set_field" && (
                 <>
-                  <Select aria-label="field" value={a.key} className="w-48" onChange={(e) => { setActs(update(acts, i, { key: e.target.value, text: "" })); }}>
+                  <Select aria-label={ta.a11y.field} value={a.key} className="w-48" onChange={(e) => { setActs(update(acts, i, { key: e.target.value, text: "" })); }}>
                     <option value="">—</option>
                     {ctx.fields.map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
                   </Select>

@@ -137,4 +137,5 @@ export const t = {
     done: "Hazır",
     canceled: "Ləğv edilib",
   } satisfies Record<StatusCategory, string>,
+  breadcrumb: "Naviqasiya yolu",
 } as const;
