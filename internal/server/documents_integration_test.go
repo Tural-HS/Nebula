@@ -343,6 +343,48 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if _, sig := docxText(t, fromPDF(rec.Body.Bytes())); sig != sigBytes {
 		t.Fatal("the signed PDF lost its signature")
 	}
+
+	// The template can name its documents (ADR-0098): placeholders fill the
+	// name, {{issued}} is the document's creation day, unsafe characters go.
+	setOutputName := func(name string) resp {
+		var cur map[string]any
+		for _, x := range e.must(200, "alice", "GET", docTemplates, nil).Body["templates"].([]any) {
+			if m := x.(map[string]any); m["id"] == templateID {
+				cur = m
+			}
+		}
+		in := map[string]any{"output_name": name}
+		for _, k := range []string{"name", "project", "source_project", "type_key", "copy_fields", "holder_type_key", "holder_fields",
+			"start_field", "end_field", "valid_months", "signed_status_ids", "uploaded_status_id"} {
+			in[k] = cur[k]
+		}
+		if in["source_project"] == nil {
+			in["source_project"] = ""
+		}
+		return e.call("alice", "PATCH", docTemplates+"/"+templateID, in)
+	}
+	for _, badName := range []string{"{{field.nope}}", "{{title | shout}}", "{{customer}}", strings.Repeat("x", 201)} {
+		if r := setOutputName(badName); r.Status != 422 || !strings.Contains(r.Raw, "output_name") {
+			t.Fatalf("output name %q: %d %s", badName, r.Status, r.Raw)
+		}
+	}
+	if r := setOutputName("{{field.full_name | upper}} / EETL {{field.phone | phone_local}} {{issued}}"); r.Status != 200 {
+		t.Fatalf("set output name: %d %s", r.Status, r.Raw)
+	}
+	var issued string
+	if err := e.pool.QueryRow(context.Background(), `SELECT to_char((i.created_at AT TIME ZONE w.timezone)::date, 'DD.MM.YYYY')
+		FROM items i JOIN projects p ON p.id = i.project_id JOIN workspaces w ON w.id = i.workspace_id
+		WHERE w.slug = 'acme' AND p.key = 'DOC' AND i.number = 1`).Scan(&issued); err != nil {
+		t.Fatal(err)
+	}
+	wantName := "İSMAYILOVA AYGÜN RƏŞİD QIZI EETL 557654321 " + issued // DOC-1 is the driver's
+	named := e.must(201, "carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true, "format": "pdf"}).Body
+	if named["filename"] != wantName+".pdf" {
+		t.Fatalf("named PDF: %v, want %q", named["filename"], wantName+".pdf")
+	}
+	if r := setOutputName(""); r.Status != 200 || r.Body["output_name"] != "" {
+		t.Fatalf("clear output name: %d %s", r.Status, r.Raw)
+	}
 	if r := e.call("carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true, "format": "odt"}); r.Status != 422 {
 		t.Fatalf("unknown format: %d %s", r.Status, r.Raw)
 	}
@@ -447,7 +489,7 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if r := e.call("carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID}); r.Status != 422 {
 		t.Fatalf("issue with an archived template: %d %s", r.Status, r.Raw)
 	}
-	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 13 { // 10 + the unsigned formula template's created and archived + the signed PDF
+	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 14 { // 10 + the unsigned formula template's created and archived + the signed PDF + the named PDF
 		t.Fatalf("audit events: %d", n)
 	}
 	var orphan int

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,10 @@ const (
 	docTitle = "title"
 	docKey   = "key"
 	docToday = "today"
+	// docIssued is the day the document item was created, in the workspace's
+	// time zone: unlike today it does not move when the document is rendered again.
+	docIssued     = "issued"
+	maxOutputName = 200
 )
 
 // EventDocumentIssued and EventDocumentRendered are audit events on the
@@ -47,27 +52,30 @@ const (
 
 // DocumentTemplate is a template and how it issues documents.
 type DocumentTemplate struct {
-	ID               uuid.UUID                 `json:"id"`
-	Name             string                    `json:"name"`
-	ProjectKey       string                    `json:"project"`
-	SourceProjectKey *string                   `json:"source_project"`
-	TypeKey          string                    `json:"type_key"`
-	CopyFields       []string                  `json:"copy_fields"`
-	HolderTypeKey    string                    `json:"holder_type_key"`
-	HolderFields     []string                  `json:"holder_fields"`
-	StartField       string                    `json:"start_field"`
-	EndField         string                    `json:"end_field"`
-	ValidMonths      *int                      `json:"valid_months"`
-	SignedStatusIDs  []uuid.UUID               `json:"signed_status_ids"`
-	UploadedStatusID *uuid.UUID                `json:"uploaded_status_id"`
-	FileName         string                    `json:"file_name"`
-	SizeBytes        int64                     `json:"size_bytes"`
-	SHA256           string                    `json:"sha256"`
-	Placeholders     []doctemplate.Placeholder `json:"placeholders"`
-	Signatures       int                       `json:"signatures"`
-	Archived         bool                      `json:"archived"`
-	CreatedAt        time.Time                 `json:"created_at"`
-	UpdatedAt        time.Time                 `json:"updated_at"`
+	ID               uuid.UUID   `json:"id"`
+	Name             string      `json:"name"`
+	ProjectKey       string      `json:"project"`
+	SourceProjectKey *string     `json:"source_project"`
+	TypeKey          string      `json:"type_key"`
+	CopyFields       []string    `json:"copy_fields"`
+	HolderTypeKey    string      `json:"holder_type_key"`
+	HolderFields     []string    `json:"holder_fields"`
+	StartField       string      `json:"start_field"`
+	EndField         string      `json:"end_field"`
+	ValidMonths      *int        `json:"valid_months"`
+	SignedStatusIDs  []uuid.UUID `json:"signed_status_ids"`
+	UploadedStatusID *uuid.UUID  `json:"uploaded_status_id"`
+	// OutputName names rendered documents, with placeholders; "" keeps the
+	// default "<template> <key> (<kind>)".
+	OutputName   string                    `json:"output_name"`
+	FileName     string                    `json:"file_name"`
+	SizeBytes    int64                     `json:"size_bytes"`
+	SHA256       string                    `json:"sha256"`
+	Placeholders []doctemplate.Placeholder `json:"placeholders"`
+	Signatures   int                       `json:"signatures"`
+	Archived     bool                      `json:"archived"`
+	CreatedAt    time.Time                 `json:"created_at"`
+	UpdatedAt    time.Time                 `json:"updated_at"`
 
 	projectID   uuid.UUID
 	sourceID    *uuid.UUID
@@ -79,7 +87,7 @@ type DocumentTemplate struct {
 func (t DocumentTemplate) input() DocumentTemplateInput {
 	in := DocumentTemplateInput{Name: t.Name, Project: t.ProjectKey, TypeKey: t.TypeKey, CopyFields: t.CopyFields,
 		HolderTypeKey: t.HolderTypeKey, HolderFields: t.HolderFields, StartField: t.StartField, EndField: t.EndField,
-		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID}
+		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID, OutputName: t.OutputName}
 	if t.SourceProjectKey != nil {
 		in.SourceProject = *t.SourceProjectKey
 	}
@@ -104,6 +112,9 @@ type DocumentTemplateInput struct {
 	SignedStatusIDs []uuid.UUID `json:"signed_status_ids"`
 	// UploadedStatusID: where the item goes when its signed PDF is uploaded.
 	UploadedStatusID *uuid.UUID `json:"uploaded_status_id"`
+	// OutputName: the file name of rendered documents, e.g.
+	// "{{title | upper}} - EETL {{field.phone | phone_local}}" ("" = default).
+	OutputName string `json:"output_name"`
 }
 
 // DocumentTemplateFile is a stored, parsed .docx.
@@ -117,7 +128,7 @@ type DocumentTemplateFile struct {
 }
 
 const templateSelect = `SELECT t.id, t.name, p.key, sp.key, t.type_key, t.copy_fields, t.holder_type_key, t.holder_fields,
-	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.file_name, t.size_bytes, t.sha256, t.placeholders,
+	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.file_name, t.size_bytes, t.sha256, t.placeholders,
 	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.project_id, t.source_project_id, t.storage_key, t.workspace_id
 	FROM document_templates t
 	JOIN projects p ON p.id = t.project_id
@@ -127,7 +138,7 @@ func scanTemplate(row pgx.Row) (DocumentTemplate, error) {
 	var t DocumentTemplate
 	var sum []byte
 	err := row.Scan(&t.ID, &t.Name, &t.ProjectKey, &t.SourceProjectKey, &t.TypeKey, &t.CopyFields, &t.HolderTypeKey,
-		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.FileName, &t.SizeBytes, &sum,
+		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.FileName, &t.SizeBytes, &sum,
 		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.projectID, &t.sourceID, &t.storageKey, &t.workspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
@@ -217,6 +228,9 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	var c templateConfig
 	var err error
 	if c.name, err = text("name", in.Name, 1, 100); err != nil {
+		return c, err
+	}
+	if in.OutputName, err = validateOutputName(ctx, q, wsID, in.OutputName); err != nil {
 		return c, err
 	}
 	if c.projectID, err = projectIDByKey(ctx, q, wsID, strings.TrimSpace(in.Project), "project"); err != nil {
@@ -385,17 +399,45 @@ func unwatchedContent(reapprove bool, watched []string, ps []doctemplate.Placeho
 	return out
 }
 
+// validateOutputName checks a rendered-document name pattern: its length and
+// that every placeholder can have a value.
+func validateOutputName(ctx context.Context, q querier, wsID uuid.UUID, s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(s) > maxOutputName {
+		return "", invalid("output_name", "at most %d characters", maxOutputName)
+	}
+	ps, err := doctemplate.ParseText(s)
+	if err != nil {
+		var de *doctemplate.Error
+		if errors.As(err, &de) {
+			return "", invalid("output_name", "%s", de.Message)
+		}
+		return "", err
+	}
+	if err := checkPlaceholders(ctx, q, wsID, ps); err != nil {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
+			ve.Field = "output_name"
+		}
+		return "", err
+	}
+	return s, nil
+}
+
 // checkPlaceholders refuses names that can never have a value, so a typo in
 // the template is found when it is uploaded, not when a customer waits.
 func checkPlaceholders(ctx context.Context, q querier, wsID uuid.UUID, ps []doctemplate.Placeholder) error {
 	var keys []string
 	for _, p := range ps {
 		switch {
-		case p.Name == docTitle || p.Name == docKey || p.Name == docToday:
+		case p.Name == docTitle || p.Name == docKey || p.Name == docToday || p.Name == docIssued:
 		case strings.HasPrefix(p.Name, "field."):
 			keys = append(keys, strings.TrimPrefix(p.Name, "field."))
 		default:
-			return invalid("file", "unknown placeholder %s: use title, key, today or field.<key>", p)
+			return invalid("file", "unknown placeholder %s: use title, key, today, issued or field.<key>", p)
 		}
 	}
 	if len(keys) == 0 {
@@ -443,7 +485,8 @@ func templatePayload(c templateConfig, f *DocumentTemplateFile) map[string]any {
 	p := map[string]any{"name": c.name, "project": c.in.Project, "source_project": c.in.SourceProject,
 		"type_key": c.in.TypeKey, "copy_fields": c.in.CopyFields, "holder_type_key": c.in.HolderTypeKey,
 		"holder_fields": c.in.HolderFields, "start_field": c.in.StartField, "end_field": c.in.EndField,
-		"valid_months": c.in.ValidMonths, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID}
+		"valid_months": c.in.ValidMonths, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID,
+		"output_name": c.in.OutputName}
 	if f != nil {
 		p["file_name"], p["size_bytes"], p["sha256"], p["signatures"] = f.Name, f.Size, hex.EncodeToString(f.SHA256), f.Signatures
 	}
@@ -477,11 +520,11 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.U
 		placeholders, _ := json.Marshal(f.Placeholders)
 		if _, err := tx.Exec(ctx, `INSERT INTO document_templates (id, workspace_id, project_id, source_project_id, name, type_key,
 				copy_fields, holder_type_key, holder_fields, start_field, end_field, valid_months, signed_status_ids, file_name,
-				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21)`,
+				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id, output_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22)`,
 			id, wsID, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
 			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, name, f.StorageKey, f.Size, f.SHA256,
-			placeholders, f.Signatures, actorID, c.in.UploadedStatusID); err != nil {
+			placeholders, f.Signatures, actorID, c.in.UploadedStatusID, c.in.OutputName); err != nil {
 			return err
 		}
 		// The blob now belongs to a row: it must not be purged.
@@ -512,9 +555,9 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uu
 		}
 		if _, err := tx.Exec(ctx, `UPDATE document_templates SET project_id = $2, source_project_id = $3, name = $4, type_key = $5,
 				copy_fields = $6, holder_type_key = $7, holder_fields = $8, start_field = $9, end_field = $10, valid_months = $11,
-				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, updated_at = now() WHERE id = $1`,
+				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, output_name = $15, updated_at = now() WHERE id = $1`,
 			id, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
-			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID); err != nil {
+			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID, c.in.OutputName); err != nil {
 			return err
 		}
 		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.updated", templatePayload(c, nil)); err != nil {
@@ -891,8 +934,15 @@ func (j RenderJob) Value(name string) (string, bool) {
 	return v, ok
 }
 
-// FileName is the attachment name of the rendered document.
+// FileName is the attachment name of the rendered document: the template's
+// output name when it has one and it fills to a usable name, else
+// "<template> <key> (<kind>).docx".
 func (j RenderJob) FileName() string {
+	if j.Template.OutputName != "" {
+		if name := doctemplate.FileName(doctemplate.FillText(j.Template.OutputName, j.Value)); name != "" {
+			return name + ".docx"
+		}
+	}
 	kind := "qaralama"
 	if j.Signed {
 		kind = "imzalı"
@@ -981,7 +1031,15 @@ func (s *Store) PrepareRender(ctx context.Context, wsID, projectID uuid.UUID, nu
 				return &ConflictError{Code: "signing_not_allowed", Message: why}
 			}
 		}
-		values, err := documentValues(ctx, tx, wsID, item, t.Placeholders)
+		ps := t.Placeholders
+		if t.OutputName != "" {
+			// Stored names were checked when saved; a pattern that no longer parses
+			// only falls back to the default name.
+			if extra, err := doctemplate.ParseText(t.OutputName); err == nil {
+				ps = append(slices.Clone(ps), extra...)
+			}
+		}
+		values, err := documentValues(ctx, tx, wsID, item, ps)
 		if err != nil {
 			return err
 		}
@@ -1066,7 +1124,12 @@ func documentValues(ctx context.Context, q querier, wsID uuid.UUID, item Item, p
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{docTitle: item.Title, docKey: item.Key, docToday: today.Format("02.01.2006")}
+	loc, err := workspaceLocation(ctx, q, wsID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{docTitle: item.Title, docKey: item.Key, docToday: today.Format("02.01.2006"),
+		docIssued: item.CreatedAt.In(loc).Format("02.01.2006")}
 	var keys []string
 	for _, p := range ps {
 		if k, ok := strings.CutPrefix(p.Name, "field."); ok {
