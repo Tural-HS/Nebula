@@ -39,6 +39,10 @@ const (
 const (
 	EventDocumentIssued   = "document.issued"
 	EventDocumentRendered = "document.rendered"
+	// EventDocumentPreviewed: the signed document was shown as a PDF
+	// preview (ADR-0095). It can be saved from the viewer, so every signed
+	// copy shown is audited like a download; draft previews are not.
+	EventDocumentPreviewed = "document.previewed"
 )
 
 // DocumentTemplate is a template and how it issues documents.
@@ -869,6 +873,7 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 
 // RenderJob is what the server needs to fill a template for an item.
 type RenderJob struct {
+	ItemID   uuid.UUID
 	Template DocumentTemplate
 	ItemKey  string
 	Version  int
@@ -976,10 +981,20 @@ func (s *Store) PrepareRender(ctx context.Context, wsID, projectID uuid.UUID, nu
 		if err != nil {
 			return err
 		}
-		job = RenderJob{Template: t, ItemKey: item.Key, Version: item.Version, Signed: signed, Values: values}
+		job = RenderJob{ItemID: item.ID, Template: t, ItemKey: item.Key, Version: item.Version, Signed: signed, Values: values}
 		return nil
 	})
 	return job, err
+}
+
+// RecordDocumentPreview audits a signed preview before it is served (no
+// record, no preview).
+func (s *Store) RecordDocumentPreview(ctx context.Context, wsID, actorID uuid.UUID, job RenderJob, sha256Hex string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		return appendEvent(ctx, tx, wsID, actorID, "item", job.ItemID, EventDocumentPreviewed, map[string]any{
+			"template_id": job.Template.ID, "signed": job.Signed, "version": job.Version, "sha256": sha256Hex,
+		})
+	})
 }
 
 // AttachRenderedParams register a rendered document as an attachment.
@@ -1183,6 +1198,10 @@ type DocumentRef struct {
 	Start     *string   `json:"start"`
 	End       *string   `json:"end"`
 	CreatedAt time.Time `json:"created_at"`
+	// SignedAllowed: the signed document can be exported now (ADR-0095).
+	SignedAllowed bool `json:"signed_allowed"`
+
+	itemID, statusID, templateID uuid.UUID
 }
 
 // IssuableTemplate is a template the item can issue documents with.
@@ -1224,6 +1243,8 @@ type DocumentInfo struct {
 	Holders   []HolderOption     `json:"holders"`
 	Issued    []DocumentRef      `json:"issued"`
 	Document  *IssuedInfo        `json:"document"`
+	// PDFEnabled: the server converts documents to PDF (set by the handler).
+	PDFEnabled bool `json:"pdf_enabled"`
 }
 
 // DocumentInfo returns the documents panel of an item for a viewer.
@@ -1281,7 +1302,7 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		}
 		// Documents issued from this item, in projects the viewer sees.
 		rows, err = tx.Query(ctx, `SELECT p.key || '-' || i.number, i.title, s.id, s.name, s.category,
-				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at
+				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at, i.id, t.id
 			FROM document_issues d
 			JOIN document_templates t ON t.id = d.template_id
 			JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
@@ -1294,10 +1315,32 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		}
 		if info.Issued, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentRef, error) {
 			var d DocumentRef
-			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt)
+			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID)
+			d.statusID = d.Status.ID
 			return d, err
 		}); err != nil {
 			return err
+		}
+		// Which of them can be exported signed: only those in a signed
+		// status are checked in full (approvals), the rest are not.
+		templates := map[uuid.UUID]*DocumentTemplate{}
+		for i := range info.Issued {
+			d := &info.Issued[i]
+			t, ok := templates[d.templateID]
+			if !ok {
+				lt, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.id = $1`, d.templateID))
+				if err != nil {
+					return err
+				}
+				t = &lt
+				templates[d.templateID] = t
+			}
+			if t.Archived || !slices.Contains(t.SignedStatusIDs, d.statusID) {
+				continue
+			}
+			if d.SignedAllowed, _, err = signedAllowed(ctx, tx, *t, d.itemID, d.statusID); err != nil {
+				return err
+			}
 		}
 		// This item as an issued document.
 		// The related items' keys only when the viewer sees their project

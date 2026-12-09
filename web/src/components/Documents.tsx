@@ -1,13 +1,18 @@
 // Issued documents (ADR-0092). On a source item (a lease): its additional
 // holders (driver subtasks), "create document" per template and the list of
-// documents issued from it. On an issued document: where it came from, the
-// draft and signed .docx, the signed PDF upload and renewal.
-import { useRef, useState } from "react";
+// documents issued from it, with the signed export of each. On an issued
+// document: where it came from, the draft and signed .docx and .pdf, a PDF
+// preview (ADR-0095), the signed PDF upload and renewal.
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { downloadAttachment } from "../api/attachments";
 import { ApiError } from "../api/client";
-import { itemKeyHref, useDocumentInfo, useDocumentMutations, type IssuedResponse } from "../api/documents";
+import {
+  documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
+  type DocumentFormat, type DocumentRef, type IssuedResponse,
+} from "../api/documents";
 import { useCreateItem, useFields } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
@@ -38,10 +43,10 @@ export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; p
           ) : (
             <ul className="divide-y divide-zinc-100 rounded-md ring-1 ring-zinc-200 dark:divide-zinc-800 dark:ring-zinc-800">
               {d.issued.map((doc) => (
-                <li key={doc.key}>
+                <li key={doc.key} className="flex min-w-0 items-center">
                   <Link
                     to={itemKeyHref(ws, doc.key) ?? "#"}
-                    className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 pointer-coarse:min-h-11 dark:hover:bg-zinc-800"
+                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 pointer-coarse:min-h-11 dark:hover:bg-zinc-800"
                   >
                     <span className="shrink-0 font-mono text-xs text-zinc-500 dark:text-zinc-400">{doc.key}</span>
                     <span className="min-w-0 flex-1 truncate">{doc.title}</span>
@@ -52,6 +57,7 @@ export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; p
                     )}
                     <StatusBadge name={doc.status.name} category={doc.status.category} />
                   </Link>
+                  {canEdit && doc.signed_allowed && <SignedExport ws={ws} doc={doc} pdf={d.pdf_enabled} />}
                 </li>
               ))}
             </ul>
@@ -59,6 +65,88 @@ export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; p
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** Renders a document and downloads it; missing values are named. */
+function useDownloadDocument(ws: string) {
+  const toast = useToast();
+  const fields = useFields(ws);
+  return async (project: string, n: number, signed: boolean, format: DocumentFormat) => {
+    try {
+      const att = await renderDocument(ws, project, n, signed, format);
+      await downloadAttachment(ws, project, n, att);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "missing_values") {
+        // The server lists them after the colon: "...: field.a, field.b".
+        const missing = err.message.split(": ").slice(1).join(": ").split(", ").filter(Boolean);
+        toast("error", missingText({ code: err.code, message: err.message, missing }, new Map((fields.data ?? []).map((f) => [f.key, f.name]))));
+        return;
+      }
+      toast("error", errorText(err));
+    }
+  };
+}
+
+/** The signed export of an issued document, from the source item's list. */
+function SignedExport({ ws, doc, pdf }: { ws: string; doc: DocumentRef; pdf: boolean }) {
+  const download = useDownloadDocument(ws);
+  const [busy, setBusy] = useState(false);
+  const k = splitKey(doc.key);
+  if (!k) return null;
+  const run = (format: DocumentFormat) => {
+    setBusy(true);
+    void download(k.project, k.number, true, format).finally(() => { setBusy(false); });
+  };
+  return (
+    <span className="flex shrink-0 gap-1 pr-2">
+      <Button variant="ghost" disabled={busy} aria-label={tdoc.downloadSigned(doc.key, "DOCX")} title={tdoc.downloadSigned(doc.key, "DOCX")} onClick={() => { run("docx"); }}>
+        DOCX
+      </Button>
+      {pdf && (
+        <Button variant="ghost" disabled={busy} aria-label={tdoc.downloadSigned(doc.key, "PDF")} title={tdoc.downloadSigned(doc.key, "PDF")} onClick={() => { run("pdf"); }}>
+          PDF
+        </Button>
+      )}
+    </span>
+  );
+}
+
+/** The document as it stands, shown as a PDF in the item (ADR-0095). */
+function DocumentPreview({ ws, project, item, signed }: { ws: string; project: string; item: Item; signed: boolean }) {
+  const fields = useFields(ws);
+  const q = useQuery({
+    queryKey: [...documentKeys.info(ws, project, item.number), "preview", item.version, signed],
+    queryFn: () => previewDocument(ws, project, item.number),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const url = useMemo(() => (q.data ? URL.createObjectURL(q.data) : null), [q.data]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  let body;
+  if (q.isPending) {
+    body = <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">{tdoc.previewLoading}</p>;
+  } else if (q.isError) {
+    const err = q.error;
+    body = (
+      <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+        {err instanceof ApiError && err.code === "missing_values"
+          ? missingText({ code: err.code, message: err.message, missing: err.message.split(": ").slice(1).join(": ").split(", ").filter(Boolean) },
+            new Map((fields.data ?? []).map((f) => [f.key, f.name])))
+          : tdoc.previewFailed}
+      </p>
+    );
+  } else if (url) {
+    body = <iframe title={tdoc.previewHeading} src={url} className="h-[75vh] min-h-96 w-full rounded-md bg-white ring-1 ring-zinc-200 dark:ring-zinc-700" />;
+  }
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h4 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{tdoc.previewHeading}</h4>
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">{signed ? tdoc.previewSigned : tdoc.previewDraft}</span>
+      </div>
+      {body}
+    </div>
   );
 }
 
@@ -183,8 +271,8 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
   const doc = info.data?.document;
   if (!doc) return null;
 
-  const render = (signed: boolean) => {
-    m.render.mutate(signed, {
+  const render = (signed: boolean, format: DocumentFormat = "docx") => {
+    m.render.mutate({ signed, format }, {
       onSuccess: (att) => { void downloadAttachment(ws, project, item.number, att); },
       onError: (err) => {
         if (err instanceof ApiError && err.code === "missing_values") {
@@ -197,6 +285,7 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
       },
     });
   };
+  const pdf = info.data?.pdf_enabled === true;
   const ref = (key: string | null, fallback?: string) => {
     if (!key) return fallback ?? "—";
     const href = itemKeyHref(ws, key);
@@ -224,6 +313,11 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
           <Button variant="primary" disabled={busy || !doc.signed_allowed} title={signedTitle} onClick={() => { render(true); }}>
             {tdoc.signed}
           </Button>
+          {pdf && (
+            <Button variant="primary" disabled={busy || !doc.signed_allowed} title={signedTitle} onClick={() => { render(true, "pdf"); }}>
+              {tdoc.signedPdf}
+            </Button>
+          )}
           {/* Only templates whose documents are signed on paper and scanned
               back have an upload step (uploaded_status_id); otherwise the
               approved, signed .docx is the document. */}
@@ -269,6 +363,7 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
         </div>
       )}
       {!canEdit && signedTitle && <p className="text-xs text-zinc-500 dark:text-zinc-400">{signedTitle}</p>}
+      {pdf && canEdit && !doc.archived && <DocumentPreview ws={ws} project={project} item={item} signed={doc.signed_allowed} />}
     </div>
   );
 }

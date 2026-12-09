@@ -53,6 +53,9 @@ type Config struct {
 	// the database (one cheap query per process and interval, not per scrape).
 	JobMetricsInterval time.Duration
 	Attachments        Attachments
+	// PDFConverterURL is the Gotenberg sidecar that turns rendered documents
+	// into PDF (ADR-0095). Empty: documents are .docx only.
+	PDFConverterURL string
 	// EvidenceSigningKey is the base64 Ed25519 seed that signs audit evidence
 	// packages (ADR-0029). Empty: exports are disabled (production) or signed
 	// with a throwaway key (development).
@@ -241,6 +244,13 @@ func Load(rawGetenv func(string) string) (Config, error) {
 	cfg.Attachments, err = loadAttachments(get, getenv, cfg.Env)
 	if err != nil {
 		errs = append(errs, err)
+	}
+
+	cfg.PDFConverterURL = get("NEBULA_PDF_CONVERTER_URL", "")
+	if u := cfg.PDFConverterURL; u != "" {
+		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" || p.User != nil {
+			errs = append(errs, errors.New("NEBULA_PDF_CONVERTER_URL must be an http(s) URL without credentials, e.g. http://gotenberg:3000"))
+		}
 	}
 
 	cfg.EvidenceSigningKey = get("NEBULA_EVIDENCE_SIGNING_KEY", "")

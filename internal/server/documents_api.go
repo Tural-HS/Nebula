@@ -2,8 +2,10 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,8 @@ import (
 
 	"github.com/Tural-HS/Nebula/internal/blobstore"
 	"github.com/Tural-HS/Nebula/internal/doctemplate"
+	"github.com/Tural-HS/Nebula/internal/pdfconv"
+	"github.com/Tural-HS/Nebula/internal/ratelimit"
 	"github.com/Tural-HS/Nebula/internal/store"
 )
 
@@ -43,6 +47,7 @@ func (a *api) documentRoutes(r chi.Router) {
 	r.Get("/items/{number}/documents", a.documentInfo)
 	member.Post("/items/{number}/documents", a.issueDocument)
 	member.Post("/items/{number}/documents/render", a.renderDocument)
+	member.Get("/items/{number}/documents/preview", a.previewDocument)
 	member.Post("/items/{number}/documents/renew", a.renewDocument)
 }
 
@@ -360,8 +365,13 @@ func (a *api) documentInfo(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	info.PDFEnabled = a.pdf != nil
 	writeJSON(w, http.StatusOK, info)
 }
+
+// newPreviewLimiter: a preview converts a document (about a second of
+// LibreOffice); 30 a minute per person, bursts of 20 while paging records.
+func newPreviewLimiter() *ratelimit.Limiter { return ratelimit.New(0.5, 20) }
 
 func (a *api) documentRateLimited(w http.ResponseWriter, r *http.Request) bool {
 	if ok, wait := a.uploadLimiter.Allow(principal(r).UserID.String()); !ok {
@@ -383,6 +393,14 @@ type renderError struct {
 	Code    string   `json:"code"`
 	Message string   `json:"message"`
 	Missing []string `json:"missing,omitempty"`
+}
+
+// status: a converter outage is the server's (503), the rest the person's.
+func (e *renderError) status() int {
+	if e.Code == "pdf_unavailable" {
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusUnprocessableEntity
 }
 
 func (a *api) issueDocument(w http.ResponseWriter, r *http.Request) {
@@ -434,7 +452,7 @@ func (a *api) renewDocument(w http.ResponseWriter, r *http.Request) {
 // so the person fills it in and makes the draft again.
 func (a *api) withDraft(r *http.Request, item store.Item) issuedResponse {
 	resp := issuedResponse{Item: item}
-	att, rerr, err := a.render(r.Context(), workspaceFrom(r).ID, item.ProjectID, item.Number, principal(r).UserID, false)
+	att, rerr, err := a.render(r.Context(), workspaceFrom(r).ID, item.ProjectID, item.Number, principal(r).UserID, false, formatDocx)
 	switch {
 	case rerr != nil:
 		resp.DraftError = rerr
@@ -447,6 +465,12 @@ func (a *api) withDraft(r *http.Request, item store.Item) issuedResponse {
 	return resp
 }
 
+// Rendered document formats: the filled .docx, or its PDF (ADR-0095).
+const (
+	formatDocx = "docx"
+	formatPDF  = "pdf"
+)
+
 func (a *api) renderDocument(w http.ResponseWriter, r *http.Request) {
 	if !a.attachmentsEnabled(w) || a.documentRateLimited(w, r) {
 		return
@@ -457,14 +481,24 @@ func (a *api) renderDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Signed bool `json:"signed"`
+		Signed bool   `json:"signed"`
+		Format string `json:"format"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
-	att, rerr, err := a.render(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, n, principal(r).UserID, body.Signed)
+	format := cmp.Or(body.Format, formatDocx)
+	if format != formatDocx && format != formatPDF {
+		a.fail(w, r, &store.ValidationError{Field: "format", Message: "must be docx or pdf"})
+		return
+	}
+	if format == formatPDF && a.pdf == nil {
+		writeError(w, http.StatusConflict, "pdf_disabled", "PDF export is not set up on this server")
+		return
+	}
+	att, rerr, err := a.render(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, n, principal(r).UserID, body.Signed, format)
 	if rerr != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": rerr})
+		writeJSON(w, rerr.status(), map[string]any{"error": rerr})
 		return
 	}
 	if err != nil {
@@ -474,30 +508,55 @@ func (a *api) renderDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, att)
 }
 
-// render fills the item's template and attaches the result. rerr is a
-// template problem the person can fix (missing values); err is anything
-// else, including refusals (409 signing_not_allowed) for fail.
-func (a *api) render(ctx context.Context, wsID, projectID uuid.UUID, number int64, actor uuid.UUID, signed bool) (store.Attachment, *renderError, error) {
+// fillDocument fills the item's template. rerr is a template problem the
+// person can fix (missing values); err is anything else, including
+// refusals (409 signing_not_allowed) for fail.
+func (a *api) fillDocument(ctx context.Context, wsID, projectID uuid.UUID, number int64, signed bool) (store.RenderJob, []byte, *renderError, error) {
 	job, err := a.store.PrepareRender(ctx, wsID, projectID, number, signed)
 	if err != nil {
-		return store.Attachment{}, nil, err
+		return job, nil, nil, err
 	}
 	raw, err := a.readBlob(ctx, job.Template.StorageKey())
 	if err != nil {
-		return store.Attachment{}, nil, err
+		return job, nil, nil, err
 	}
 	tpl, err := doctemplate.Parse(raw)
 	if err != nil {
-		return store.Attachment{}, nil, fmt.Errorf("stored template %s: %w", job.Template.ID, err)
+		return job, nil, nil, fmt.Errorf("stored template %s: %w", job.Template.ID, err)
 	}
 	out, err := tpl.Render(job.Value, signed)
 	var missing *doctemplate.MissingError
 	if errors.As(err, &missing) {
-		return store.Attachment{}, &renderError{Code: "missing_values", Missing: missing.Names,
+		return job, nil, &renderError{Code: "missing_values", Missing: missing.Names,
 			Message: "fill in these values first: " + strings.Join(missing.Names, ", ")}, nil
 	}
-	if err != nil {
-		return store.Attachment{}, nil, err
+	return job, out, nil, err
+}
+
+// toPDF converts a filled document. A converter failure is a renderError
+// (503 for the caller), never the converter's own message.
+func (a *api) toPDF(ctx context.Context, docx []byte) ([]byte, *renderError, error) {
+	pdf, err := a.pdf.Convert(ctx, docx)
+	if errors.Is(err, pdfconv.ErrUnavailable) {
+		a.logger.WarnContext(ctx, "pdf conversion failed", "error", err)
+		return nil, &renderError{Code: "pdf_unavailable", Message: "the PDF could not be made right now; try again or download the .docx"}, nil
+	}
+	return pdf, nil, err
+}
+
+// render fills the item's template, in the given format, and attaches the
+// result.
+func (a *api) render(ctx context.Context, wsID, projectID uuid.UUID, number int64, actor uuid.UUID, signed bool, format string) (store.Attachment, *renderError, error) {
+	job, out, rerr, err := a.fillDocument(ctx, wsID, projectID, number, signed)
+	if rerr != nil || err != nil {
+		return store.Attachment{}, rerr, err
+	}
+	name, contentType := job.FileName(), docxContentType
+	if format == formatPDF {
+		if out, rerr, err = a.toPDF(ctx, out); rerr != nil || err != nil {
+			return store.Attachment{}, rerr, err
+		}
+		name, contentType = strings.TrimSuffix(name, ".docx")+".pdf", "application/pdf"
 	}
 	key, sum, err := a.storeBlob(ctx, out)
 	if err != nil {
@@ -505,7 +564,7 @@ func (a *api) render(ctx context.Context, wsID, projectID uuid.UUID, number int6
 	}
 	att, err := a.store.AttachRendered(ctx, store.AttachRenderedParams{Job: job, Attachment: store.CreateAttachmentParams{
 		WorkspaceID: wsID, ProjectID: projectID, Number: number, ActorID: actor,
-		Filename: job.FileName(), ContentType: docxContentType, Size: int64(len(out)), SHA256: sum, StorageKey: key,
+		Filename: name, ContentType: contentType, Size: int64(len(out)), SHA256: sum, StorageKey: key,
 		Limits: store.AttachmentLimits{WorkspaceQuotaBytes: a.attach.WorkspaceQuotaBytes, MaxPerItem: a.attach.MaxPerItem},
 	}})
 	if err != nil {
@@ -517,4 +576,60 @@ func (a *api) render(ctx context.Context, wsID, projectID uuid.UUID, number int6
 		return store.Attachment{}, nil, err
 	}
 	return att, nil, nil
+}
+
+// previewDocument shows the document as it stands, as a PDF, without
+// keeping it: the signed version once the item may be signed, the draft
+// before. It is shown in the item, not saved as an attachment.
+func (a *api) previewDocument(w http.ResponseWriter, r *http.Request) {
+	if !a.attachmentsEnabled(w) {
+		return
+	}
+	if a.pdf == nil {
+		writeError(w, http.StatusConflict, "pdf_disabled", "PDF preview is not set up on this server")
+		return
+	}
+	if ok, wait := a.previewLimiter.Allow(principal(r).UserID.String()); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(wait.Seconds()+0.999))))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many previews; try again shortly")
+		return
+	}
+	n, ok := itemNumber(r)
+	if !ok {
+		a.fail(w, r, store.ErrNotFound)
+		return
+	}
+	ctx, wsID, projectID := r.Context(), workspaceFrom(r).ID, projectFrom(r).ID
+	job, out, rerr, err := a.fillDocument(ctx, wsID, projectID, n, true)
+	var conflict *store.ConflictError
+	if errors.As(err, &conflict) && conflict.Code == "signing_not_allowed" {
+		job, out, rerr, err = a.fillDocument(ctx, wsID, projectID, n, false)
+	}
+	var pdf []byte
+	if rerr == nil && err == nil {
+		pdf, rerr, err = a.toPDF(ctx, out)
+	}
+	if rerr == nil && err == nil && job.Signed {
+		sum := sha256.Sum256(pdf)
+		err = a.store.RecordDocumentPreview(ctx, wsID, principal(r).UserID, job, hex.EncodeToString(sum[:]))
+	}
+	if rerr != nil {
+		writeJSON(w, rerr.status(), map[string]any{"error": rerr})
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/pdf")
+	h.Set("Content-Length", strconv.Itoa(len(pdf)))
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.WriteHeader(http.StatusOK)
+	// A PDF, never a page: application/pdf, nosniff, sandbox CSP; the SPA
+	// reads it as a blob.
+	_, _ = io.Copy(w, bytes.NewReader(pdf))
 }

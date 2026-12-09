@@ -37,7 +37,7 @@ type attachEnv struct {
 	dir string
 }
 
-func newAttachEnv(t *testing.T, cfg Attachments) *attachEnv {
+func newAttachEnv(t *testing.T, cfg Attachments, with ...func(*Deps)) *attachEnv {
 	t.Helper()
 	pool := testdb.New(t)
 	key := make([]byte, 32)
@@ -53,10 +53,14 @@ func newAttachEnv(t *testing.T, cfg Attachments) *attachEnv {
 	cfg.Blobs = blobs
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	opts := safehttp.Options{AllowPrivate: true, Timeout: 5 * time.Second}
-	h := NewAPIHandler(Deps{
+	deps := Deps{
 		Logger: logger, Metrics: observability.NewMetrics(), DB: pool, Store: st,
 		Verifier: testUsers, RequestTimeout: 10 * time.Second, Webhooks: opts, Attachments: cfg,
-	})
+	}
+	for _, o := range with {
+		o(&deps)
+	}
+	h := NewAPIHandler(deps)
 	fm := &fakeMail{}
 	eng := &engine.Engine{Store: st, HTTP: safehttp.NewClient(opts), HTTPOpts: opts, Mail: fm, Logger: logger,
 		Version: "test", Blobs: blobs}

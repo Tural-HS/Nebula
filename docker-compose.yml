@@ -64,6 +64,8 @@ services:
       # Opt-in per workspace (any signed-in user can create one); e2e-accounts
       # is the workspace of web/e2e/invite-account.spec.ts.
       NEBULA_KEYCLOAK_PROVISION_WORKSPACES: e2e-accounts
+      # Issued documents as PDF (ADR-0095).
+      NEBULA_PDF_CONVERTER_URL: http://gotenberg:3000
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"
@@ -79,8 +81,29 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      gotenberg:
+        condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # .docx -> PDF for issued documents (ADR-0095). LibreOffice-only image, same flags as production.
+  gotenberg:
+    image: gotenberg/gotenberg:9.13.0-libreoffice@sha256:a38a3414a8b22b78eb8f912a6160907907a6c9fd66db0bd2c0295089b469d33a
+    command: [gotenberg, --gotenberg-hide-banner, --api-disable-download-from, --webhook-disable,
+              --pdf-disable-routes, --pdf-disable-stages, --libreoffice-max-queue-size=10, --log-level=warn]
+    environment:
+      OTEL_SDK_DISABLED: "true"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /home/gotenberg:size=64m,uid=1001,gid=1001
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   # Dev-only identity provider. start-dev uses an embedded H2 database and plain HTTP.
   # The realm is imported only when it does not exist yet. To re-import after editing
