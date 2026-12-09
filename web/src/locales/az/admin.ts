@@ -185,6 +185,8 @@ export const ta = {
   subject: "Mövzu",
   body: "Mətn",
   templateHint: "Yer tutucular: {{item.key}} {{item.title}} {{item.type}} {{item.status}} {{item.project}}",
+  emailDirect: "Dərhal göndər",
+  emailDirectHint: "Mail alıcılara dərhal gedir; bildiriş ünvanına və gündəlik toplu maile düşmür.",
   value: "Dəyər",
   valueJsonHint: "JSON dəyəri, məs. \"c_abc\", 5, true, [\"a\",\"b\"]",
   copyProject: "Hədəf layihə",

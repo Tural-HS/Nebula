@@ -61,7 +61,7 @@ type Condition struct {
 //	{"type": "set_status", "status_id": "..."}
 //	{"type": "set_assignee", "user_id": "..." | null}
 //	{"type": "set_field", "key": "severity", "value": "c1"}
-//	{"type": "send_email", "to": ["assignee", "reporter", "ops@example.com"], "subject": "...", "body": "..."}
+//	{"type": "send_email", "to": ["assignee", "reporter", "ops@example.com"], "subject": "...", "body": "...", "direct": true}
 //	{"type": "copy_fields", "project": "MAH", "match": "nv_number", "fields": ["balance", "monthly_payment"]}
 //	{"type": "create_linked", "project": "SIG", "key": "policy_kind", "value": "<choice id>", "fields": ["nv_number"]}
 type Action struct {
@@ -73,6 +73,9 @@ type Action struct {
 	To       []string        `json:"to,omitempty"`
 	Subject  string          `json:"subject,omitempty"`
 	Body     string          `json:"body,omitempty"`
+	// Direct (send_email only, ADR-0096): mail the recipients right away
+	// instead of the workspace's notification address and daily mail.
+	Direct bool `json:"direct,omitempty"`
 	// copy_fields (ADR-0056): target project key, match field, copied fields.
 	Project string   `json:"project,omitempty"`
 	Match   string   `json:"match,omitempty"`
@@ -176,6 +179,9 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 	seen := map[string]bool{}
 	for i, a := range in.Actions {
 		path := fmt.Sprintf("actions[%d]", i)
+		if a.Direct && a.Type != ActionSendEmail {
+			return invalid(path+".direct", "only a send_email action can be direct")
+		}
 		dup := a.Type
 		switch a.Type {
 		case ActionSetField:

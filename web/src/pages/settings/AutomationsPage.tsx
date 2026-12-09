@@ -98,13 +98,15 @@ interface CondRow { field: string; op: ConditionOp; text: string }
 interface ActRow {
   type: RuleAction["type"]; status_id: string; user_id: string; key: string; text: string; to: string; subject: string; body: string;
   project: string; match: string; fields: string[]; create: boolean;
+  /** send_email: to the recipients right away, not the daily mail (ADR-0096). */
+  direct: boolean;
   /** set_field: copy this field of the item instead of a fixed value (ADR-0062). */
   from: string;
 }
 
 const emptyAction = (): ActRow => ({
   type: "set_assignee", status_id: "", user_id: "", key: "", text: "", to: "assignee", subject: "[{{item.key}}] {{item.title}}", body: "{{item.key}}: {{item.status}}",
-  project: "", match: "", fields: [], create: false, from: "",
+  project: "", match: "", fields: [], create: false, from: "", direct: false,
 });
 
 function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
@@ -125,6 +127,7 @@ function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
       match: a.match ?? "",
       fields: a.fields ?? [],
       create: a.create ?? false,
+      direct: a.direct ?? false,
       from: a.from ?? "",
     })),
   };
@@ -160,7 +163,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         case "set_field":
           return a.from ? { type: "set_field", key: a.key, from: a.from } : { type: "set_field", key: a.key, value: fieldValue(fieldByKey.get(a.key), a.text) };
         case "send_email":
-          return { type: "send_email", to: recipients(a.to), subject: a.subject, body: a.body };
+          return { type: "send_email", to: recipients(a.to), subject: a.subject, body: a.body, ...(a.direct ? { direct: true } : {}) };
         case "copy_fields":
           return { type: "copy_fields", project: a.project, match: a.match, fields: a.fields.filter((k) => k !== a.match), ...(a.create ? { create: true } : {}) };
         case "create_linked":
@@ -288,6 +291,11 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
                     className="w-full rounded-md bg-white px-2.5 py-1.5 text-sm ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700"
                   />
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.templateHint}</p>
+                  <label className="flex items-center gap-1.5 text-sm">
+                    <input type="checkbox" className="accent-brand-600" checked={a.direct} onChange={(e) => { setActs(update(acts, i, { direct: e.target.checked })); }} />
+                    {ta.emailDirect}
+                  </label>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.emailDirectHint}</p>
                 </div>
               )}
               <Button variant="ghost" disabled={acts.length === 1} onClick={() => { setActs(acts.filter((_, j) => j !== i)); }}>×</Button>

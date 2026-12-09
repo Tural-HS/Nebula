@@ -32,3 +32,8 @@ içində gəlməlidir".
 Gündəlik son tarix xülasəsi (`workspace.overdue_digest`, 09:30) əvvəl yalnız webhook-lara (Mattermost) gedirdi.
 Bildiriş ünvanı varsa, xülasə həm də mail kimi (`overdue_digest.mail` işi) saxlanır və 09:45-dəki birləşmiş mailə
 düşür.
+
+## Əlavə (v0.4.58)
+
+Təsdiq sorğusu mailləri və "Dərhal göndər" seçilmiş qayda mailləri gündəlik maili keçir, alıcıya dərhal gedir:
+[ADR-0096](0096-direct-mail.md).

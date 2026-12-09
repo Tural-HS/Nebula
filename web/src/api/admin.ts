@@ -146,6 +146,9 @@ export interface RuleAction {
   from?: string;
   /** copy_fields: create the target item when none matches. */
   create?: boolean;
+  /** send_email: mail the recipients right away instead of the workspace's
+   * notification address and daily mail (ADR-0096). */
+  direct?: boolean;
 }
 
 export interface Rule {

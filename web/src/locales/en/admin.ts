@@ -187,6 +187,8 @@ export const ta = {
   subject: "Subject",
   body: "Body",
   templateHint: "Placeholders: {{item.key}} {{item.title}} {{item.type}} {{item.status}} {{item.project}}",
+  emailDirect: "Send right away",
+  emailDirectHint: "Mailed to the recipients at once, not to the notification address or the daily mail.",
   value: "Value",
   valueJsonHint: "A JSON value, e.g. \"c_abc\", 5, true, [\"a\",\"b\"]",
   copyProject: "Target project",
