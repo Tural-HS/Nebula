@@ -23,17 +23,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // Errors stay until dismissed (WCAG 2.2.1): a failed save must not vanish
     // before a slow reader or a screen-magnifier user has found it. A toast
     // with an action (undo) stays longer, so the button can be reached.
-    if (kind !== "error") setTimeout(() => { dismiss(id); }, action ? 8000 : 3000);
+    if (kind !== "error") setTimeout(() => { dismiss(id); }, kind === "info" ? 10_000 : action ? 8000 : 3000);
   }, [dismiss]);
   return (
     <ToastContext value={push}>
       {children}
       {/* No aria-live on the stack: each toast carries its own role, and a
           role=alert nested in a live region was announced twice or not at all. */}
-      <div className="pointer-events-none fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-50 flex flex-col items-end gap-2">
+      {/* At the top, in the middle: notices and errors are where the eye
+          is (the header), not under the table's last rows. */}
+      <div className="pointer-events-none fixed top-[calc(3.5rem+env(safe-area-inset-top))] right-4 left-4 z-50 flex flex-col items-center gap-2">
         {toasts.map((x) =>
           x.kind === "error" ? (
-            <div key={x.id} role="alert" className="pointer-events-auto flex max-w-sm items-start gap-2 rounded-lg bg-red-600 py-2.5 pr-2 pl-4 text-sm text-white shadow-lg">
+            <div key={x.id} role="alert" className="pointer-events-auto flex max-w-md items-start gap-2 rounded-lg bg-red-600 py-2.5 pr-2 pl-4 text-sm text-white shadow-lg motion-safe:animate-[toast-in_180ms_ease-out]">
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{x.text}</span>
               <button
                 type="button"
@@ -46,13 +48,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               </button>
             </div>
           ) : (
-            <div key={x.id} role="status" className="pointer-events-auto flex max-w-sm items-center gap-3 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900">
+            <div
+              key={x.id}
+              role="status"
+              className={
+                x.kind === "info"
+                  ? "pointer-events-auto flex max-w-md items-center gap-3 rounded-lg bg-brand-700 px-4 py-3 text-sm text-white shadow-xl ring-1 ring-brand-900/20 motion-safe:animate-[toast-in_180ms_ease-out]"
+                  : "pointer-events-auto flex max-w-sm items-center gap-3 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm text-white shadow-lg motion-safe:animate-[toast-in_180ms_ease-out] dark:bg-zinc-100 dark:text-zinc-900"
+              }
+            >
+              {x.kind === "info" && <span aria-hidden className="text-base">🔔</span>}
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{x.text}</span>
               {x.action && (
                 <button
                   type="button"
                   onClick={() => { x.action?.run(); dismiss(x.id); }}
-                  className="-my-1 shrink-0 rounded px-2 py-1 font-semibold text-brand-300 underline-offset-2 hover:underline focus-visible:outline-white pointer-coarse:min-h-11 dark:text-brand-700"
+                  className={
+                    x.kind === "info"
+                      ? "-my-1 shrink-0 rounded bg-white/15 px-2.5 py-1 font-semibold text-white hover:bg-white/25 focus-visible:outline-white pointer-coarse:min-h-11"
+                      : "-my-1 shrink-0 rounded px-2 py-1 font-semibold text-brand-300 underline-offset-2 hover:underline focus-visible:outline-white pointer-coarse:min-h-11 dark:text-brand-700"
+                  }
                 >
                   {x.action.label}
                 </button>

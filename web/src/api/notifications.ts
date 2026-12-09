@@ -26,7 +26,9 @@ export type NotificationKind =
   // Yearly date reminders, e.g. birthdays (ADR-0054)
   | "anniversary"
   // Dates announced ahead of time, e.g. KASKO end dates (ADR-0069)
-  | "date_reminder";
+  | "date_reminder"
+  // A document approved automatically and ready to download (ADR-0097)
+  | "document_ready";
 
 /** One entry of GET /me/notifications; item key and title are current. */
 export interface AppNotification {
@@ -72,11 +74,14 @@ export const useUnreadCount = () =>
     staleTime: 10_000,
   });
 
+/** The latest page of notifications, newest first. */
+export const latestNotifications = () => api<NotificationPage>("GET", "/me/notifications?limit=20");
+
 export const useNotifications = (enabled: boolean) =>
   useQuery({
     enabled,
     queryKey: notificationKeys.list,
-    queryFn: () => api<NotificationPage>("GET", "/me/notifications?limit=20"),
+    queryFn: latestNotifications,
     staleTime: 0,
   });
 

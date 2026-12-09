@@ -1,0 +1,408 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Tural-HS/Nebula/internal/opt"
+)
+
+// issue_document (ADR-0097): when a rule matches, issue a document from a
+// template for the trigger item's source record (the trigger item itself,
+// or the items of the template's source project that share a match field
+// value, e.g. a monthly payment and its lease by contract number), for the
+// source and, optionally, every holder subtask (drivers). With approve, the
+// document is moved into the template's signed status on the spot: an
+// approval request is recorded as approved by the admin who saved the rule
+// (the approval_requests row, so re-approval on later edits, ADR-0034, and
+// the signed-render gate work unchanged).
+
+// EventDocumentReady is written when an issued document was approved automatically and its
+// signed version can be downloaded. It notifies the document project's
+// members (document_ready).
+const EventDocumentReady = "document.ready"
+
+// Holders of an issue_document action.
+const (
+	HoldersSource = "source" // the source item only (default)
+	HoldersAll    = "all"    // the source item and every holder subtask
+)
+
+const (
+	// maxAutoSources bounds the source items one action issues for (a match
+	// value shared by more items is a data error; the first ones by number).
+	maxAutoSources = 5
+	// maxAutoHolders bounds the holder subtasks per source.
+	maxAutoHolders = 20
+)
+
+// validateIssueDocument checks an issue_document action at rule save time.
+func validateIssueDocument(ctx context.Context, q querier, wsID uuid.UUID, path, trigger string, a Action) error {
+	if trigger != TriggerItemCreated && trigger != TriggerItemUpdated {
+		return invalid(path+".type", "issue_document is only allowed on item.created and item.updated")
+	}
+	if a.TemplateID == nil {
+		return invalid(path+".template_id", "is required")
+	}
+	t, err := liveTemplate(ctx, q, wsID, *a.TemplateID)
+	if err != nil {
+		return asField(err, path+".template_id")
+	}
+	if t.sourceID == nil {
+		return invalid(path+".template_id", "the template has no source project")
+	}
+	switch a.Holders {
+	case "", HoldersSource:
+	case HoldersAll:
+		if t.HolderTypeKey == "" {
+			return invalid(path+".holders", "the template has no holders")
+		}
+	default:
+		return invalid(path+".holders", "must be source or all")
+	}
+	if a.Match != "" {
+		if !fieldKeyRe.MatchString(a.Match) {
+			return invalid(path+".match", "must be a field key")
+		}
+		var typ string
+		err := q.QueryRow(ctx, `SELECT field_type FROM field_definitions WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL`,
+			wsID, a.Match).Scan(&typ)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid(path+".match", "unknown field")
+		}
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(copyMatchTypes, typ) {
+			return invalid(path+".match", "must be a text or number field")
+		}
+	}
+	if a.Approve {
+		if t.Signatures == 0 || len(t.SignedStatusIDs) == 0 {
+			return invalid(path+".approve", "the template has no signature or no signed status")
+		}
+		var guarded bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approval_policies WHERE status_id = ANY($1))`,
+			t.SignedStatusIDs).Scan(&guarded); err != nil {
+			return err
+		}
+		if !guarded {
+			return invalid(path+".approve", "the template's signed status requires no approval")
+		}
+	}
+	return nil
+}
+
+// stampApprovers records who answers for the automatic approvals of a
+// rule's issue_document actions: the admin who saves it. A client cannot
+// name someone else; an action without approve carries nobody.
+func stampApprovers(actions []Action, actorID uuid.UUID) {
+	for i := range actions {
+		actions[i].ApprovedBy = nil
+		if actions[i].Type == ActionIssueDocument && actions[i].Approve {
+			id := actorID
+			actions[i].ApprovedBy = &id
+		}
+	}
+}
+
+// AutoIssueParams is one issue_document action applied to its trigger item.
+type AutoIssueParams struct {
+	WorkspaceID uuid.UUID
+	RuleID      uuid.UUID
+	RuleName    string
+	Trigger     Item
+	Action      Action
+}
+
+// AutoIssued is one document an issue_document action created.
+type AutoIssued struct {
+	Item     Item
+	Approved bool
+	// NotApproved says why an approve action left the document for a
+	// person to approve (the admin is no longer one, the workflow has no
+	// transition, the policy was removed).
+	NotApproved string
+}
+
+// AutoIssueDocuments runs an issue_document action, as the system. It is
+// idempotent per (template, trigger item, period, source, holder): the
+// period is the trigger item's due date (a monthly payment's month), else
+// the workspace's current month. A document of the same series that is
+// still live is renewed (the new one starts the day after it ends), as the
+// "renew" button does. ErrNotFound: the template is gone; a
+// ValidationError: the configuration no longer fits (logged, not retried).
+func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]AutoIssued, error) {
+	var out []AutoIssued
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		out = nil
+		if p.Action.TemplateID == nil {
+			return invalid("template_id", "is required")
+		}
+		t, err := liveTemplate(ctx, tx, p.WorkspaceID, *p.Action.TemplateID)
+		if err != nil {
+			return err
+		}
+		if t.sourceID == nil {
+			return invalid("template_id", "the template has no source project")
+		}
+		sources, err := autoSources(ctx, tx, p, *t.sourceID)
+		if err != nil {
+			return err
+		}
+		today, err := workspaceToday(ctx, tx, p.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		period := today.Format("2006-01")
+		if p.Trigger.DueDate != nil {
+			period = *p.Trigger.DueDate
+		}
+		for _, srcID := range sources {
+			var src issueSource
+			err := tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, srcID).
+				Scan(&src.id, &src.projectID, &src.title, &src.fields)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			holders := []*issueSource{nil}
+			if p.Action.Holders == HoldersAll && t.HolderTypeKey != "" {
+				hs, err := autoHolders(ctx, tx, src, t.HolderTypeKey)
+				if err != nil {
+					return err
+				}
+				holders = append(holders, hs...)
+			}
+			for _, h := range holders {
+				got, done, err := s.autoIssueOne(ctx, tx, p, t, src, h, period, today)
+				if err != nil {
+					return err
+				}
+				if done {
+					out = append(out, got)
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// autoSources finds the source items of the trigger item.
+func autoSources(ctx context.Context, tx pgx.Tx, p AutoIssueParams, sourceProject uuid.UUID) ([]uuid.UUID, error) {
+	if p.Action.Match == "" {
+		if p.Trigger.ProjectID != sourceProject {
+			return nil, nil // the rule matched an item of another project
+		}
+		return []uuid.UUID{p.Trigger.ID}, nil
+	}
+	v, ok := p.Trigger.Fields[p.Action.Match]
+	if !ok || v == nil || v == "" {
+		return nil, nil
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT id FROM items
+		WHERE workspace_id = $1 AND project_id = $2 AND deleted_at IS NULL AND parent_id IS NULL AND id <> $3
+		  AND fields @> jsonb_build_object($4::text, $5::jsonb)
+		ORDER BY number LIMIT $6`, p.WorkspaceID, sourceProject, p.Trigger.ID, p.Action.Match, string(raw), maxAutoSources)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// autoHolders lists the source's live holder subtasks, by number.
+func autoHolders(ctx context.Context, tx pgx.Tx, src issueSource, holderType string) ([]*issueSource, error) {
+	rows, err := tx.Query(ctx, `SELECT i.id, i.project_id, i.title, i.fields FROM items i JOIN item_types t ON t.id = i.item_type_id
+		WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND t.key = $2
+		ORDER BY i.number LIMIT $3 FOR SHARE OF i`, src.id, holderType, maxAutoHolders)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*issueSource, error) {
+		var h issueSource
+		err := r.Scan(&h.id, &h.projectID, &h.title, &h.fields)
+		return &h, err
+	})
+}
+
+// autoIssueOne issues the document of one (source, holder) unless this
+// period's one exists, and approves it if the action says so.
+func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTemplate, src issueSource,
+	holder *issueSource, period string, today time.Time) (AutoIssued, bool, error) {
+	var holderID *uuid.UUID
+	holderKey := "-"
+	if holder != nil {
+		holderID, holderKey = &holder.id, holder.id.String()
+	}
+	key := strings.Join([]string{t.ID.String(), p.Trigger.ID.String(), period, src.id.String(), holderKey}, ":")
+	// The lock and the check inside it keep a retried and a running job
+	// (and a rule chain) from issuing the same document twice; the unique
+	// index is the backstop.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "auto_issue:"+key); err != nil {
+		return AutoIssued{}, false, err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_issues WHERE workspace_id = $1 AND auto_key = $2)`,
+		p.WorkspaceID, key).Scan(&exists); err != nil {
+		return AutoIssued{}, false, err
+	}
+	if exists {
+		return AutoIssued{}, false, nil
+	}
+
+	// The series' latest live, not cancelled, not yet renewed document:
+	// the new one continues it.
+	start := today
+	var prevID *uuid.UUID
+	var prevFields map[string]any
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT i.id, i.fields FROM document_issues d
+		JOIN items i ON i.id = d.item_id JOIN statuses st ON st.id = i.status_id
+		WHERE d.workspace_id = $1 AND d.template_id = $2 AND d.source_item_id = $3
+		  AND d.holder_item_id IS NOT DISTINCT FROM $4
+		  AND i.deleted_at IS NULL AND st.category <> 'canceled'
+		  AND NOT EXISTS (SELECT 1 FROM document_issues n JOIN items ni ON ni.id = n.item_id
+		                  WHERE n.renewed_from = d.item_id AND ni.deleted_at IS NULL)
+		ORDER BY i.created_at DESC, i.id DESC LIMIT 1`, p.WorkspaceID, t.ID, src.id, holderID).Scan(&id, &prevFields)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return AutoIssued{}, false, err
+	default:
+		prevID = &id
+		if t.ValidMonths != nil {
+			if s, ok := prevFields[t.EndField].(string); ok {
+				if end, err := time.Parse(time.DateOnly, s); err == nil && !end.Before(start) {
+					start = end.AddDate(0, 0, 1)
+				}
+			}
+		}
+	}
+
+	item, err := issueTx(ctx, tx, p.WorkspaceID, Viewer{}, t, src, holder, start, prevID)
+	if err != nil {
+		return AutoIssued{}, false, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE document_issues SET auto_key = $2 WHERE item_id = $1`, item.ID, key); err != nil {
+		return AutoIssued{}, false, err
+	}
+	got := AutoIssued{Item: item}
+	if !p.Action.Approve {
+		return got, true, nil
+	}
+	why, err := autoApprove(ctx, tx, p, t, item)
+	if err != nil {
+		return AutoIssued{}, false, err
+	}
+	if why != "" {
+		got.NotApproved = why
+		return got, true, nil
+	}
+	got.Approved = true
+	return got, true, nil
+}
+
+// autoApprove moves a freshly issued document into the template's signed
+// status through an approval request that is approved at once, on behalf
+// of the admin who saved the rule. It returns why it did not (the document
+// then waits for a person), or "".
+func autoApprove(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTemplate, item Item) (string, error) {
+	if p.Action.ApprovedBy == nil {
+		return "the rule has no approving admin; save it again", nil
+	}
+	approver := *p.Action.ApprovedBy
+	// The admin answers for every automatic approval: once they are no
+	// longer an active admin, the documents wait for a person again.
+	var admin bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspace_members m JOIN users u ON u.id = m.user_id
+		WHERE m.workspace_id = $1 AND m.user_id = $2 AND u.is_active AND m.role IN ('admin', 'owner'))`,
+		p.WorkspaceID, approver).Scan(&admin); err != nil {
+		return "", err
+	}
+	if !admin {
+		return "the admin who enabled automatic approval is no longer an admin", nil
+	}
+	it, err := lockItemRow(ctx, tx, p.WorkspaceID, item.ProjectID, item.Number)
+	if err != nil {
+		return "", err
+	}
+	var to *uuid.UUID
+	var pol ApprovalPolicy
+	for _, st := range t.SignedStatusIDs {
+		var inWorkflow bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statuses WHERE id = $1 AND workflow_id = $2)`,
+			st, it.workflow).Scan(&inWorkflow); err != nil {
+			return "", err
+		}
+		if !inWorkflow {
+			continue
+		}
+		got, ok, err := projectPolicyOf(ctx, tx, item.ProjectID, it.workflow, st)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			to, pol = &st, got
+			break
+		}
+	}
+	if to == nil {
+		return "the signed status of the template requires no approval in this workflow", nil
+	}
+	if err := checkTransition(ctx, tx, it.workflow, it.status, *to); err != nil {
+		return "the workflow has no transition into the signed status", nil
+	}
+	reqID := newID()
+	row, err := insertRequest(ctx, tx, openParams{id: reqID, ws: p.WorkspaceID, item: it.id, from: it.status, to: *to, actor: approver}, pol, nil)
+	if err != nil {
+		return "", err
+	}
+	auto := map[string]any{"rule_id": p.RuleID, "rule": p.RuleName}
+	upd := UpdateItemParams{WorkspaceID: p.WorkspaceID, ProjectID: item.ProjectID, Number: item.Number,
+		ActorID: approver, Version: it.version, StatusID: opt.Of(*to), approvalApply: reqID}
+	if _, _, err := updateItemTx(ctx, tx, upd, checkedUpdate{}, map[string]any{"approval": map[string]any{"request_id": reqID, "auto": auto}}); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE approval_requests SET approvals = min_approvals, state = 'approved', closed_at = now(), closed_by = $2
+		WHERE id = $1`, reqID, approver); err != nil {
+		return "", err
+	}
+	row.approvals = row.minApprovals
+	if err := appendEvent(ctx, tx, p.WorkspaceID, approver, "item", it.id, EventApprovalApplied,
+		approvalPayload(row, map[string]any{"auto": auto})); err != nil {
+		return "", err
+	}
+	// The system announces it: the approving admin is notified too.
+	return "", appendEvent(ctx, tx, p.WorkspaceID, uuid.Nil, "item", it.id, EventDocumentReady, map[string]any{
+		"template_id": t.ID, "template": t.Name, "auto": auto,
+	})
+}
+
+// autoIssueDedupe is the duplicate key of an issue_document action in a rule.
+func autoIssueDedupe(a Action) string {
+	if a.TemplateID == nil {
+		return a.Type
+	}
+	return fmt.Sprintf("%s:%s", a.Type, a.TemplateID)
+}
+
+// autoApproves reports whether a rule approves documents automatically
+// (recorded in the rule's audit events).
+func autoApproves(actions []Action) bool {
+	return slices.ContainsFunc(actions, func(a Action) bool { return a.Type == ActionIssueDocument && a.Approve })
+}

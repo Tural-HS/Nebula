@@ -1,12 +1,51 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
-import { useMarkAllRead, useMarkRead, useNotifications, useUnreadCount, type AppNotification } from "../api/notifications";
+import { latestNotifications, useMarkAllRead, useMarkRead, useNotifications, useUnreadCount, type AppNotification } from "../api/notifications";
+import { chime, setSoundEnabled, soundEnabled } from "../lib/chime";
 import { cn } from "../lib/cn";
 import { formatDateTime, formatRelative } from "../lib/format";
-import { badgeText, notificationHref, notificationLead } from "../lib/notifications";
+import { badgeText, notificationHref, notificationLead, notificationText } from "../lib/notifications";
 import { tn } from "../i18n-notifications";
+import { useToast } from "./toast-context";
 import { EmptyState, ErrorState, Spinner } from "./ui";
+
+/** At most this many toasts for one poll: a burst is read in the bell. */
+const MAX_ALERTS = 3;
+
+/**
+ * Incoming notifications as toasts at the top, with a chime (ADR-0097).
+ * The unread count is polled anyway; when it grows, the latest page is read
+ * and every unread notification newer than the last one seen is shown. The
+ * first load only sets that mark: old notifications never pop up.
+ */
+function useIncomingAlerts(unread: number | undefined) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const lastId = useRef<number | null>(null);
+  const lastCount = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (unread === undefined) return;
+    const prev = lastCount.current;
+    lastCount.current = unread;
+    if (lastId.current !== null && (prev === undefined || unread <= prev)) return;
+    let cancelled = false;
+    void latestNotifications().then((page) => {
+      if (cancelled) return;
+      const newest = page.notifications.reduce((m, n) => Math.max(m, n.id), 0);
+      const mark = lastId.current;
+      lastId.current = Math.max(mark ?? 0, newest);
+      if (mark === null) return;
+      const fresh = page.notifications.filter((n) => !n.read && n.id > mark).reverse().slice(-MAX_ALERTS);
+      if (fresh.length === 0) return;
+      chime();
+      for (const n of fresh) {
+        toast("info", notificationText(n), { label: tn.open, run: () => { void navigate(notificationHref(n)); } });
+      }
+    }, () => undefined); // a failed poll shows nothing; the bell still counts
+    return () => { cancelled = true; };
+  }, [unread, toast, navigate]);
+}
 
 /**
  * Header bell with the unread badge and a dropdown of the latest
@@ -24,6 +63,8 @@ export function NotificationBell() {
   const panelId = useId();
   const headingId = useId();
 
+  useIncomingAlerts(count.data?.unread);
+  const [sound, setSound] = useState(soundEnabled);
   const unread = count.data?.unread ?? 0;
   const capped = count.data?.capped ?? false;
   const badge = badgeText(unread, capped);
@@ -119,10 +160,24 @@ export function NotificationBell() {
           aria-labelledby={headingId}
           className="absolute top-full right-0 z-30 mt-2 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
         >
-          <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+          <div className="flex items-center gap-1 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
             <h2 id={headingId} className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               {tn.title}
             </h2>
+            <button
+              type="button"
+              aria-pressed={sound}
+              title={sound ? tn.soundOn : tn.soundOff}
+              aria-label={sound ? tn.soundOn : tn.soundOff}
+              onClick={() => {
+                setSoundEnabled(!sound);
+                setSound(!sound);
+                if (!sound) chime();
+              }}
+              className="ml-auto rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              <span aria-hidden>{sound ? "🔊" : "🔇"}</span>
+            </button>
             <button
               type="button"
               disabled={unread === 0 || markAll.isPending}

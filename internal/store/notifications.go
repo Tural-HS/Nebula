@@ -39,6 +39,9 @@ const (
 	// ADR-0069: a date (e.g. a KASKO end date) is a reminder lead time away;
 	// to every member (not guests) who can see the rule's notify project.
 	NotifyDateReminder = "date_reminder"
+	// ADR-0097: a document was approved automatically and is ready; to
+	// every member (not guests) who can see the document's project.
+	NotifyDocumentReady = "document_ready"
 )
 
 const (
@@ -79,7 +82,7 @@ func notifiable(e Event) bool {
 	switch e.Action {
 	case TriggerItemCreated, TriggerItemOverdue, "comment.created", "comment.updated", "link.added",
 		EventApprovalRequested, EventApprovalApplied, EventApprovalRejected, EventApprovalCanceled,
-		EventApprovalOverdue, EventApprovalInvalidated, EventSLAAtRisk, EventSLABreached, EventItemAnniversary, EventDateReminder:
+		EventApprovalOverdue, EventApprovalInvalidated, EventSLAAtRisk, EventSLABreached, EventItemAnniversary, EventDateReminder, EventDocumentReady:
 		return true
 	case TriggerItemUpdated:
 		changes, _ := e.Payload["changes"].(map[string]any)
@@ -268,6 +271,22 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 			}
 			for i := range viewers {
 				add(&viewers[i], NotifyDateReminder)
+			}
+		case EventDocumentReady:
+			rows, err := tx.Query(ctx, `SELECT m.user_id FROM workspace_members m
+				JOIN projects p ON p.id = $2 AND p.workspace_id = m.workspace_id
+				WHERE m.workspace_id = $1 AND m.role <> 'guest'
+				  AND `+visibleProjectFor("p", "m.user_id", "m.role IN ('admin', 'owner')")+`
+				ORDER BY m.user_id LIMIT $3`, e.WorkspaceID, projectID, maxAnniversaryRecipients)
+			if err != nil {
+				return err
+			}
+			viewers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			if err != nil {
+				return err
+			}
+			for i := range viewers {
+				add(&viewers[i], NotifyDocumentReady)
 			}
 		case EventApprovalRequested:
 			if err := addApprovers(ctx, tx, e, projectID, NotifyApprovalRequested, false, add); err != nil {

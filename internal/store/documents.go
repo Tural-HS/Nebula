@@ -675,13 +675,17 @@ func liveTemplate(ctx context.Context, q querier, wsID, id uuid.UUID) (DocumentT
 // issueTx creates the document item, links it to the source and records it.
 func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t DocumentTemplate, src issueSource,
 	holder *issueSource, start time.Time, renewedFrom *uuid.UUID) (Item, error) {
-	ok, err := canSeeProject(ctx, tx, wsID, t.projectID, actor.UserID)
-	if err != nil {
-		return Item{}, err
-	}
-	if !ok || (actor.AllowedProjects != nil && !slices.Contains(actor.AllowedProjects, t.projectID)) {
-		// The document project is private and the caller is not in it.
-		return Item{}, ErrForbidden
+	// uuid.Nil is the system (an issue_document rule, ADR-0097): the rule's
+	// admin chose the projects, there is no caller to check.
+	if actor.UserID != uuid.Nil {
+		ok, err := canSeeProject(ctx, tx, wsID, t.projectID, actor.UserID)
+		if err != nil {
+			return Item{}, err
+		}
+		if !ok || (actor.AllowedProjects != nil && !slices.Contains(actor.AllowedProjects, t.projectID)) {
+			// The document project is private and the caller is not in it.
+			return Item{}, ErrForbidden
+		}
 	}
 	values := map[string]json.RawMessage{}
 	put := func(from map[string]any, k string) error {
@@ -738,7 +742,7 @@ func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t Doc
 		return Item{}, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO document_issues (item_id, workspace_id, template_id, source_item_id, holder_item_id, renewed_from, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, item.ID, wsID, t.ID, src.id, holderID, renewedFrom, actor.UserID); err != nil {
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, item.ID, wsID, t.ID, src.id, holderID, renewedFrom, nullUUID(actor.UserID)); err != nil {
 		return Item{}, err
 	}
 	return item, appendEvent(ctx, tx, wsID, actor.UserID, "item", item.ID, EventDocumentIssued, map[string]any{

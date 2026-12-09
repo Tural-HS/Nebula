@@ -272,3 +272,15 @@
     text-shadow: 0 0 6px oklch(0.8 0.22 155 / 0.7);
   }
 }
+
+/* Toasts slide in from the top (ADR-0097); motion-safe only. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -90,6 +90,9 @@ func RenderChat(ev store.Event, c ChatContext) string {
 		return c.overdueDigest(ev)
 	case store.EventDateReminder:
 		lines = append(lines, fmt.Sprintf("⏳ %s%s — %s", ref, title, dateReminderTail(ev.Payload)))
+	case store.EventDocumentReady:
+		lines = append(lines, fmt.Sprintf("📄 %s%s hazırdır: %s avtomatik təsdiqləndi, imzalı sənəd yüklənə bilər", ref, title,
+			quote(str(ev.Payload["template"]))))
 	case store.EventItemAnniversary:
 		lines = append(lines, fmt.Sprintf("🎂 Bu gün %s%s — %s", ref, title,
 			anniversaryTail(str(ev.Payload["field_name"]), str(ev.Payload["date"]), str(ev.Payload["on"]))))

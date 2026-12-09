@@ -44,6 +44,8 @@ export function notificationLead(n: Pick<AppNotification, "kind" | "actor_name">
       return tn.anniversary;
     case "date_reminder":
       return tn.dateReminder;
+    case "document_ready":
+      return tn.documentReady;
   }
 }
 
