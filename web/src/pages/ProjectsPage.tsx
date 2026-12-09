@@ -79,10 +79,13 @@ export function ProjectsPage() {
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {projects.data.map((p) => (
-              <li key={p.id}>
+              // The description is a hover/focus tooltip, so every card has
+              // the same height; screen readers get it as the link's description.
+              <li key={p.id} className="group relative">
                 <Link
                   to={`/w/${encodeURIComponent(ws)}/p/${encodeURIComponent(p.key)}`}
-                  className="block rounded-xl bg-white p-4 ring-1 ring-zinc-200 transition hover:ring-brand-500 dark:bg-zinc-900 dark:ring-zinc-800"
+                  aria-describedby={p.description ? `project-desc-${p.id}` : undefined}
+                  className="block h-full rounded-xl bg-white p-4 ring-1 ring-zinc-200 transition hover:ring-brand-500 dark:bg-zinc-900 dark:ring-zinc-800"
                 >
                   <span className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs text-brand-600 dark:text-brand-100">{p.key}</span>
@@ -92,9 +95,20 @@ export function ProjectsPage() {
                       </span>
                     )}
                   </span>
-                  <span className="mt-1 block font-medium [overflow-wrap:anywhere]">{p.name}</span>
-                  {p.description && <span className="mt-1 line-clamp-2 block text-sm [overflow-wrap:anywhere] text-zinc-500 dark:text-zinc-400">{p.description}</span>}
+                  <span className="mt-1 flex items-center gap-1.5 font-medium [overflow-wrap:anywhere]">
+                    {p.name}
+                    {p.description && <span aria-hidden className="text-sm font-normal text-zinc-400 dark:text-zinc-500">ⓘ</span>}
+                  </span>
                 </Link>
+                {p.description && (
+                  <span
+                    id={`project-desc-${p.id}`}
+                    role="tooltip"
+                    className="pointer-events-none invisible absolute inset-x-4 top-full z-20 mt-1 rounded-lg bg-zinc-900 px-3 py-2 text-sm text-white opacity-0 shadow-lg transition-opacity [overflow-wrap:anywhere] group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 dark:bg-zinc-700"
+                  >
+                    {p.description}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

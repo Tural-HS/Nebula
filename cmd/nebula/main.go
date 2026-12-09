@@ -36,6 +36,7 @@ import (
 	"github.com/Tural-HS/Nebula/internal/mail"
 	"github.com/Tural-HS/Nebula/internal/mailroute"
 	"github.com/Tural-HS/Nebula/internal/observability"
+	"github.com/Tural-HS/Nebula/internal/pdfconv"
 	"github.com/Tural-HS/Nebula/internal/safehttp"
 	"github.com/Tural-HS/Nebula/internal/secretbox"
 	"github.com/Tural-HS/Nebula/internal/server"
@@ -284,6 +285,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	var pdf *pdfconv.Client
+	if cfg.PDFConverterURL != "" {
+		if pdf, err = pdfconv.New(cfg.PDFConverterURL, 20*time.Second); err != nil {
+			return err
+		}
+		logger.Info("PDF conversion on", "converter", cfg.PDFConverterURL)
+	}
 	api := newHTTPServer(cfg.HTTPAddr, server.NewAPIHandler(server.Deps{
 		Mail:      mailroute.Router{Instance: sender, Store: rt.store, Policy: mailPolicy(cfg)},
 		Logger:    logger,
@@ -303,6 +311,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		EvidenceSigner:    rt.signer,
 		Accounts:          accounts,
 		AccountWorkspaces: accountWorkspaces,
+		PDF:               pdf,
 	}), cfg.RequestTimeout)
 	admin := newHTTPServer(cfg.AdminAddr, server.NewAdminHandler(metrics), 10*time.Second)
 

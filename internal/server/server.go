@@ -21,6 +21,7 @@ import (
 	"github.com/Tural-HS/Nebula/internal/evidence"
 	"github.com/Tural-HS/Nebula/internal/mailroute"
 	"github.com/Tural-HS/Nebula/internal/observability"
+	"github.com/Tural-HS/Nebula/internal/pdfconv"
 	"github.com/Tural-HS/Nebula/internal/ratelimit"
 	"github.com/Tural-HS/Nebula/internal/safehttp"
 	"github.com/Tural-HS/Nebula/internal/store"
@@ -62,6 +63,8 @@ type Deps struct {
 	AccountWorkspaces []string
 	// AccountTimeout bounds one account attempt; 0: 25s.
 	AccountTimeout time.Duration
+	// PDF converts rendered documents to PDF (ADR-0095); nil: .docx only.
+	PDF *pdfconv.Client
 }
 
 // NewAPIHandler returns the public HTTP handler.
@@ -109,7 +112,7 @@ func NewAPIHandler(d Deps) http.Handler {
 				attach: d.Attachments, uploadLimiter: newUploadLimiter(d.Attachments.UploadsPerMinute),
 				evidence: newEvidenceExports(d.EvidenceSigner), version: d.Version,
 				mail: mailRouter(d), emailTestLimiter: newEmailTestLimiter(), exports: newItemExports(d.ExportMaxRows), reportsLimiter: newReportsLimiter(), absenceLimiter: newAbsenceLimiter(), tokenDenials: denials,
-				accounts: d.Accounts, accountWorkspaces: slugSet(d.AccountWorkspaces), accountLimits: newAccountLimits(), accountTimeout: cmp.Or(d.AccountTimeout, accountTimeout)}).routes(r)
+				accounts: d.Accounts, accountWorkspaces: slugSet(d.AccountWorkspaces), accountLimits: newAccountLimits(), accountTimeout: cmp.Or(d.AccountTimeout, accountTimeout), pdf: d.PDF, previewLimiter: newPreviewLimiter()}).routes(r)
 		})
 	})
 

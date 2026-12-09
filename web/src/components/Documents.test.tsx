@@ -23,12 +23,13 @@ const item = (patch: Partial<Item> = {}): Item =>
 const sourceInfo: DocumentInfo = {
   templates: [{ id: "tpl", name: "Etibarnamə", project: "ETB", holder_type: "Sürücü", holder_type_key: "driver" }],
   holders: [{ number: 8, key: "REY-8", title: "Sürücü İki" }],
-  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z" }],
+  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false }],
   document: null,
+  pdf_enabled: false,
 };
 
-const docInfo = (signed: boolean): DocumentInfo => ({
-  templates: [], holders: [], issued: [],
+const docInfo = (signed: boolean, pdf = false): DocumentInfo => ({
+  templates: [], holders: [], issued: [], pdf_enabled: pdf,
   document: { template_id: "tpl", template: "Etibarnamə", archived: false, source: "REY-7", holder: "REY-8", renewed_from: null,
     renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval" },
 });
@@ -41,6 +42,9 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   calls = [];
+  // jsdom has no object URLs.
+  URL.createObjectURL = vi.fn(() => "blob:preview");
+  URL.revokeObjectURL = vi.fn();
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit = {}) => {
@@ -48,6 +52,15 @@ beforeEach(() => {
       calls.push({ method, url, body: init.body });
       if (method === "GET" && url.endsWith("/documents")) return Promise.resolve(json(info));
       if (method === "GET" && url.endsWith("/fields")) return Promise.resolve(json({ fields: [{ key: "dl_number", name: "Vəsiqə №" }] }));
+      if (method === "GET" && url.endsWith("/documents/preview")) {
+        return Promise.resolve(new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }), { status: 200, headers: { "Content-Type": "application/pdf" } }));
+      }
+      if (method === "POST" && url.endsWith("/documents/render")) {
+        return Promise.resolve(json({ id: "att1", filename: "Etibarnamə ETB-1 (imzalı).pdf", content_type: "application/pdf", size: 8 }, 201));
+      }
+      if (method === "GET" && url.includes("/attachments/att1/content")) {
+        return Promise.resolve(new Response(new Blob(["%PDF-1.7"]), { status: 200 }));
+      }
       if (method === "POST" && url.endsWith("/documents")) {
         return Promise.resolve(json({ item: item({ key: "ETB-2", number: 2 }), draft: null,
           draft_error: { code: "missing_values", message: "x", missing: ["field.dl_number"] } }, 201));
@@ -130,8 +143,43 @@ describe("DocumentsSection", () => {
     expect((signed as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("on a lease: an approved document is exported signed, as DOCX or PDF", async () => {
+    info = { ...sourceInfo, pdf_enabled: true, issued: sourceInfo.issued.map((d) => ({ ...d, signed_allowed: true })) };
+    setup(item());
+    fireEvent.click(await screen.findByRole("button", { name: tdoc.downloadSigned("ETB-1", "PDF") }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/projects/ETB/items/1/documents/render"))).toBe(true); });
+    const post = calls.find((c) => c.url.endsWith("/projects/ETB/items/1/documents/render"));
+    expect(JSON.parse(String(post?.body))).toEqual({ signed: true, format: "pdf" });
+    expect(screen.getByRole("button", { name: tdoc.downloadSigned("ETB-1", "DOCX") })).toBeTruthy();
+  });
+
+  it("on a lease: documents not yet approved have no signed export", async () => {
+    info = { ...sourceInfo, pdf_enabled: true };
+    setup(item());
+    await screen.findByText(tdoc.holdersHeading("Sürücü"));
+    expect(screen.queryByRole("button", { name: tdoc.downloadSigned("ETB-1", "PDF") })).toBeNull();
+  });
+
+  it("on an approved document: the signed PDF and the preview", async () => {
+    info = docInfo(true, true);
+    setup(item({ key: "ETB-1", number: 1 }));
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: tdoc.signedPdf })).disabled).toBe(false);
+    const frame = await screen.findByTitle(tdoc.previewHeading);
+    expect(frame.getAttribute("src")).toBe("blob:preview");
+    expect(screen.getByText(tdoc.previewSigned)).toBeTruthy();
+  });
+
+  it("without the PDF converter: no PDF button and no preview", async () => {
+    info = docInfo(true, false);
+    setup(item({ key: "ETB-1", number: 1 }));
+    await screen.findByRole("button", { name: tdoc.signed });
+    expect(screen.queryByRole("button", { name: tdoc.signedPdf })).toBeNull();
+    expect(screen.queryByTitle(tdoc.previewHeading)).toBeNull();
+    expect(calls.some((c) => c.url.endsWith("/preview"))).toBe(false);
+  });
+
   it("an item with nothing to do with documents shows nothing", async () => {
-    info = { templates: [], holders: [], issued: [], document: null };
+    info = { templates: [], holders: [], issued: [], document: null, pdf_enabled: true };
     setup(item({ key: "MAH-1", number: 1 }));
     await waitFor(() => { expect(calls.length).toBeGreaterThan(0); });
     expect(screen.queryByText(tdoc.section)).toBeNull();

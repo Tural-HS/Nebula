@@ -172,6 +172,9 @@ services:
       NEBULA_ATTACHMENTS_WORKSPACE_QUOTA_MB: ${NEBULA_ATTACHMENTS_WORKSPACE_QUOTA_MB:-5120}
       NEBULA_ATTACHMENTS_UPLOADS_PER_MINUTE: ${NEBULA_ATTACHMENTS_UPLOADS_PER_MINUTE:-30}
       NEBULA_ATTACHMENTS_PURGE_DELAY: ${NEBULA_ATTACHMENTS_PURGE_DELAY:-168h} # >= file backup interval
+      # Documents as PDF (ADR-0095): the Gotenberg sidecar below, on the internal "docconv" network.
+      # Empty: documents are .docx only.
+      NEBULA_PDF_CONVERTER_URL: ${NEBULA_PDF_CONVERTER_URL-http://gotenberg:3000}
     stop_grace_period: 30s # > NEBULA_SHUTDOWN_TIMEOUT, so in-flight requests and jobs drain
     volumes:
       - attachments:/var/lib/nebula/attachments
@@ -181,6 +184,7 @@ services:
       edge: {}    # Caddy -> API, egress for webhooks and SMTP
       db: {}
       metrics: {} # :9090 scraped by Alloy, never published
+      docconv: {} # -> Gotenberg (PDF), no route out
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -199,6 +203,45 @@ services:
       resources:
         limits: { cpus: "2.0", memory: 1G }
         reservations: { memory: 256M }
+
+  # ---------------------------------------------------------------------------------------------
+  # Gotenberg (ADR-0095): .docx -> PDF with LibreOffice, for issued documents. The LibreOffice-only
+  # image (no Chromium). Reachable only by Nebula on the internal "docconv" network: no route to the
+  # outside world, no published port. Everything but the LibreOffice conversion route is off.
+  # ---------------------------------------------------------------------------------------------
+  gotenberg:
+    <<: *hardening
+    image: ${GOTENBERG_IMAGE:-gotenberg/gotenberg:9.13.0-libreoffice@sha256:a38a3414a8b22b78eb8f912a6160907907a6c9fd66db0bd2c0295089b469d33a}
+    command:
+      - gotenberg
+      - --gotenberg-hide-banner
+      - --api-disable-download-from
+      - --api-body-limit=25MB
+      - --api-timeout=30s
+      - --webhook-disable
+      - --pdf-disable-routes
+      - --pdf-disable-stages
+      - --libreoffice-auto-start
+      - --libreoffice-max-queue-size=10
+      - --libreoffice-max-memory=700MB # over it LibreOffice is restarted, before the container limit
+      - --log-level=warn
+    environment:
+      OTEL_SDK_DISABLED: "true"
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /home/gotenberg:size=64m,uid=1001,gid=1001 # LibreOffice profile
+    networks:
+      docconv: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G, pids: 256 }
+        reservations: { memory: 128M }
 
   # ---------------------------------------------------------------------------------------------
   # Keycloak (production mode, optimized build, own database). Admin console: SSH tunnel only.
@@ -401,6 +444,10 @@ networks:
   # Outbound-only network for Postgres (S3) and Alloy (remote write, self-probes).
   egress:
     driver: bridge
+  # Nebula -> Gotenberg (ADR-0095). internal: the converter has no route to the outside world.
+  docconv:
+    driver: bridge
+    internal: true
 
 volumes:
   pgdata:

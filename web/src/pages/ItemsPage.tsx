@@ -581,6 +581,17 @@ export function ItemsPage() {
     >
       <div className="flex h-full flex-col">
         <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />
+        {projectData?.description && (
+          // What the project is for, in one line (the full text on hover):
+          // e.g. that its items are made from another project, not by hand.
+          <p
+            title={projectData.description}
+            className="flex min-w-0 items-center gap-2 border-b border-zinc-200 bg-brand-50/60 px-4 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+          >
+            <span aria-hidden className="shrink-0 text-brand-600 dark:text-brand-300">ⓘ</span>
+            <span className="min-w-0 truncate">{projectData.description}</span>
+          </p>
+        )}
         {compact ? (
           <div className="flex items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
             {searchBox("min-w-0 flex-1")}

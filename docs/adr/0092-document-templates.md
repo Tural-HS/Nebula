@@ -81,6 +81,9 @@ qəbul olunmur. `..`, `\` və təkrarlanan adlar rədd edilir. Bilinməyən yer 
 Alternativlər: LibreOffice/Gotenberg sidecar ilə PDF (~1 GB image, yeni hücum səthi; istifadəçi PDF istəmədi);
 `docx` kitabxanaları (yeni asılılıq; bizə yalnız mətn əvəzi lazımdır).
 
+Yeniləmə (2026-12-09): PDF tələb olundu; Gotenberg (yalnız LibreOffice, daxili şəbəkə) ilə PDF ixracı və qeyddə
+önizləmə [ADR-0095](0095-document-pdf-gotenberg.md)-dədir. .docx doldurma bu ADR-dəki kimi qalır.
+
 ### 5. İmza və möhür — yalnız təsdiqdən sonra
 
 Şablonda imza və möhür şəkillərinin Word "alt text"-ində `nebula:signature` yazılır.

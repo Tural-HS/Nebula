@@ -2,7 +2,7 @@
 // issuing from a source item, rendering a draft or signed .docx, renewal.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, apiUpload, path } from "./client";
+import { api, apiBlob, apiUpload, path } from "./client";
 import { attachmentKeys, type Attachment } from "./attachments";
 import { collabKeys, keys } from "./hooks";
 import type { Item, Status } from "./types";
@@ -28,6 +28,8 @@ export interface DocumentRef {
   start: string | null;
   end: string | null;
   created_at: string;
+  /** The signed document can be exported now (ADR-0095). */
+  signed_allowed: boolean;
 }
 
 export interface IssuedInfo {
@@ -49,6 +51,8 @@ export interface DocumentInfo {
   holders: HolderOption[];
   issued: DocumentRef[];
   document: IssuedInfo | null;
+  /** The server converts documents to PDF (ADR-0095). */
+  pdf_enabled: boolean;
 }
 
 export interface RenderError {
@@ -62,6 +66,15 @@ export interface IssuedResponse {
   draft: Attachment | null;
   draft_error: RenderError | null;
 }
+
+export type DocumentFormat = "docx" | "pdf";
+
+/** Renders an issued document (signed or draft) and returns the new attachment. */
+export const renderDocument = (ws: string, project: string, n: number, signed: boolean, format: DocumentFormat) =>
+  api<Attachment>("POST", base(ws, project, n) + "/render", { signed, format });
+
+/** The document as it stands, as a PDF blob: signed once approved, else the draft. */
+export const previewDocument = (ws: string, project: string, n: number) => apiBlob(base(ws, project, n) + "/preview");
 
 export const documentKeys = {
   info: (ws: string, project: string, n: number) => ["ws", ws, "p", project, "item", n, "documents"] as const,
@@ -97,7 +110,8 @@ export function useDocumentMutations(ws: string, project: string, n: number) {
       onSuccess: refresh,
     }),
     render: useMutation({
-      mutationFn: (signed: boolean) => api<Attachment>("POST", base(ws, project, n) + "/render", { signed }),
+      mutationFn: ({ signed, format = "docx" }: { signed: boolean; format?: DocumentFormat }) =>
+        api<Attachment>("POST", base(ws, project, n) + "/render", { signed, format }),
       onSuccess: refresh,
     }),
     renew: useMutation({

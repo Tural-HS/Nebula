@@ -11,11 +11,15 @@ import (
 	"encoding/json"
 	"io"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"net/textproto"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Tural-HS/Nebula/internal/pdfconv"
 )
 
 const (
@@ -132,8 +136,32 @@ func (e *attachEnv) docSetup() (cfg, wf map[string]any, todo, inProgress, done s
 }
 
 func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
-	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
+	// A fake Gotenberg: the "PDF" is the .docx behind a PDF header, so the
+	// tests can still see whether it carries the signature (ADR-0095).
+	var converterDown atomic.Bool
+	conv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f, _, err := r.FormFile("files")
+		if err != nil || converterDown.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		body, _ := io.ReadAll(f)
+		_, _ = w.Write(append([]byte("%PDF-1.7\n"), body...))
+	}))
+	defer conv.Close()
+	pdf, err := pdfconv.New(conv.URL, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50}, func(d *Deps) { d.PDF = pdf })
 	cfg, wf, todo, _, done := e.docSetup()
+	fromPDF := func(b []byte) []byte {
+		t.Helper()
+		if !bytes.HasPrefix(b, []byte("%PDF-1.7\n")) {
+			t.Fatalf("not a PDF: %.20q", b)
+		}
+		return b[len("%PDF-1.7\n"):]
+	}
 	tpl := testTemplate(t, poaBody)
 
 	// Only admins manage templates; bad settings and bad files are refused.
@@ -305,11 +333,59 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 		t.Fatal("the signed document lost its signature")
 	}
 
+	// The signed document as PDF too, the preview shows it signed, and the
+	// lease's list offers the signed export.
+	signedPDF := e.must(201, "carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true, "format": "pdf"}).Body
+	if name := signedPDF["filename"].(string); !strings.HasSuffix(name, "(imzalı).pdf") || signedPDF["content_type"] != "application/pdf" {
+		t.Fatalf("signed PDF attachment: %v", signedPDF)
+	}
+	rec = e.download("carol", docItems+"/1/attachments/"+signedPDF["id"].(string)+"/content")
+	if _, sig := docxText(t, fromPDF(rec.Body.Bytes())); sig != sigBytes {
+		t.Fatal("the signed PDF lost its signature")
+	}
+	if r := e.call("carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true, "format": "odt"}); r.Status != 422 {
+		t.Fatalf("unknown format: %d %s", r.Status, r.Raw)
+	}
+	rec = e.download("carol", docItems+"/1/documents/preview")
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/pdf" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("preview: %d %v", rec.Code, rec.Header())
+	}
+	if _, sig := docxText(t, fromPDF(rec.Body.Bytes())); sig != sigBytes {
+		t.Fatal("the preview of an approved document should be signed")
+	}
+	// A signed preview is a signed copy: audited like a download.
+	if n := e.count(`SELECT count(*) FROM events WHERE action = 'document.previewed' AND payload->>'signed' = 'true'`); n != 1 {
+		t.Fatalf("signed preview audit events: %d", n)
+	}
+	if rec = e.download("eve", docItems+"/1/documents/preview"); rec.Code != 404 {
+		t.Fatalf("preview by someone outside the private project: %d", rec.Code)
+	}
+	lease := e.must(200, "carol", "GET", items+"/1/documents", nil).Body
+	if lease["pdf_enabled"] != true || lease["issued"].([]any)[0].(map[string]any)["signed_allowed"] != true {
+		t.Fatalf("lease panel after approval: %v", lease)
+	}
+	converterDown.Store(true)
+	// A new rendering (different bytes: no cache hit) with the converter down.
+	if r := e.call("carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": false, "format": "pdf"}); r.Status != 503 || !strings.Contains(r.Raw, "pdf_unavailable") || strings.Contains(r.Raw, "503") {
+		t.Fatalf("converter down: %d %s", r.Status, r.Raw)
+	}
+	converterDown.Store(false)
+
 	// A change after approval sends it back (ADR-0034): no signature again.
 	cur := e.must(200, "carol", "GET", docItems+"/1", nil).Body
 	e.must(200, "carol", "PATCH", docItems+"/1", map[string]any{"version": cur["version"], "fields": map[string]any{"plate": "00-ZZ-001"}})
 	if r := e.call("carol", "POST", docItems+"/1/documents/render", map[string]any{"signed": true}); r.Status != 409 {
 		t.Fatalf("signed after a change: %d %s", r.Status, r.Raw)
+	}
+	rec = e.download("carol", docItems+"/1/documents/preview")
+	if _, sig := docxText(t, fromPDF(rec.Body.Bytes())); rec.Code != 200 || sig == sigBytes {
+		t.Fatalf("the preview after a change should be the draft: %d", rec.Code)
+	}
+	if n := e.count(`SELECT count(*) FROM events WHERE action = 'document.previewed'`); n != 1 {
+		t.Fatalf("a draft preview is not audited: %d events", n)
+	}
+	if got := e.must(200, "carol", "GET", items+"/1/documents", nil).Body["issued"].([]any)[0].(map[string]any); got["signed_allowed"] != false {
+		t.Fatalf("lease list after a change: %v", got)
 	}
 
 	// Renewal: the next month, from the lease's and driver's current data.
@@ -371,7 +447,7 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	if r := e.call("carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID}); r.Status != 422 {
 		t.Fatalf("issue with an archived template: %d %s", r.Status, r.Raw)
 	}
-	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 12 { // 10 + the unsigned formula template's created and archived
+	if n := e.count(`SELECT count(*) FROM events WHERE action IN ('document.issued', 'document.rendered', 'document_template.created', 'document_template.file_replaced', 'document_template.archived')`); n != 13 { // 10 + the unsigned formula template's created and archived + the signed PDF
 		t.Fatalf("audit events: %d", n)
 	}
 	var orphan int

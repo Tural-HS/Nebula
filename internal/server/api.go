@@ -22,6 +22,7 @@ import (
 	"github.com/Tural-HS/Nebula/internal/auth"
 	"github.com/Tural-HS/Nebula/internal/mailroute"
 	"github.com/Tural-HS/Nebula/internal/opt"
+	"github.com/Tural-HS/Nebula/internal/pdfconv"
 	"github.com/Tural-HS/Nebula/internal/ratelimit"
 	"github.com/Tural-HS/Nebula/internal/safehttp"
 	"github.com/Tural-HS/Nebula/internal/store"
@@ -58,6 +59,9 @@ type api struct {
 	accountWorkspaces map[string]bool // by slug
 	accountLimits     accountLimits
 	accountTimeout    time.Duration
+	// pdf: PDF conversion of rendered documents (ADR-0095); nil: off.
+	pdf            *pdfconv.Client
+	previewLimiter *ratelimit.Limiter
 }
 
 type ctxKey int
