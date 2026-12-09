@@ -46,7 +46,10 @@ const FACTS_ROW_HEIGHT = 60; // phones with a facts line under the title
 /** Not a user column: always right after the title (ADR-0035). */
 // overflow-clip (not hidden): the column lines below are cut at the row edge
 // without making the row a scroll container, which would break sticky cells.
-const ROW = "grid items-center gap-1.5 overflow-clip px-2";
+// grid-rows-[100%]: the one row track is exactly the row height. Without it a
+// cell taller than the row (the 32px inline editor) grew the track, so every
+// cell was centred lower than the row and its bottom clipped.
+const ROW = "grid grid-rows-[100%] items-center gap-1.5 overflow-clip px-2";
 // A column line in the middle of the gap left of a cell (ADR-0047): spreadsheet-
 // like ledgers need columns that read as columns. Taller than any row, clipped.
 const COL_LINE = "relative before:pointer-events-none before:absolute before:-inset-y-10 before:-left-[3px] before:w-px before:bg-zinc-400 dark:before:bg-zinc-600";
