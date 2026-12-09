@@ -668,6 +668,20 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 		}
 	}
 
+	// issue_document (ADR-0097): documents from a template, e.g. the month's
+	// power of attorney when its payment is completed. It runs with the job's
+	// context, not actx: an issued (and approved) document is an origin of
+	// its own, like a person's approval, so the document project's rules run
+	// on it. The action's dedupe key ends any chain.
+	for _, a := range rule.Actions {
+		if a.Type != store.ActionIssueDocument || isCycleReset(ev) {
+			continue
+		}
+		if err := e.issueDocuments(ctx, log, wsID, rule, item, a); err != nil {
+			return err
+		}
+	}
+
 	for i, a := range rule.Actions {
 		if a.Type != store.ActionSendEmail {
 			continue

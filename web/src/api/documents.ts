@@ -78,7 +78,27 @@ export const previewDocument = (ws: string, project: string, n: number) => apiBl
 
 export const documentKeys = {
   info: (ws: string, project: string, n: number) => ["ws", ws, "p", project, "item", n, "documents"] as const,
+  templates: (ws: string) => ["ws", ws, "document-templates"] as const,
 };
+
+/** A template as the admin list shows it (GET document-templates, admins only). */
+export interface DocumentTemplateSummary {
+  id: string;
+  name: string;
+  project: string;
+  source_project: string | null;
+  holder_type_key: string;
+  signed_status_ids: string[];
+  signatures: number;
+  archived: boolean;
+}
+
+export const useDocumentTemplates = (ws: string) =>
+  useQuery({
+    queryKey: documentKeys.templates(ws),
+    queryFn: () => api<{ templates: DocumentTemplateSummary[] }>("GET", path`/workspaces/${ws}/document-templates`),
+    select: (r) => r.templates.filter((x) => !x.archived),
+  });
 
 const base = (ws: string, project: string, n: number) => path`/workspaces/${ws}/projects/${project}/items/${n}/documents`;
 

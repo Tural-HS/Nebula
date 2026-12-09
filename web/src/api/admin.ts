@@ -128,7 +128,7 @@ export interface Condition {
 }
 
 export interface RuleAction {
-  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked";
+  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked" | "issue_document";
   status_id?: string;
   user_id?: string | null;
   key?: string;
@@ -149,6 +149,15 @@ export interface RuleAction {
   /** send_email: mail the recipients right away instead of the workspace's
    * notification address and daily mail (ADR-0096). */
   direct?: boolean;
+  /** issue_document (ADR-0097): the template, whose documents ("source":
+   * the source item only, "all": with its holders), and whether they are
+   * approved on the spot (off by default). match links the trigger item to
+   * its source items; empty: the trigger item is the source. */
+  template_id?: string;
+  holders?: "source" | "all";
+  approve?: boolean;
+  /** Set by the server: the admin who saved the rule with approve. */
+  approved_by?: string;
 }
 
 export interface Rule {

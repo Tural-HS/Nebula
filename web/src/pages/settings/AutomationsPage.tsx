@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useAdminApi, useRules, type Condition, type ConditionOp, type Rule, type RuleAction } from "../../api/admin";
+import { useDocumentTemplates, type DocumentTemplateSummary } from "../../api/documents";
 import { useFields, useItemTypes, useMembers, useProjects } from "../../api/hooks";
 import type { FieldDefinition, ItemType, Member, Project } from "../../api/types";
 import { Button, ErrorState, Input, Select, Spinner } from "../../components/ui";
@@ -28,6 +29,8 @@ interface Ctx {
   fields: FieldDefinition[];
   /** Active projects: copy_fields targets (ADR-0056). */
   projects: Project[];
+  /** Live document templates: issue_document (ADR-0097). */
+  templates: DocumentTemplateSummary[];
 }
 
 function Automations({ ws }: { ws: string }) {
@@ -37,17 +40,19 @@ function Automations({ ws }: { ws: string }) {
   const members = useMembers(ws);
   const fields = useFields(ws);
   const projects = useProjects(ws);
+  const templates = useDocumentTemplates(ws);
   const adm = useAdminApi(ws);
   const fb = useFeedback();
   const [editing, setEditing] = useState<Rule | "new" | null>(null);
 
-  if (rules.isPending || types.isPending || members.isPending || fields.isPending || projects.isPending) return <Spinner />;
+  if (rules.isPending || types.isPending || members.isPending || fields.isPending || projects.isPending || templates.isPending) return <Spinner />;
   if (rules.isError) return <ErrorState error={rules.error} />;
   const ctx: Ctx = {
     types: types.data ?? [],
     members: members.data ?? [],
     fields: (fields.data ?? []).filter((f) => !f.archived),
     projects: (projects.data ?? []).filter((p) => !p.archived_at && !p.deleting),
+    templates: templates.data ?? [],
   };
   const fieldName = (key: string) => ctx.fields.find((f) => f.key === key)?.name ?? key;
 
@@ -78,7 +83,7 @@ function Automations({ ws }: { ws: string }) {
             </label>
             <span className="font-medium">{r.name}</span>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              {ta.triggers[r.trigger]} · {r.conditions.length} / {r.actions.map((a) => (a.type === "copy_fields" || a.type === "create_linked" ? `${ta.actionTypes[a.type]} (${copySummary(a.project, a.type === "create_linked" ? [a.key ?? ""] : a.fields, fieldName)})` : ta.actionTypes[a.type])).join(", ")}
+              {ta.triggers[r.trigger]} · {r.conditions.length} / {r.actions.map((a) => actionSummary(a, ctx, fieldName)).join(", ")}
             </span>
             <span className="ml-auto flex gap-2">
               <Button variant="ghost" onClick={() => { setEditing(r); }}>{ta.editRule}</Button>
@@ -93,6 +98,18 @@ function Automations({ ws }: { ws: string }) {
   );
 }
 
+function actionSummary(a: RuleAction, ctx: Ctx, fieldName: (key: string) => string): string {
+  const label = ta.actionTypes[a.type] ?? a.type;
+  if (a.type === "copy_fields" || a.type === "create_linked") {
+    return `${label} (${copySummary(a.project, a.type === "create_linked" ? [a.key ?? ""] : a.fields, fieldName)})`;
+  }
+  if (a.type === "issue_document") {
+    const name = ctx.templates.find((x) => x.id === a.template_id)?.name ?? "?";
+    return `${label} (${name}${a.approve ? ", " + ta.issueAutoApproved : ""})`;
+  }
+  return label;
+}
+
 // Form state keeps raw strings; they are converted to API values on save.
 interface CondRow { field: string; op: ConditionOp; text: string }
 interface ActRow {
@@ -102,11 +119,14 @@ interface ActRow {
   direct: boolean;
   /** set_field: copy this field of the item instead of a fixed value (ADR-0062). */
   from: string;
+  /** issue_document (ADR-0097). */
+  template_id: string; holders: "source" | "all"; approve: boolean;
 }
 
 const emptyAction = (): ActRow => ({
   type: "set_assignee", status_id: "", user_id: "", key: "", text: "", to: "assignee", subject: "[{{item.key}}] {{item.title}}", body: "{{item.key}}: {{item.status}}",
   project: "", match: "", fields: [], create: false, from: "", direct: false,
+  template_id: "", holders: "source", approve: false,
 });
 
 function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
@@ -129,6 +149,9 @@ function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
       create: a.create ?? false,
       direct: a.direct ?? false,
       from: a.from ?? "",
+      template_id: a.template_id ?? "",
+      holders: a.holders ?? "source",
+      approve: a.approve ?? false,
     })),
   };
 }
@@ -168,6 +191,8 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
           return { type: "copy_fields", project: a.project, match: a.match, fields: a.fields.filter((k) => k !== a.match), ...(a.create ? { create: true } : {}) };
         case "create_linked":
           return { type: "create_linked", project: a.project, key: a.key, value: fieldValue(fieldByKey.get(a.key), a.text), fields: a.fields.filter((k) => k !== a.key) };
+        case "issue_document":
+          return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}) };
       }
     }),
   });
@@ -278,6 +303,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
               )}
               {a.type === "copy_fields" && <CopyFieldsEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "create_linked" && <CreateLinkedEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
+              {a.type === "issue_document" && <IssueDocumentEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "send_email" && (
                 <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
                   <Input aria-label={ta.emailTo} placeholder={ta.emailToHint} value={a.to} onChange={(e) => { setActs(update(acts, i, { to: e.target.value })); }} />
@@ -409,6 +435,57 @@ function CreateLinkedEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onC
         </div>
       </fieldset>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.linkedHint}</p>
+    </div>
+  );
+}
+
+/** issue_document (ADR-0097): template, source record, holders and the
+ * automatic approval, which is off unless an admin ticks it. */
+function IssueDocumentEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onChange: (patch: Partial<ActRow>) => void }) {
+  const tpl = ctx.templates.find((x) => x.id === row.template_id);
+  const signable = !!tpl && tpl.signatures > 0 && tpl.signed_status_ids.length > 0;
+  return (
+    <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.issueTemplate}
+          <Select value={row.template_id} className="w-56" onChange={(e) => {
+            const next = ctx.templates.find((x) => x.id === e.target.value);
+            onChange({ template_id: e.target.value, ...(next?.holder_type_key ? {} : { holders: "source" }), ...(next && next.signatures > 0 ? {} : { approve: false }) });
+          }}>
+            <option value="">—</option>
+            {ctx.templates.map((x) => <option key={x.id} value={x.id}>{`${x.name} · ${x.project}`}</option>)}
+          </Select>
+        </label>
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.issueMatch}
+          <Select value={row.match} className="w-56" onChange={(e) => { onChange({ match: e.target.value }); }}>
+            <option value="">{ta.issueMatchSelf}</option>
+            {copyMatchFields(ctx.fields).map((f) => <option key={f.key} value={f.key}>{ta.copyMatch}: {f.name}</option>)}
+          </Select>
+        </label>
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.issueHolders}
+          <Select value={row.holders} className="w-56" disabled={!tpl?.holder_type_key} onChange={(e) => { onChange({ holders: e.target.value === "all" ? "all" : "source" }); }}>
+            <option value="source">{ta.issueHoldersSource}</option>
+            <option value="all">{ta.issueHoldersAll}</option>
+          </Select>
+        </label>
+      </div>
+      <label className="flex max-w-xl items-start gap-1.5 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-brand-600"
+          checked={row.approve}
+          disabled={!signable && !row.approve}
+          onChange={(e) => { onChange({ approve: e.target.checked }); }}
+        />
+        <span>
+          {ta.issueApprove}
+          <span className="block text-xs text-zinc-500 dark:text-zinc-400">{ta.issueApproveHint}</span>
+        </span>
+      </label>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.issueHint}</p>
     </div>
   );
 }

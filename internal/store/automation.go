@@ -24,12 +24,13 @@ const (
 
 // Action types.
 const (
-	ActionSetStatus    = "set_status"
-	ActionSetAssignee  = "set_assignee"
-	ActionSetField     = "set_field"
-	ActionSendEmail    = "send_email"
-	ActionCopyFields   = "copy_fields"   // ADR-0056
-	ActionCreateLinked = "create_linked" // ADR-0079
+	ActionSetStatus     = "set_status"
+	ActionSetAssignee   = "set_assignee"
+	ActionSetField      = "set_field"
+	ActionSendEmail     = "send_email"
+	ActionCopyFields    = "copy_fields"    // ADR-0056
+	ActionCreateLinked  = "create_linked"  // ADR-0079
+	ActionIssueDocument = "issue_document" // ADR-0097
 )
 
 const (
@@ -64,6 +65,7 @@ type Condition struct {
 //	{"type": "send_email", "to": ["assignee", "reporter", "ops@example.com"], "subject": "...", "body": "...", "direct": true}
 //	{"type": "copy_fields", "project": "MAH", "match": "nv_number", "fields": ["balance", "monthly_payment"]}
 //	{"type": "create_linked", "project": "SIG", "key": "policy_kind", "value": "<choice id>", "fields": ["nv_number"]}
+//	{"type": "issue_document", "template_id": "...", "match": "nv_number", "holders": "all", "approve": false}
 type Action struct {
 	Type     string          `json:"type"`
 	StatusID *uuid.UUID      `json:"status_id,omitempty"`
@@ -86,6 +88,15 @@ type Action struct {
 	// Create (copy_fields): when no target item matches, create one in the
 	// target project with the source's title, match value and fields.
 	Create bool `json:"create,omitempty"`
+	// issue_document (ADR-0097): the template, the trigger item's link to
+	// its source (Match, empty: the trigger item is the source), whose
+	// documents (Holders: source or all) and whether they are approved on
+	// the spot. ApprovedBy is set by the server to the admin who saved the
+	// rule with Approve; a client's value is ignored.
+	TemplateID *uuid.UUID `json:"template_id,omitempty"`
+	Holders    string     `json:"holders,omitempty"`
+	Approve    bool       `json:"approve,omitempty"`
+	ApprovedBy *uuid.UUID `json:"approved_by,omitempty"`
 }
 
 // Rule is an automation rule.
@@ -190,6 +201,8 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			dup += ":" + a.Project // one copy per target project
 		case ActionCreateLinked:
 			dup += ":" + a.Project + ":" + a.Key + ":" + string(a.Value) // one item per kind
+		case ActionIssueDocument:
+			dup = autoIssueDedupe(a) // one per template
 		}
 		if a.Type != ActionSendEmail && seen[dup] {
 			return invalid(path, "duplicate %s action", a.Type)
@@ -281,8 +294,12 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			if err := validateCreateLinked(ctx, q, wsID, path, in.Trigger, a); err != nil {
 				return err
 			}
+		case ActionIssueDocument:
+			if err := validateIssueDocument(ctx, q, wsID, path, in.Trigger, a); err != nil {
+				return err
+			}
 		default:
-			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked")
+			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked, issue_document")
 		}
 	}
 	return nil
@@ -306,6 +323,7 @@ func (s *Store) CreateRule(ctx context.Context, wsID, actorID uuid.UUID, in Rule
 		if err := s.validateRule(ctx, tx, wsID, &in); err != nil {
 			return err
 		}
+		stampApprovers(in.Actions, actorID)
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE`, wsID); err != nil {
 			return err
 		}
@@ -321,7 +339,8 @@ func (s *Store) CreateRule(ctx context.Context, wsID, actorID uuid.UUID, in Rule
 		if err != nil {
 			return err
 		}
-		return appendEvent(ctx, tx, wsID, actorID, "automation_rule", r.ID, "automation_rule.created", map[string]any{"name": r.Name})
+		return appendEvent(ctx, tx, wsID, actorID, "automation_rule", r.ID, "automation_rule.created",
+			map[string]any{"name": r.Name, "auto_approves_documents": autoApproves(r.Actions)})
 	})
 	return r, err
 }
@@ -389,6 +408,8 @@ func (s *Store) UpdateRule(ctx context.Context, p UpdateRuleParams) (Rule, error
 		}
 		if p.Actions.Set {
 			in.Actions = p.Actions.Value
+			// Whoever saves new actions answers for their approvals.
+			stampApprovers(in.Actions, p.ActorID)
 		}
 		if p.Enabled.Set {
 			in.Enabled = p.Enabled.Value
@@ -409,7 +430,8 @@ func (s *Store) UpdateRule(ctx context.Context, p UpdateRuleParams) (Rule, error
 			return err
 		}
 		return appendEvent(ctx, tx, p.WorkspaceID, p.ActorID, "automation_rule", r.ID, "automation_rule.updated",
-			map[string]any{"name": r.Name, "enabled": r.Enabled, "after_automation": r.AfterAutomation})
+			map[string]any{"name": r.Name, "enabled": r.Enabled, "after_automation": r.AfterAutomation,
+				"auto_approves_documents": autoApproves(r.Actions)})
 	})
 	return r, err
 }
