@@ -47,7 +47,7 @@ export function InlineCell({ item, col, kind, label, edit, fields, href, childre
   if (!editing && href) {
     const web = href.startsWith("http");
     return (
-      <span className="group/cell -mx-1 flex h-8 w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 px-1">
+      <span className="group/cell -mx-1 flex h-7 w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 px-1">
         <a
           href={href}
           target={web ? "_blank" : undefined}
@@ -77,7 +77,7 @@ export function InlineCell({ item, col, kind, label, edit, fields, href, childre
         ref={button}
         type="button"
         onClick={() => { setEditing(true); }}
-        className="-mx-1 flex h-8 w-[calc(100%+0.5rem)] min-w-0 items-center rounded px-1 text-left hover:ring-1 hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:hover:ring-zinc-700"
+        className="-mx-1 flex h-7 w-[calc(100%+0.5rem)] min-w-0 items-center rounded px-1 text-left hover:ring-1 hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:hover:ring-zinc-700"
       >
         {children ?? <span aria-hidden className="text-zinc-300 dark:text-zinc-600">—</span>}
         {/* The visible value stays the start of the name (WCAG 2.5.3), the
@@ -266,7 +266,7 @@ function TextEditor({ aria, type, inputMode, initial, onCommit, onDone }: {
       type={type}
       inputMode={inputMode}
       value={draft}
-      className="h-8 py-0"
+      className="h-7 py-0"
       onChange={(e) => { setDraft(e.target.value); }}
       onBlur={() => { finish(true); }}
       onKeyDown={(e) => {
@@ -302,7 +302,7 @@ function ChoiceEditor({ aria, value, options, onCommit, onDone }: {
       autoFocus
       aria-label={aria}
       value={draft}
-      className="h-8 py-0"
+      className="h-7 py-0"
       onKeyDown={(e) => {
         if (onEscape(e, () => { finish(false); })) return;
         if (e.key === "Enter") {
