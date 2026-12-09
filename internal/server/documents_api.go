@@ -300,6 +300,12 @@ func (a *api) downloadDocumentTemplate(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	// The file carries the signature images: every copy taken is audited,
+	// before it is served (no record, no file).
+	if err := a.store.RecordDocumentTemplateDownload(ctx, workspaceFrom(r).ID, principal(r).UserID, t); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	writeDownload(w, r, t.FileName, t.SHA256, body)
 }
 

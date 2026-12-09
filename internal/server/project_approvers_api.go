@@ -10,9 +10,10 @@ import (
 )
 
 // projectApproverRoutes: a project's own approvers per guarded status
-// (ADR-0091). Everyone who sees the project may read them; admins change them.
+// (ADR-0091). Members who see the project may read them (guests may not:
+// the list names approvers of every guarded status); admins change them.
 func (a *api) projectApproverRoutes(r chi.Router) {
-	r.Get("/approvers", a.listProjectApprovers)
+	r.With(requireRole(store.RoleMember)).Get("/approvers", a.listProjectApprovers)
 	r.With(requireRole(store.RoleAdmin)).Put("/approvers/{statusID}", a.putProjectApprovers)
 	r.With(requireRole(store.RoleAdmin)).Delete("/approvers/{statusID}", a.deleteProjectApprovers)
 }

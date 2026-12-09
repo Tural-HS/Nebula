@@ -97,5 +97,10 @@ CREATE TRIGGER document_templates_purge_replace AFTER UPDATE OF storage_key ON d
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
 DROP TABLE IF EXISTS document_issues;
+-- DROP TABLE fires no row triggers: queue the template blobs for purging
+-- first, or they would stay in storage with nothing pointing at them.
+INSERT INTO attachment_blob_purges (storage_key, kind)
+    SELECT storage_key, 'deleted' FROM document_templates
+    ON CONFLICT (storage_key) DO NOTHING;
 DROP TABLE IF EXISTS document_templates;
 DROP FUNCTION IF EXISTS document_templates_queue_purge();

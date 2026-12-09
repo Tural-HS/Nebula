@@ -46,3 +46,10 @@ ayrıca seçmək istəyir: SMM postunu bir nəfər, maliyyə tapşırığını b
 - Workflow-dan təsdiq qaydası silinsə, layihənin seçimi qalır, amma istifadə olunmur. Qayda yenidən qoyulanda
   seçim yenə tətbiq olunur. Status silinsə, seçim də silinir.
 - Geri qaytarmaq: miqrasiya 00062, köhnə image cədvəli oxumur (deploy README-dəki cədvələ bax).
+
+## Yeniləmə 2026-12-09: qayda silinəndə layihə seçimi də silinir, qonaqlar siyahını görmür
+
+| Qərar | Səbəb | Alternativ və niyə yox |
+|---|---|---|
+| Workflow-dan təsdiq qaydası silinəndə həmin statusun bütün layihə seçimləri eyni tranzaksiyada silinir. Hər layihə üçün `project.approvers_cleared` hadisəsi yazılır (`reason: approval_policy.deleted`). Bu, yuxarıdakı "seçim qalır və qayda qayıdanda yenə tətbiq olunur" davranışını əvəz edir | Köhnə seçim admin görmədən geri qayıdırdı. Yeni qayda başqa minimum, başqa məqsəd ilə qoyula bilər, köhnə şəxslər isə səssizcə təsdiqləyici olurdu | Seçimi saxlayıb UI-da göstərmək: qayda olmadan seçim heç nə demir, qayıdış yenə səssiz olardı |
+| `GET /projects/{key}/approvers` üçün ən azı `member` rolu lazımdır. Qonaq `403` alır | Siyahı iş sahəsindəki bütün təsdiq qaydalarını və təsdiqləyicilərin id-lərini göstərir. Qonaq təsdiqləyici ola bilmir, siyahıya ehtiyacı yoxdur. UI bölməsi onsuz da yalnız adminlərin layihə ayarlarındadır | — |
