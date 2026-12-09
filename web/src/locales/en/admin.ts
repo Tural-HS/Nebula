@@ -209,6 +209,7 @@ export const ta = {
   issueHolders: "For whom",
   issueHoldersSource: "The customer only",
   issueHoldersAll: "The customer and every driver",
+  issueHoldersTrigger: "Only the person just added (driver)",
   issueStartOn: "Start date",
   issueStartToday: "Today (or continue the series)",
   issueStartOnField: (name: string) => `The day "${name}" was ticked`,

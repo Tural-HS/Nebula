@@ -13,11 +13,12 @@ import {
   documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
   type DocumentFormat, type DocumentRef, type IssuedResponse,
 } from "../api/documents";
-import { useCreateItem, useFields } from "../api/hooks";
+import { useFields } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { missingText, paperDate } from "../lib/documents";
-import { Button, ErrorState, Input, Select, StatusBadge } from "./ui";
+import { CreateItemDialog } from "../pages/CreateItemDialog";
+import { Button, ErrorState, Select, StatusBadge } from "./ui";
 import { useToast } from "./toast-context";
 
 function errorText(err: unknown): string {
@@ -170,30 +171,13 @@ function useAfterIssue(ws: string) {
 function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: string; item: Item; canEdit: boolean }) {
   const info = useDocumentInfo(ws, project, item.number);
   const m = useDocumentMutations(ws, project, item.number);
-  const create = useCreateItem(ws, project);
   const toast = useToast();
   const after = useAfterIssue(ws);
   const [holder, setHolder] = useState("");
-  const [name, setName] = useState("");
+  const [adding, setAdding] = useState(false);
   if (!info.data) return null;
   const { templates, holders } = info.data;
   const holderTemplate = templates.find((t) => t.holder_type_key !== "");
-
-  const addHolder = () => {
-    const v = name.trim();
-    if (!v || !holderTemplate) return;
-    create.mutate(
-      { title: v, parent: item.number, type: holderTemplate.holder_type_key },
-      {
-        onSuccess: () => {
-          setName("");
-          toast("success", tdoc.holderAdded);
-          void info.refetch();
-        },
-        onError: (err) => { toast("error", errorText(err)); },
-      },
-    );
-  };
 
   return (
     <div className="space-y-3">
@@ -215,17 +199,22 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             </ul>
           )}
           {canEdit && (
-            <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); addHolder(); }}>
-              <Input
-                aria-label={tdoc.addHolderPlaceholder}
-                placeholder={tdoc.addHolderPlaceholder}
-                value={name}
-                maxLength={500}
-                onChange={(e) => { setName(e.target.value); }}
-                className="min-w-0 flex-1"
+            <>
+              <Button className="mt-2" onClick={() => { setAdding(true); }}>{tdoc.addHolderOf(holderTemplate.holder_type)}</Button>
+              <CreateItemDialog
+                ws={ws}
+                project={project}
+                open={adding}
+                parent={item.number}
+                defaultType={holderTemplate.holder_type_key}
+                heading={tdoc.addHolderOf(holderTemplate.holder_type)}
+                onClose={() => { setAdding(false); }}
+                onCreated={() => {
+                  toast("success", tdoc.holderAdded);
+                  void info.refetch();
+                }}
               />
-              <Button type="submit" disabled={!name.trim() || create.isPending}>{tdoc.addHolder}</Button>
-            </form>
+            </>
           )}
         </div>
       )}

@@ -6,13 +6,15 @@ package server
 // spot when the rule says so. Synthetic people and numbers only.
 
 import (
+	"context"
 	"testing"
 	"time"
 )
 
 func TestIssueDocumentAction(t *testing.T) {
 	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
-	cfg, _, todo, inProgress, done := e.docSetup()
+	cfg, wf, todo, inProgress, done := e.docSetup()
+	wfID := wf["id"].(string)
 	templateID := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", testTemplate(t, poaBody)).Body["id"].(string)
 	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "contract", "name": "Contract", "type": "text"})
 	e.must(200, "alice", "PUT", bindPath("task", "contract"), map[string]any{"required": false})
@@ -184,5 +186,63 @@ func TestIssueDocumentAction(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("paid-day documents: %d", n)
+	}
+
+	// holders "trigger": a driver added to the lease gets its own document
+	// at once, for the customer's current period; a cancelled driver is not
+	// renewed with the rest.
+	if r := e.call("alice", "POST", base, rule("item.updated", act(map[string]any{"holders": "trigger"}))); r.Status != 422 || errField(r) != "actions[0].match" {
+		t.Fatalf("trigger holders with match: %d %s", r.Status, r.Raw)
+	}
+	driverRule := map[string]any{"name": "Sürücü → etibarnamə", "trigger": "item.created",
+		"conditions": []any{map[string]any{"field": "type", "op": "eq", "value": "driver"}},
+		"actions":    []any{map[string]any{"type": "issue_document", "template_id": templateID, "holders": "trigger", "approve": true}}}
+	e.must(201, "alice", "POST", base, driverRule)
+	var customerEnd string
+	for _, d := range docs() {
+		if f := d["fields"].(map[string]any); d["key"] == "DOC-5" || d["key"] == "DOC-6" {
+			if f["full_name"] == "Əliyev Vəli Səməd oğlu" {
+				customerEnd, _ = f["valid_until"].(string)
+			}
+		}
+	}
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Sürücü Üç", "type": "driver", "parent": "ACME-1", "fields": map[string]any{
+		"full_name": "Quliyev Orxan Kamal oğlu", "phone": "0701112233", "dl_number": "XX000003"}})
+	e.drain()
+	var driverDoc map[string]any
+	for _, d := range docs() {
+		if d["fields"].(map[string]any)["full_name"] == "Quliyev Orxan Kamal oğlu" {
+			if driverDoc != nil {
+				t.Fatal("two documents for the new driver")
+			}
+			driverDoc = d
+		}
+	}
+	if driverDoc == nil || driverDoc["status"].(map[string]any)["id"] != done || driverDoc["fields"].(map[string]any)["valid_until"] != customerEnd || customerEnd == "" {
+		t.Fatalf("new driver's document: %v (customer ends %q)", driverDoc, customerEnd)
+	}
+	// A driver created under an item of another project issues nothing.
+	if before := len(docs()); func() int {
+		e.must(201, "carol", "POST", payItems, map[string]any{"title": "Sürücü Kənar", "type": "driver", "parent": "PAY-1", "fields": map[string]any{"full_name": "Kənar"}})
+		e.drain()
+		return len(docs())
+	}() != before {
+		t.Fatal("a driver outside the source project got a document")
+	}
+	// Cancel driver İki: the next period renews the customer and driver Üç only.
+	canceled := ""
+	if err := e.pool.QueryRow(context.Background(), `SELECT id::text FROM statuses WHERE workflow_id = $1 AND category = 'canceled' LIMIT 1`, wfID).Scan(&canceled); err != nil {
+		canceled = e.must(201, "alice", "POST", "/api/v1/workspaces/acme/workflows/"+wfID+"/statuses", map[string]any{"name": "Ləğv", "category": "canceled"}).Body["id"].(string)
+	}
+	drv := e.must(200, "carol", "GET", items+"/2", nil).Body
+	e.must(200, "carol", "PATCH", items+"/2", map[string]any{"version": drv["version"], "status_id": canceled})
+	e.drain()
+	before := len(docs())
+	cur = e.must(200, "carol", "GET", payItems+"/1", nil).Body
+	e.must(200, "carol", "PATCH", payItems+"/1", map[string]any{"version": cur["version"], "due_date": "2027-04-18", "status_id": todo})
+	e.drain()
+	move(inProgress)
+	if got := len(docs()) - before; got != 2 {
+		t.Fatalf("renewals after cancelling a driver: %d, want 2 (customer and Üç)", got)
 	}
 }

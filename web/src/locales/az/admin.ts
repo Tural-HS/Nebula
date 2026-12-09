@@ -207,6 +207,7 @@ export const ta = {
   issueHolders: "Kimin adına",
   issueHoldersSource: "Yalnız müştəri",
   issueHoldersAll: "Müştəri və bütün sürücülər",
+  issueHoldersTrigger: "Yalnız yeni əlavə olunan şəxs (sürücü)",
   issueStartOn: "Başlanğıc tarixi",
   issueStartToday: "Bu gün (və ya seriyanın davamı)",
   issueStartOnField: (name: string) => `"${name}" işarələnən gün`,

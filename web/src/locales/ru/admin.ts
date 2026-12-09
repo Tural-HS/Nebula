@@ -212,6 +212,7 @@ export const ta = {
   issueHolders: "На чьё имя",
   issueHoldersSource: "Только клиент",
   issueHoldersAll: "Клиент и все водители",
+  issueHoldersTrigger: "Только что добавленное лицо (водитель)",
   issueStartOn: "Дата начала",
   issueStartToday: "Сегодня (или продолжение серии)",
   issueStartOnField: (name: string) => `День, когда отмечено «${name}»`,

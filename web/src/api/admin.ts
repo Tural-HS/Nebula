@@ -154,7 +154,7 @@ export interface RuleAction {
    * approved on the spot (off by default). match links the trigger item to
    * its source items; empty: the trigger item is the source. */
   template_id?: string;
-  holders?: "source" | "all";
+  holders?: "source" | "all" | "trigger";
   approve?: boolean;
   /** Set by the server: the admin who saved the rule with approve. */
   approved_by?: string;
