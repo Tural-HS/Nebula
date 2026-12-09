@@ -28,7 +28,7 @@ const (
 const (
 	maxViewName            = 100
 	maxViewsPerUserProject = 100
-	maxViewColumns         = 40 // wide registers (FinTez REY) need more than 30
+	maxViewColumns         = 60 // wide registers (FinTez REY: 42 columns with the car and licence fields)
 	maxViewQuery           = 500
 	maxViewStatuses        = 50
 )
