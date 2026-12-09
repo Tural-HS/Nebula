@@ -97,6 +97,11 @@ type Action struct {
 	Holders    string     `json:"holders,omitempty"`
 	Approve    bool       `json:"approve,omitempty"`
 	ApprovedBy *uuid.UUID `json:"approved_by,omitempty"`
+	// StartOn (issue_document): a yes/no field of the trigger item; the
+	// document starts on the day it was last switched on (workspace time zone),
+	// e.g. "paid": valid from the payment day. "" starts today or continues
+	// the series.
+	StartOn string `json:"start_on,omitempty"`
 }
 
 // Rule is an automation rule.

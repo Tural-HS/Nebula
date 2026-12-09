@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Tural-HS/Nebula/internal/opt"
+	"github.com/Tural-HS/Nebula/internal/recur"
 )
 
 // issue_document (ADR-0097): when a rule matches, issue a document from a
@@ -83,6 +84,23 @@ func validateIssueDocument(ctx context.Context, q querier, wsID uuid.UUID, path,
 		}
 		if !slices.Contains(copyMatchTypes, typ) {
 			return invalid(path+".match", "must be a text or number field")
+		}
+	}
+	if a.StartOn != "" {
+		if !fieldKeyRe.MatchString(a.StartOn) {
+			return invalid(path+".start_on", "must be a field key")
+		}
+		var typ string
+		err := q.QueryRow(ctx, `SELECT field_type FROM field_definitions WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL`,
+			wsID, a.StartOn).Scan(&typ)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid(path+".start_on", "unknown field")
+		}
+		if err != nil {
+			return err
+		}
+		if typ != FieldBoolean {
+			return invalid(path+".start_on", "must be a yes/no field")
 		}
 	}
 	if a.Approve {
@@ -162,6 +180,12 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 		if err != nil {
 			return err
 		}
+		var startOn *time.Time
+		if p.Action.StartOn != "" {
+			if startOn, err = switchedOnDay(ctx, tx, p.WorkspaceID, p.Trigger.ID, p.Action.StartOn); err != nil {
+				return err
+			}
+		}
 		period := today.Format("2006-01")
 		if p.Trigger.DueDate != nil {
 			period = *p.Trigger.DueDate
@@ -185,7 +209,7 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 				holders = append(holders, hs...)
 			}
 			for _, h := range holders {
-				got, done, err := s.autoIssueOne(ctx, tx, p, t, src, h, period, today)
+				got, done, err := s.autoIssueOne(ctx, tx, p, t, src, h, period, today, startOn)
 				if err != nil {
 					return err
 				}
@@ -243,7 +267,7 @@ func autoHolders(ctx context.Context, tx pgx.Tx, src issueSource, holderType str
 // autoIssueOne issues the document of one (source, holder) unless this
 // period's one exists, and approves it if the action says so.
 func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTemplate, src issueSource,
-	holder *issueSource, period string, today time.Time) (AutoIssued, bool, error) {
+	holder *issueSource, period string, today time.Time, startOn *time.Time) (AutoIssued, bool, error) {
 	var holderID *uuid.UUID
 	holderKey := "-"
 	if holder != nil {
@@ -294,6 +318,11 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 		}
 	}
 
+	if startOn != nil {
+		// The action dates the document from the trigger (the payment day),
+		// not from where the series left off.
+		start = *startOn
+	}
 	item, err := issueTx(ctx, tx, p.WorkspaceID, Viewer{}, t, src, holder, start, prevID)
 	if err != nil {
 		return AutoIssued{}, false, err
@@ -405,4 +434,25 @@ func autoIssueDedupe(a Action) string {
 // (recorded in the rule's audit events).
 func autoApproves(actions []Action) bool {
 	return slices.ContainsFunc(actions, func(a Action) bool { return a.Type == ActionIssueDocument && a.Approve })
+}
+
+// switchedOnDay is the day (workspace time zone) the item's yes/no field was
+// last switched on: from the item's audit events, the latest update that set
+// it to true or its creation with it true. nil when it never was.
+func switchedOnDay(ctx context.Context, q querier, wsID, itemID uuid.UUID, key string) (*time.Time, error) {
+	var day time.Time
+	err := q.QueryRow(ctx, `SELECT (e.occurred_at AT TIME ZONE w.timezone)::date
+		FROM events e JOIN workspaces w ON w.id = e.workspace_id
+		WHERE e.workspace_id = $1 AND e.entity_type = 'item' AND e.entity_id = $2
+		  AND ((e.action = 'item.updated' AND e.payload->'changes'->('fields.' || $3)->'to' = 'true'::jsonb)
+		    OR (e.action = 'item.created' AND e.payload->'fields'->$3 = 'true'::jsonb))
+		ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`, wsID, itemID, key).Scan(&day)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // never switched on: the caller keeps its default
+	}
+	if err != nil {
+		return nil, err
+	}
+	day = recur.Date(day)
+	return &day, nil
 }

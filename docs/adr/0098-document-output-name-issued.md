@@ -1,4 +1,4 @@
-# ADR-0098: Sənədin fayl adı və yaradılma tarixi
+# ADR-0098: Sənədin fayl adı, yaradılma tarixi və ödəniş günündən başlama
 
 - Status: Qəbul edilib
 - Tarix: 2026-12-09
@@ -33,6 +33,13 @@ Etibarnamə üçün istifadəçinin istəkləri (2026-12-09):
    - Nümunə boşdursa və ya doldurulandan sonra ad boş qalırsa, köhnə ad işlənir.
    - Server adı `Content-Disposition`-da UTF-8 `filename*` (RFC 2231/5987) kimi göndərir.
 
+3. **`issue_document` əməliyyatında `start_on`.** Bu, tetikləyici qeydin bəli/xeyr sahəsidir (məs. MAH-da `paid`,
+   "Ödədi"). Sənəd həmin sahənin **son dəfə işarələndiyi gündən** başlayır. Gün qeydin audit hadisələrindən
+   götürülür (iş sahəsinin saat qurşağında). Bitmə tarixi şablonun `valid_months` dəyərinə görə hesablanır, yəni
+   ödəniş günü + 1 ay olur: 09.12.2026-da ödənib → "09.01.2027 tarixinədək qüvvədədir". `start_on` seriyanın
+   davamını (köhnə bitmə + 1 gün) əvəz edir. Sahə heç işarələnməyibsə, sənəd bu gündən başlayır. Əl ilə buraxılan
+   etibarnamə əvvəlki kimidir (başlanğıc + 1 ay). Ayarlar → Avtomatlaşdırma-da "Başlanğıc tarixi" seçimi var.
+
 Şablon faylının özü (nömrə ilə tarixin eyni sətirdə səliqəli durması: sağa tab dayanacağı) kod deyil,
 konfiqurasiyadır. O, API ilə yüklənir.
 
@@ -40,5 +47,5 @@ konfiqurasiyadır. O, API ilə yüklənir.
 
 - Hər şablon öz fayl adını seçir. Ayar boş qalırsa, heç nə dəyişmir.
 - Qaralama və imzalı sənəd eyni adı ala bilər. Onlar ayrı əlavələrdir və brauzer adın sonuna nömrə əlavə edir.
-- Etibarnamənin "… tarixinədək qüvvədədir" tarixi (ödəniş günü) bu ADR-ə daxil deyil. İstifadəçinin cavabından
-  sonra ayrıca həll ediləcək.
+- `start_on` keçmiş tarixə düşə bilər, məsələn ödəniş bir neçə gün əvvəl işarələnibsə. Onda sənəd həmin gündən
+  sayılır, istifadəçi də bunu istəyib.

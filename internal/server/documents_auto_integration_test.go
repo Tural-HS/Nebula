@@ -57,6 +57,8 @@ func TestIssueDocumentAction(t *testing.T) {
 			"bad holders":      {"item.updated", act(map[string]any{"holders": "some"}), "actions[0].holders"},
 			"unknown match":    {"item.updated", act(map[string]any{"match": "nope"}), "actions[0].match"},
 			"date match":       {"item.updated", act(map[string]any{"match": "issue_date"}), "actions[0].match"},
+			"unknown start_on": {"item.updated", act(map[string]any{"start_on": "nope"}), "actions[0].start_on"},
+			"text start_on":    {"item.updated", act(map[string]any{"start_on": "contract"}), "actions[0].start_on"},
 		} {
 			body := rule(c.trigger, c.action)
 			if c.trigger != "item.updated" {
@@ -160,4 +162,27 @@ func TestIssueDocumentAction(t *testing.T) {
 		t.Fatalf("renewals: %d", n)
 	}
 
+	// start_on: the document starts on the day the payment was ticked (its
+	// audit event), not where the series left off.
+	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "paid", "name": "Paid", "type": "boolean"})
+	e.must(200, "alice", "PUT", bindPath("task", "paid"), map[string]any{"required": false})
+	e.must(200, "alice", "PATCH", base+"/"+ruleID, map[string]any{"actions": []any{act(map[string]any{"start_on": "paid"})}})
+	cur = e.must(200, "carol", "GET", payItems+"/1", nil).Body
+	e.must(200, "carol", "PATCH", payItems+"/1", map[string]any{"version": cur["version"], "due_date": "2027-03-18", "status_id": todo, "fields": map[string]any{"paid": true}})
+	e.drain()
+	move(inProgress)
+	// Without start_on the series would continue after DOC-3 (a month ahead).
+	paidDay := today.Format(time.DateOnly)
+	n := 0
+	for _, d := range docs() {
+		if d["key"] == "DOC-5" || d["key"] == "DOC-6" {
+			n++
+			if f := d["fields"].(map[string]any); f["issue_date"] != paidDay || f["valid_until"] != monthLater(today).Format(time.DateOnly) {
+				t.Errorf("paid-day document %v: %v", d["key"], f)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("paid-day documents: %d", n)
+	}
 }

@@ -158,6 +158,8 @@ export interface RuleAction {
   approve?: boolean;
   /** Set by the server: the admin who saved the rule with approve. */
   approved_by?: string;
+  /** A yes/no field of the trigger item: the document starts on the day it was switched on. */
+  start_on?: string;
 }
 
 export interface Rule {
