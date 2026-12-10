@@ -43,7 +43,10 @@ test("search filters the table", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
   await dialog.getByLabel("Başlıq").fill("Unikal axtarış sözü zebra");
   await dialog.getByRole("button", { name: "Yarat" }).click();
-  await page.getByRole("button", { name: "Bağla" }).click();
+  // Creating opens the item's panel. Wait for the form to close first: it has
+  // a "Bağla" button of its own, which would otherwise match while closing.
+  await expect(dialog).toBeHidden();
+  await page.getByRole("dialog", { name: /^QA-\d+$/ }).getByRole("button", { name: "Bağla" }).click();
 
   await page.getByRole("searchbox", { name: "Axtar…" }).fill("zebra");
   await expect(page.getByRole("row").filter({ hasText: "zebra" })).toHaveCount(1);

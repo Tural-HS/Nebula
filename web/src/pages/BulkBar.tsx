@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { BulkFailedError, postBulk, useBulkItems, type BulkChange, type BulkItemError } from "../api/bulk";
+import { BulkFailedError, bulkItemText, postBulk, useBulkItems, type BulkChange, type BulkItemError } from "../api/bulk";
 import { ApiError } from "../api/client";
 import { keys } from "../api/hooks";
 import type { FieldDefinition, FieldValue, Item, Member, Status } from "../api/types";
@@ -175,7 +175,7 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
             <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-5" data-testid="bulk-errors">
               {failed.items.map((e) => (
                 <li key={e.number}>
-                  <span className="font-mono">{projectKey}-{e.number}</span>: {e.message}
+                  <span className="font-mono">{projectKey}-{e.number}</span>: {bulkItemText(e)}
                 </li>
               ))}
             </ul>
