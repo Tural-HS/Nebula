@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,7 @@ import type { DocumentInfo } from "../api/documents";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { DocumentsSection } from "./Documents";
+import { ConfirmProvider } from "./confirm";
 import { ToastProvider } from "./toast";
 
 // Made-up people and numbers.
@@ -22,8 +23,11 @@ const item = (patch: Partial<Item> = {}): Item =>
 
 const sourceInfo: DocumentInfo = {
   templates: [{ id: "tpl", name: "Etibarnamə", project: "ETB", holder_type: "Sürücü", holder_type_key: "driver" }],
-  holders: [{ number: 8, key: "REY-8", title: "Sürücü İki" }],
-  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false }],
+  holders: [
+    { number: 8, key: "REY-8", title: "Sürücü İki", status: { id: "d1", name: "Aktiv", category: "todo" }, version: 2 },
+    { number: 9, key: "REY-9", title: "Sürücü Üç", status: { id: "dx", name: "Ləğv", category: "canceled" }, version: 4 },
+  ],
+  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false, holder: 8 }],
   document: null,
   pdf_enabled: false,
 };
@@ -51,6 +55,11 @@ beforeEach(() => {
       const method = init.method ?? "GET";
       calls.push({ method, url, body: init.body });
       if (method === "GET" && url.endsWith("/documents")) return Promise.resolve(json(info));
+      if (method === "GET" && url.endsWith("/item-types")) {
+        return Promise.resolve(json({ item_types: [{ id: "t-d", key: "driver", name: "Sürücü", icon: null, workflow_id: "w", fields: [], card_only: true,
+          statuses: [{ id: "d1", name: "Aktiv", category: "todo" }, { id: "dx", name: "Ləğv", category: "canceled" }] }] }));
+      }
+      if (method === "PATCH" && url.endsWith("/items/8")) return Promise.resolve(json(item({ key: "REY-8", number: 8, version: 3 })));
       if (method === "GET" && url.endsWith("/fields")) return Promise.resolve(json({ fields: [{ key: "dl_number", name: "Vəsiqə №" }] }));
       if (method === "GET" && url.endsWith("/documents/preview")) {
         return Promise.resolve(new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }), { status: 200, headers: { "Content-Type": "application/pdf" } }));
@@ -81,7 +90,9 @@ function setup(it: Item, canEdit = true) {
     <MemoryRouter>
       <QueryClientProvider client={qc}>
         <ToastProvider>
-          <DocumentsSection ws="acme" project={it.key.split("-")[0] ?? ""} item={it} canEdit={canEdit} />
+          <ConfirmProvider>
+            <DocumentsSection ws="acme" project={it.key.split("-")[0] ?? ""} item={it} canEdit={canEdit} />
+          </ConfirmProvider>
         </ToastProvider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -92,7 +103,7 @@ describe("DocumentsSection", () => {
   it("on a lease: lists drivers and issued documents, issues for the chosen driver", async () => {
     info = sourceInfo;
     setup(item());
-    await screen.findByText(tdoc.holdersHeading("Sürücü"));
+    await screen.findByText(tdoc.driversHeading);
     expect(screen.getByText("08.12.2026 – 08.01.2027")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(tdoc.holderLabel), { target: { value: "8" } });
     fireEvent.click(screen.getByRole("button", { name: tdoc.issue("Etibarnamə") }));
@@ -103,10 +114,34 @@ describe("DocumentsSection", () => {
     await screen.findByText(tdoc.missing("Vəsiqə №"));
   });
 
+  it("drivers block: the customer and each driver with their latest document; a removed driver is dimmed", async () => {
+    info = sourceInfo;
+    setup(item());
+    const block = await screen.findByTestId("drivers-block");
+    expect(block.textContent).toContain("Müştəri Bir");
+    expect(block.textContent).toContain(tdoc.noDocument); // the customer has none yet
+    expect(block.textContent).toContain(tdoc.validUntil("08.01.2027")); // driver 8's
+    expect(block.textContent).toContain("Sürücü Üç");
+    expect(screen.getAllByRole("button", { name: tdoc.remove }).length).toBe(1); // not for the cancelled driver
+  });
+
+  it("removing a driver asks first, then moves them to the cancelled status", async () => {
+    info = sourceInfo;
+    setup(item());
+    await screen.findByTestId("drivers-block");
+    await waitFor(() => { expect(calls.some((c) => c.url.endsWith("/item-types"))).toBe(true); });
+    fireEvent.click(screen.getByRole("button", { name: tdoc.remove }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: tdoc.remove }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "PATCH" && c.url.endsWith("/items/8"))).toBe(true); });
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(JSON.parse(String(patch?.body))).toEqual({ version: 2, status_id: "dx" });
+  });
+
   it("read-only viewers see the lists but no actions", async () => {
     info = sourceInfo;
     setup(item(), false);
-    await screen.findByText(tdoc.holdersHeading("Sürücü"));
+    await screen.findByText(tdoc.driversHeading);
     expect(screen.getAllByText("Sürücü İki").length).toBe(2); // the driver and the document issued to them
     expect(screen.queryByRole("button", { name: tdoc.issue("Etibarnamə") })).toBeNull();
   });
@@ -156,7 +191,7 @@ describe("DocumentsSection", () => {
   it("on a lease: documents not yet approved have no signed export", async () => {
     info = { ...sourceInfo, pdf_enabled: true };
     setup(item());
-    await screen.findByText(tdoc.holdersHeading("Sürücü"));
+    await screen.findByText(tdoc.driversHeading);
     expect(screen.queryByRole("button", { name: tdoc.downloadSigned("ETB-1", "PDF") })).toBeNull();
   });
 

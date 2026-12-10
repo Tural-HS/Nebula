@@ -245,4 +245,62 @@ func TestIssueDocumentAction(t *testing.T) {
 	if got := len(docs()) - before; got != 2 {
 		t.Fatalf("renewals after cancelling a driver: %d, want 2 (customer and Üç)", got)
 	}
+
+	// The drivers block (ADR-0099): holders with their status, documents
+	// with their holder's number.
+	panel := e.must(200, "carol", "GET", items+"/1/documents", nil).Body
+	holders := map[string]string{}
+	for _, h := range panel["holders"].([]any) {
+		hm := h.(map[string]any)
+		holders[hm["key"].(string)] = hm["status"].(map[string]any)["category"].(string)
+	}
+	if holders["ACME-2"] != "canceled" || len(holders) != 2 {
+		t.Fatalf("holders: %v", holders)
+	}
+	withHolder, own := 0, 0
+	for _, d := range panel["issued"].([]any) {
+		if d.(map[string]any)["holder"] == nil {
+			own++
+		} else {
+			withHolder++
+		}
+	}
+	if own == 0 || withHolder == 0 {
+		t.Fatalf("issued holders: own %d, drivers %d", own, withHolder)
+	}
+
+	// A card-only type: its sub-items leave lists, counts and the subtask
+	// summary; top-level items of the type and the panel keep them.
+	listed := func(q string) map[string]bool {
+		out := map[string]bool{}
+		for _, it := range e.must(200, "carol", "GET", items+q, nil).Body["items"].([]any) {
+			out[it.(map[string]any)["key"].(string)] = true
+		}
+		return out
+	}
+	if !listed("")["ACME-2"] {
+		t.Fatal("drivers listed before card_only")
+	}
+	if r := e.call("carol", "PATCH", "/api/v1/workspaces/acme/item-types/driver", map[string]any{"card_only": true}); r.Status != 403 {
+		t.Fatalf("member sets card_only: %d", r.Status)
+	}
+	if r := e.call("alice", "PATCH", "/api/v1/workspaces/acme/item-types/driver", map[string]any{"card_only": nil}); r.Status != 422 {
+		t.Fatalf("card_only null: %d", r.Status)
+	}
+	if it := e.must(200, "alice", "PATCH", "/api/v1/workspaces/acme/item-types/driver", map[string]any{"card_only": true}).Body; it["card_only"] != true {
+		t.Fatalf("card_only: %v", it)
+	}
+	all, subs := listed(""), listed("?parent=ACME-1")
+	if all["ACME-2"] || subs["ACME-2"] || !all["ACME-1"] {
+		t.Fatalf("card-only drivers still listed: %v / %v", all, subs)
+	}
+	if sub := e.must(200, "carol", "GET", items+"/1", nil).Body["subtasks"]; sub != nil && sub.(map[string]any)["count"].(float64) != 0 {
+		t.Fatalf("subtask summary counts drivers: %v", sub)
+	}
+	if got := len(e.must(200, "carol", "GET", items+"/1/documents", nil).Body["holders"].([]any)); got != 2 {
+		t.Fatalf("panel holders with card_only: %d", got)
+	}
+	if e.must(200, "carol", "GET", items+"/2", nil).Body["key"] != "ACME-2" {
+		t.Fatal("a card-only driver can still be opened")
+	}
 }

@@ -266,7 +266,7 @@ export function useAdminApi(ws: string) {
       [types],
     ),
     updateType: useAdminMutation(
-      (v: { key: string; body: { name?: string; icon?: string | null } }) => api<ItemType>("PATCH", base + path`/item-types/${v.key}`, v.body),
+      (v: { key: string; body: { name?: string; icon?: string | null; card_only?: boolean } }) => api<ItemType>("PATCH", base + path`/item-types/${v.key}`, v.body),
       [types],
     ),
     archiveType: useAdminMutation((key: string) => api<undefined>("DELETE", base + path`/item-types/${key}`), [types]),

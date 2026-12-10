@@ -94,6 +94,15 @@ function TypeCard({ ws, type, workflowName, fields }: { ws: string; type: ItemTy
         />
         <code className="text-xs text-zinc-500 dark:text-zinc-400">{type.key}</code>
         <span className="text-xs text-zinc-500 dark:text-zinc-400">{ta.workflow}: {workflowName}</span>
+        <label className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400" title={ta.cardOnlyHint}>
+          <input
+            type="checkbox"
+            className="accent-brand-600"
+            checked={type.card_only}
+            onChange={(e) => { adm.updateType.mutate({ key: type.key, body: { card_only: e.target.checked } }, { onSuccess: fb.ok(), onError: fb.fail }); }}
+          />
+          {ta.cardOnly}
+        </label>
         <Button
           variant="ghost"
           className="ml-auto text-red-600"

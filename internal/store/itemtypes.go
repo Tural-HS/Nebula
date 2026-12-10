@@ -81,17 +81,21 @@ func (s *Store) CreateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 
 // UpdateItemType renames an item type or changes its icon. The workflow is
 // fixed: moving items to another workflow needs a status mapping (future work).
-func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key string, name, icon opt.Field[string]) (ItemType, error) {
+func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key string, name, icon opt.Field[string], cardOnly opt.Field[bool]) (ItemType, error) {
 	if name.Set && name.Null {
 		return ItemType{}, invalid("name", "cannot be null")
+	}
+	if cardOnly.Set && cardOnly.Null {
+		return ItemType{}, invalid("card_only", "cannot be null")
 	}
 	var it ItemType
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var id uuid.UUID
 		var curName string
 		var curIcon *string
-		err := tx.QueryRow(ctx, `SELECT id, name, icon FROM item_types
-			WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL FOR UPDATE`, wsID, key).Scan(&id, &curName, &curIcon)
+		var curCardOnly bool
+		err := tx.QueryRow(ctx, `SELECT id, name, icon, card_only FROM item_types
+			WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL FOR UPDATE`, wsID, key).Scan(&id, &curName, &curIcon, &curCardOnly)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -99,7 +103,7 @@ func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 			return err
 		}
 		changes := map[string]any{}
-		newName, newIcon := curName, curIcon
+		newName, newIcon, newCardOnly := curName, curIcon, curCardOnly
 		if name.Set {
 			if newName, err = text("name", name.Value, 1, 100); err != nil {
 				return err
@@ -116,8 +120,12 @@ func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 				changes["icon"] = diff(curIcon, newIcon)
 			}
 		}
+		if cardOnly.Set && cardOnly.Value != curCardOnly {
+			newCardOnly = cardOnly.Value
+			changes["card_only"] = diff(curCardOnly, newCardOnly)
+		}
 		if len(changes) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE item_types SET name = $1, icon = $2 WHERE id = $3`, newName, newIcon, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE item_types SET name = $1, icon = $2, card_only = $3 WHERE id = $4`, newName, newIcon, newCardOnly, id); err != nil {
 				return err
 			}
 			if err := appendEvent(ctx, tx, wsID, actorID, "item_type", id, "item_type.updated",

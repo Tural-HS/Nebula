@@ -7,7 +7,7 @@ import { useToast } from "../components/toast-context";
 import { Button, Dialog, FieldError, Input, Label, Select } from "../components/ui";
 import { t } from "../i18n";
 
-export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true, parent, heading }: {
+export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true, parent, heading, titleLabel }: {
   ws: string; project: string; open: boolean; onClose: () => void; onCreated: (item: Item) => void;
   /** The type a new item starts with: the project's main one (default: task). */
   defaultType?: string | undefined;
@@ -17,17 +17,19 @@ export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaul
    * asked at once (a driver's details, so its document has them). */
   parent?: number | undefined;
   heading?: string | undefined;
+  /** The title field's label (a driver's full name). */
+  titleLabel?: string | undefined;
 }) {
   return (
     <Dialog open={open} onClose={onClose} title={heading ?? t.newItem}>
-      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} />
+      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} titleLabel={titleLabel} />
     </Dialog>
   );
 }
 
-function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent }: {
+function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent, titleLabel }: {
   ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string; withDue: boolean;
-  parent: number | undefined;
+  parent: number | undefined; titleLabel: string | undefined;
 }) {
   const types = useItemTypes(ws);
   const members = useMembers(ws);
@@ -64,7 +66,7 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue,
   return (
     <form onSubmit={submit} className="space-y-4">
       <div>
-        <Label htmlFor="new-title">{t.title}</Label>
+        <Label htmlFor="new-title">{titleLabel ?? t.title}</Label>
         <Input id="new-title" value={title} onChange={(e) => { setTitle(e.target.value); }} required maxLength={500} autoFocus />
       </div>
       {!sub && <div className="grid grid-cols-2 gap-3">

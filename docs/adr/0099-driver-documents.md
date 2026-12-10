@@ -2,7 +2,7 @@
 
 - Status: Qəbul edilib
 - Tarix: 2026-12-09
-- Miqrasiya: yoxdur
+- Miqrasiya: 67 (`item_types.card_only`, əlavə 2026-12-10)
 - Əsas: [ADR-0097](0097-auto-issue-documents.md) (avtomatik sənəd), [ADR-0098](0098-document-output-name-issued.md)
   (ödəniş günündən başlama)
 
@@ -34,9 +34,41 @@
    sənəd bu gündən başlayır (+ `valid_months`). `start_on` verilibsə, ondan istifadə olunur.
 3. **Ləğv edilmiş sürücü yenilənmir.** `holders: "all"` ləğv kateqoriyalı statusda olan şəxsləri buraxır.
    Silinmiş şəxslər onsuz da buraxılırdı.
-4. **"+ Sürücü əlavə et".** Mənbə qeydin "Sənədlər" panelində artıq yalnız ad yazılan sahə yoxdur. Onun yerinə
-   düymə alt qeyd formasını açır: tip əvvəlcədən seçilib və tipin **bütün** sahələri bir dəfədə doldurulur. Belə
-   olanda `item.created` hadisəsi tam məlumatla gəlir və sənəd boş sahələrlə buraxılmır.
+4. **"Sürücülər" bloku** (əlavə, 2026-12-10). İstifadəçi əvvəlki axını qarışıq sayıb. İstəyi: sürücülər sürətli
+   əlavə olunsun və yalnız müştərinin kartında görünsün. REY kartının "Sənədlər" bölməsində ayrıca "Sürücülər"
+   bloku var:
+   - Bir sətir müştərinin, hər sürücü üçün də bir sətir. Hər sətirdə ad, son etibarnamənin nömrəsi, statusu,
+     "… tarixinədək" və imzalı DOCX/PDF düymələri (sənəd təsdiqlənibsə) göstərilir.
+   - Başlıqdakı **"+ Sürücü əlavə et"** kiçik dialoq açır. Dialoqda yalnız ad, soyad, ata adı və sürücü tipinin
+     sahələri var (telefon, vəsiqə №, verən orqan, son tarix). Tip, status, icraçı və son tarix soruşulmur, tip
+     sabitdir.
+   - Yadda saxlayanda `holders: "trigger"` qaydası etibarnaməni buraxır. Blok sənəd görünənə qədər hər 2 saniyədən
+     bir yenilənir, ən çoxu 30 saniyə.
+   - Sürücü sətrindəki **"Çıxar"** təsdiq soruşur, sonra sürücünü tipin ləğv statusuna keçirir. Sürücü silinmir:
+     tarixçəsi və köhnə etibarnamələri qalır. Aylıq yeniləmədə buraxılır (3-cü bənd). Ləğv olunmuş sürücü blokda
+     solğun görünür.
+   - API: `GET …/documents` cavabında `holders[]` indi `status` və `version` daşıyır. `issued[]`-də isə `holder`
+     sahəsi var: sürücünün nömrəsi, müştərinin özü üçün `null`.
+5. **Sürücülər siyahılarda görünmür: tipdə "Yalnız valideyn kartında" bayrağı** (`item_types.card_only`, əlavə
+   2026-12-10). Belə tipin **alt qeydləri** heç bir siyahıda görünmür:
+   - layihənin cədvəli, lövhəsi, təqvimi, axtarış filtri və ixracı (`itemFilter` hamısında ortaqdır);
+   - "Cəmi N" və növbə sayğacları;
+   - qeydin alt tapşırıqlar siyahısı və cədvəldəki alt tapşırıq sayı;
+   - ana səhifədəki "mənə təyin olunanlar";
+   - hesabatlar.
+
+   Görünən yerləri: valideyn kartındakı "Sürücülər" bloku və sürücünün öz səhifəsi (birbaşa keçidlə). Bayraq
+   Ayarlar → Tiplər-də bir qutu ilə qoyulur və `item_type.updated` hadisəsi kimi audit olunur.
+
+   **Niyə bayraq, "surucu" açarı yox.** Açarı koda yazmaq yalnız bu iş sahəsinə uyğun olardı və tipin adı ya açarı
+   dəyişəndə sakitcə pozulardı. Şablonun `holder_type_key`-i ilə avtomatik gizlətmək də olardı. Amma onda başqa
+   məqsədlə istifadə olunan bir tip, şablon ona bağlanan kimi gözlənilmədən siyahılardan itərdi. Açıq bayraq görünür,
+   audit olunur və geri qaytarıla bilir. Yalnız **alt** qeydlər gizlənir: bu tipdə üst səviyyəli qeyd olsa, o yenə
+   siyahılarda görünür.
+
+   **Bilərəkdən gizlədilməyənlər.** Qlobal axtarışda sürücü adı ilə tapılır, nəticə sürücünün səhifəsini açır.
+   Bu, müştərini sürücünün adı ilə tapmağa kömək edir. Gecikmə bildirişləri də dəyişməyib, çünki sürücünün son
+   tarixi yoxdur.
 
 ## Nəticələr
 
@@ -45,3 +77,6 @@
   Elmar saxlamalıdır.
 - Sürücünün məlumatları sonradan dəyişsə, etibarnamə özü dəyişmir. Etibarnamə yaranan anda sürücünün məlumatları
   ona köçürülür. Yeni məlumatlar növbəti aylıq yeniləmədə gələcək.
+- Prod-da əlavə konfiq lazımdır: REY-dəki "Sürücü" tipində "Yalnız valideyn kartında" qutusunu işarələmək
+  (`PATCH /item-types/surucu {"card_only": true}`). Sürücü tipinin iş axınında ləğv statusu olmalıdır, yoxsa
+  "Çıxar" xəta göstərir.

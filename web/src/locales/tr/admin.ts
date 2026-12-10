@@ -111,6 +111,8 @@ export const ta = {
     select: "Seçim", multi_select: "Çoklu seçim", user: "Kullanıcı", url: "URL", email: "E-posta", formula: "Formül",
   } as Record<string, string>,
 
+  cardOnly: "Yalnızca üst kartta",
+  cardOnlyHint: "Bu türün alt kayıtları (ör. sürücüler) tablo, pano, takvim, sayaçlar ve ana sayfada görünmez; yalnızca üst kaydın kartında görünür.",
   newType: "Yeni tür",
   workflow: "İş akışı",
   icon: "Simge",

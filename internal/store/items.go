@@ -73,7 +73,7 @@ const itemSelect = `SELECT i.id, i.number, p.key, i.project_id, i.title, i.descr
 	LEFT JOIN items par ON par.id = i.parent_id AND par.deleted_at IS NULL
 	LEFT JOIN LATERAL (SELECT count(*) AS total, count(*) FILTER (WHERE cs.category IN ('done', 'canceled')) AS closed
 		FROM items c JOIN statuses cs ON cs.id = c.status_id
-		WHERE c.parent_id = i.id AND c.deleted_at IS NULL) sub ON true
+		WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND NOT (c.item_type_id IN (SELECT ct.id FROM item_types ct WHERE ct.card_only))) sub ON true
 	LEFT JOIN approval_requests ar ON ar.item_id = i.id AND ar.state = 'pending'
 	LEFT JOIN statuses ars ON ars.id = ar.to_status_id
 	LEFT JOIN item_sla sla ON sla.item_id = i.id`
@@ -409,10 +409,17 @@ func (s *Store) RecordItemsExport(ctx context.Context, wsID, actorID, projectID 
 	})
 }
 
+// cardOnlyChild is true for a sub-item of a card-only type (ADR-0099): a
+// lease's driver, shown only in the parent's drivers block, never in lists,
+// boards, calendars, counters, subtask lists or home.
+func cardOnlyChild(alias string) string {
+	return "(" + alias + ".parent_id IS NOT NULL AND " + alias + ".item_type_id IN (SELECT ct.id FROM item_types ct WHERE ct.card_only))"
+}
+
 // itemFilter builds the WHERE conditions shared by listing and counting.
 // Values are always bound as parameters, never interpolated.
 func (s *Store) itemFilter(ctx context.Context, p ListItemsParams, withStatus bool) (where []string, args []any, err error) {
-	where = []string{"i.workspace_id = $1", "i.project_id = $2", "i.deleted_at IS NULL"}
+	where = []string{"i.workspace_id = $1", "i.project_id = $2", "i.deleted_at IS NULL", "NOT " + cardOnlyChild("i")}
 	args = []any{p.WorkspaceID, p.ProjectID}
 	add := func(cond string, v any) {
 		args = append(args, v)

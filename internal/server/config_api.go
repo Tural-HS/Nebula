@@ -225,13 +225,14 @@ func (a *api) createItemType(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) updateItemType(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name opt.Field[string] `json:"name"`
-		Icon opt.Field[string] `json:"icon"`
+		Name     opt.Field[string] `json:"name"`
+		Icon     opt.Field[string] `json:"icon"`
+		CardOnly opt.Field[bool]   `json:"card_only"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
-	it, err := a.store.UpdateItemType(r.Context(), workspaceFrom(r).ID, principal(r).UserID, chi.URLParam(r, "type"), body.Name, body.Icon)
+	it, err := a.store.UpdateItemType(r.Context(), workspaceFrom(r).ID, principal(r).UserID, chi.URLParam(r, "type"), body.Name, body.Icon, body.CardOnly)
 	if err != nil {
 		a.fail(w, r, err)
 		return
