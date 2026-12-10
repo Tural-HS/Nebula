@@ -120,7 +120,7 @@ interface ActRow {
   /** set_field: copy this field of the item instead of a fixed value (ADR-0062). */
   from: string;
   /** issue_document (ADR-0097). */
-  template_id: string; holders: "source" | "all"; approve: boolean; start_on: string;
+  template_id: string; holders: "source" | "all" | "trigger"; approve: boolean; start_on: string;
 }
 
 const emptyAction = (): ActRow => ({
@@ -467,9 +467,10 @@ function IssueDocumentEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; on
         </label>
         <label className="text-xs text-zinc-500 dark:text-zinc-400">
           {ta.issueHolders}
-          <Select value={row.holders} className="w-56" disabled={!tpl?.holder_type_key} onChange={(e) => { onChange({ holders: e.target.value === "all" ? "all" : "source" }); }}>
+          <Select value={row.holders} className="w-56" disabled={!tpl?.holder_type_key} onChange={(e) => { onChange({ holders: e.target.value === "all" || e.target.value === "trigger" ? e.target.value : "source", ...(e.target.value === "trigger" ? { match: "" } : {}) }); }}>
             <option value="source">{ta.issueHoldersSource}</option>
             <option value="all">{ta.issueHoldersAll}</option>
+            <option value="trigger">{ta.issueHoldersTrigger}</option>
           </Select>
         </label>
         <label className="text-xs text-zinc-500 dark:text-zinc-400">

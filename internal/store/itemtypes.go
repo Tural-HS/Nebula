@@ -81,17 +81,25 @@ func (s *Store) CreateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 
 // UpdateItemType renames an item type or changes its icon. The workflow is
 // fixed: moving items to another workflow needs a status mapping (future work).
-func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key string, name, icon opt.Field[string]) (ItemType, error) {
+func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key string, name, icon opt.Field[string], cardOnly opt.Field[bool], workflow opt.Field[uuid.UUID]) (ItemType, error) {
 	if name.Set && name.Null {
 		return ItemType{}, invalid("name", "cannot be null")
+	}
+	if cardOnly.Set && cardOnly.Null {
+		return ItemType{}, invalid("card_only", "cannot be null")
+	}
+	if workflow.Set && workflow.Null {
+		return ItemType{}, invalid("workflow_id", "cannot be null")
 	}
 	var it ItemType
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var id uuid.UUID
 		var curName string
 		var curIcon *string
-		err := tx.QueryRow(ctx, `SELECT id, name, icon FROM item_types
-			WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL FOR UPDATE`, wsID, key).Scan(&id, &curName, &curIcon)
+		var curCardOnly bool
+		var curWorkflow uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id, name, icon, card_only, workflow_id FROM item_types
+			WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL FOR UPDATE`, wsID, key).Scan(&id, &curName, &curIcon, &curCardOnly, &curWorkflow)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -99,7 +107,7 @@ func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 			return err
 		}
 		changes := map[string]any{}
-		newName, newIcon := curName, curIcon
+		newName, newIcon, newCardOnly, newWorkflow := curName, curIcon, curCardOnly, curWorkflow
 		if name.Set {
 			if newName, err = text("name", name.Value, 1, 100); err != nil {
 				return err
@@ -116,8 +124,33 @@ func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 				changes["icon"] = diff(curIcon, newIcon)
 			}
 		}
+		if cardOnly.Set && cardOnly.Value != curCardOnly {
+			newCardOnly = cardOnly.Value
+			changes["card_only"] = diff(curCardOnly, newCardOnly)
+		}
+		if workflow.Set && workflow.Value != curWorkflow {
+			// A type's items and templates hold statuses of its workflow, so
+			// it switches only while nothing does (ADR-0099: drivers get a
+			// workflow of their own with a cancelled status).
+			if err := lockWorkflow(ctx, tx, wsID, workflow.Value); errors.Is(err, ErrNotFound) {
+				return invalid("workflow_id", "unknown workflow")
+			} else if err != nil {
+				return err
+			}
+			var used bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE item_type_id = $1)
+				OR EXISTS (SELECT 1 FROM document_templates WHERE workspace_id = $2 AND type_key = $3)`, id, wsID, key).Scan(&used); err != nil {
+				return err
+			}
+			if used {
+				return invalid("workflow_id", "the type already has items or document templates; its workflow can change only while it has none")
+			}
+			newWorkflow = workflow.Value
+			changes["workflow_id"] = diff(curWorkflow, newWorkflow)
+		}
 		if len(changes) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE item_types SET name = $1, icon = $2 WHERE id = $3`, newName, newIcon, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE item_types SET name = $1, icon = $2, card_only = $3, workflow_id = $4 WHERE id = $5`,
+				newName, newIcon, newCardOnly, newWorkflow, id); err != nil {
 				return err
 			}
 			if err := appendEvent(ctx, tx, wsID, actorID, "item_type", id, "item_type.updated",

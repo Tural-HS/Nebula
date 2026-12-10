@@ -19,6 +19,8 @@ export interface HolderOption {
   number: number;
   key: string;
   title: string;
+  status: Status;
+  version: number;
 }
 
 export interface DocumentRef {
@@ -30,6 +32,8 @@ export interface DocumentRef {
   created_at: string;
   /** The signed document can be exported now (ADR-0095). */
   signed_allowed: boolean;
+  /** The holder sub-item's number; null when the source item holds it (ADR-0099). */
+  holder: number | null;
 }
 
 export interface IssuedInfo {
@@ -102,8 +106,13 @@ export const useDocumentTemplates = (ws: string) =>
 
 const base = (ws: string, project: string, n: number) => path`/workspaces/${ws}/projects/${project}/items/${n}/documents`;
 
-export const useDocumentInfo = (ws: string, project: string, n: number) =>
-  useQuery({ queryKey: documentKeys.info(ws, project, n), queryFn: () => api<DocumentInfo>("GET", base(ws, project, n)) });
+/** pollWhile: refetch every 2 s while it returns true (a document being issued). */
+export const useDocumentInfo = (ws: string, project: string, n: number, pollWhile?: (d: DocumentInfo | undefined) => boolean) =>
+  useQuery({
+    queryKey: documentKeys.info(ws, project, n),
+    queryFn: () => api<DocumentInfo>("GET", base(ws, project, n)),
+    refetchInterval: pollWhile ? (q) => (pollWhile(q.state.data) ? 2000 : false) : undefined,
+  });
 
 /** "ETB-12" → project key and number. */
 export function splitKey(key: string): { project: string; number: number } | null {

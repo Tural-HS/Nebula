@@ -111,6 +111,8 @@ export const ta = {
     select: "Seçim", multi_select: "Çoklu seçim", user: "Kullanıcı", url: "URL", email: "E-posta", formula: "Formül",
   } as Record<string, string>,
 
+  cardOnly: "Yalnızca üst kartta",
+  cardOnlyHint: "Bu türün alt kayıtları (ör. sürücüler) tablo, pano, takvim, sayaçlar ve ana sayfada görünmez; yalnızca üst kaydın kartında görünür.",
   newType: "Yeni tür",
   workflow: "İş akışı",
   icon: "Simge",
@@ -208,6 +210,7 @@ export const ta = {
   issueHolders: "Kimin adına",
   issueHoldersSource: "Yalnız müşteri",
   issueHoldersAll: "Müşteri ve tüm sürücüler",
+  issueHoldersTrigger: "Yalnızca yeni eklenen kişi (sürücü)",
   issueStartOn: "Başlangıç tarihi",
   issueStartToday: "Bugün (veya serinin devamı)",
   issueStartOnField: (name: string) => `"${name}" işaretlendiği gün`,

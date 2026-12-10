@@ -6,13 +6,15 @@ package server
 // spot when the rule says so. Synthetic people and numbers only.
 
 import (
+	"context"
 	"testing"
 	"time"
 )
 
 func TestIssueDocumentAction(t *testing.T) {
 	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
-	cfg, _, todo, inProgress, done := e.docSetup()
+	cfg, wf, todo, inProgress, done := e.docSetup()
+	wfID := wf["id"].(string)
 	templateID := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", testTemplate(t, poaBody)).Body["id"].(string)
 	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "contract", "name": "Contract", "type": "text"})
 	e.must(200, "alice", "PUT", bindPath("task", "contract"), map[string]any{"required": false})
@@ -184,5 +186,121 @@ func TestIssueDocumentAction(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("paid-day documents: %d", n)
+	}
+
+	// holders "trigger": a driver added to the lease gets its own document
+	// at once, for the customer's current period; a cancelled driver is not
+	// renewed with the rest.
+	if r := e.call("alice", "POST", base, rule("item.updated", act(map[string]any{"holders": "trigger"}))); r.Status != 422 || errField(r) != "actions[0].match" {
+		t.Fatalf("trigger holders with match: %d %s", r.Status, r.Raw)
+	}
+	driverRule := map[string]any{"name": "Sürücü → etibarnamə", "trigger": "item.created",
+		"conditions": []any{map[string]any{"field": "type", "op": "eq", "value": "driver"}},
+		"actions":    []any{map[string]any{"type": "issue_document", "template_id": templateID, "holders": "trigger", "approve": true}}}
+	e.must(201, "alice", "POST", base, driverRule)
+	var customerEnd string
+	for _, d := range docs() {
+		if f := d["fields"].(map[string]any); d["key"] == "DOC-5" || d["key"] == "DOC-6" {
+			if f["full_name"] == "Əliyev Vəli Səməd oğlu" {
+				customerEnd, _ = f["valid_until"].(string)
+			}
+		}
+	}
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Sürücü Üç", "type": "driver", "parent": "ACME-1", "fields": map[string]any{
+		"full_name": "Quliyev Orxan Kamal oğlu", "phone": "0701112233", "dl_number": "XX000003"}})
+	e.drain()
+	var driverDoc map[string]any
+	for _, d := range docs() {
+		if d["fields"].(map[string]any)["full_name"] == "Quliyev Orxan Kamal oğlu" {
+			if driverDoc != nil {
+				t.Fatal("two documents for the new driver")
+			}
+			driverDoc = d
+		}
+	}
+	if driverDoc == nil || driverDoc["status"].(map[string]any)["id"] != done || driverDoc["fields"].(map[string]any)["valid_until"] != customerEnd || customerEnd == "" {
+		t.Fatalf("new driver's document: %v (customer ends %q)", driverDoc, customerEnd)
+	}
+	// A driver created under an item of another project issues nothing.
+	if before := len(docs()); func() int {
+		e.must(201, "carol", "POST", payItems, map[string]any{"title": "Sürücü Kənar", "type": "driver", "parent": "PAY-1", "fields": map[string]any{"full_name": "Kənar"}})
+		e.drain()
+		return len(docs())
+	}() != before {
+		t.Fatal("a driver outside the source project got a document")
+	}
+	// Cancel driver İki: the next period renews the customer and driver Üç only.
+	canceled := ""
+	if err := e.pool.QueryRow(context.Background(), `SELECT id::text FROM statuses WHERE workflow_id = $1 AND category = 'canceled' LIMIT 1`, wfID).Scan(&canceled); err != nil {
+		canceled = e.must(201, "alice", "POST", "/api/v1/workspaces/acme/workflows/"+wfID+"/statuses", map[string]any{"name": "Ləğv", "category": "canceled"}).Body["id"].(string)
+	}
+	drv := e.must(200, "carol", "GET", items+"/2", nil).Body
+	e.must(200, "carol", "PATCH", items+"/2", map[string]any{"version": drv["version"], "status_id": canceled})
+	e.drain()
+	before := len(docs())
+	cur = e.must(200, "carol", "GET", payItems+"/1", nil).Body
+	e.must(200, "carol", "PATCH", payItems+"/1", map[string]any{"version": cur["version"], "due_date": "2027-04-18", "status_id": todo})
+	e.drain()
+	move(inProgress)
+	if got := len(docs()) - before; got != 2 {
+		t.Fatalf("renewals after cancelling a driver: %d, want 2 (customer and Üç)", got)
+	}
+
+	// The drivers block (ADR-0099): holders with their status, documents
+	// with their holder's number.
+	panel := e.must(200, "carol", "GET", items+"/1/documents", nil).Body
+	holders := map[string]string{}
+	for _, h := range panel["holders"].([]any) {
+		hm := h.(map[string]any)
+		holders[hm["key"].(string)] = hm["status"].(map[string]any)["category"].(string)
+	}
+	if holders["ACME-2"] != "canceled" || len(holders) != 2 {
+		t.Fatalf("holders: %v", holders)
+	}
+	withHolder, own := 0, 0
+	for _, d := range panel["issued"].([]any) {
+		if d.(map[string]any)["holder"] == nil {
+			own++
+		} else {
+			withHolder++
+		}
+	}
+	if own == 0 || withHolder == 0 {
+		t.Fatalf("issued holders: own %d, drivers %d", own, withHolder)
+	}
+
+	// A card-only type: its sub-items leave lists, counts and the subtask
+	// summary; top-level items of the type and the panel keep them.
+	listed := func(q string) map[string]bool {
+		out := map[string]bool{}
+		for _, it := range e.must(200, "carol", "GET", items+q, nil).Body["items"].([]any) {
+			out[it.(map[string]any)["key"].(string)] = true
+		}
+		return out
+	}
+	if !listed("")["ACME-2"] {
+		t.Fatal("drivers listed before card_only")
+	}
+	if r := e.call("carol", "PATCH", "/api/v1/workspaces/acme/item-types/driver", map[string]any{"card_only": true}); r.Status != 403 {
+		t.Fatalf("member sets card_only: %d", r.Status)
+	}
+	if r := e.call("alice", "PATCH", "/api/v1/workspaces/acme/item-types/driver", map[string]any{"card_only": nil}); r.Status != 422 {
+		t.Fatalf("card_only null: %d", r.Status)
+	}
+	if it := e.must(200, "alice", "PATCH", "/api/v1/workspaces/acme/item-types/driver", map[string]any{"card_only": true}).Body; it["card_only"] != true {
+		t.Fatalf("card_only: %v", it)
+	}
+	all, subs := listed(""), listed("?parent=ACME-1")
+	if all["ACME-2"] || subs["ACME-2"] || !all["ACME-1"] {
+		t.Fatalf("card-only drivers still listed: %v / %v", all, subs)
+	}
+	if sub := e.must(200, "carol", "GET", items+"/1", nil).Body["subtasks"]; sub != nil && sub.(map[string]any)["count"].(float64) != 0 {
+		t.Fatalf("subtask summary counts drivers: %v", sub)
+	}
+	if got := len(e.must(200, "carol", "GET", items+"/1/documents", nil).Body["holders"].([]any)); got != 2 {
+		t.Fatalf("panel holders with card_only: %d", got)
+	}
+	if e.must(200, "carol", "GET", items+"/2", nil).Body["key"] != "ACME-2" {
+		t.Fatal("a card-only driver can still be opened")
 	}
 }

@@ -9,7 +9,7 @@ const review: Status = { id: "s-review", name: "Review", category: "in_progress"
 const done: Status = { id: "s-done", name: "Done", category: "done" };
 
 const bugType: ItemType = {
-  id: "t-bug", key: "bug", name: "Bug", icon: null, workflow_id: "wf", fields: [],
+  id: "t-bug", key: "bug", name: "Bug", icon: null, card_only: false, workflow_id: "wf", fields: [],
   statuses: [todo, prog, review, done],
 };
 
@@ -27,7 +27,7 @@ const tBacklog: Status = { id: "t-backlog", name: "Backlog", category: "todo" };
 const tProg: Status = { id: "t-prog", name: " in progress ", category: "in_progress" };
 const tDone: Status = { id: "t-done", name: "Done", category: "done" };
 const taskType: ItemType = {
-  id: "t-task", key: "task", name: "Task", icon: null, workflow_id: "wf2", fields: [],
+  id: "t-task", key: "task", name: "Task", icon: null, card_only: false, workflow_id: "wf2", fields: [],
   statuses: [tBacklog, tProg, tDone],
 };
 const label = (c: string) => `[${c}]`;

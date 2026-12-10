@@ -193,8 +193,34 @@ func TestItemTypeManagement(t *testing.T) {
 	}
 	e.must(404, "alice", "PATCH", base+"/nope", map[string]any{"name": "x"})
 
+	// Workflow switch (ADR-0099): only while the type has no items.
+	drv := e.must(201, "alice", "POST", "/api/v1/workspaces/acme/workflows", map[string]any{"name": "Sürücü", "statuses": []any{
+		map[string]any{"name": "Aktiv", "category": "todo"}, map[string]any{"name": "Çıxarılıb", "category": "canceled"}}}).Body
+	for name, c := range map[string]struct {
+		body any
+		want int
+	}{
+		"null workflow":    {map[string]any{"workflow_id": nil}, 422},
+		"unknown workflow": {map[string]any{"workflow_id": "01a20727-0000-7000-8000-000000000000"}, 422},
+	} {
+		if r := e.call("alice", "PATCH", base+"/epic", c.body); r.Status != c.want {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	if r := e.call("carol", "PATCH", base+"/epic", map[string]any{"workflow_id": drv["id"]}); r.Status != 403 {
+		t.Errorf("member switches workflow: %d", r.Status)
+	}
+	if it := e.must(200, "alice", "PATCH", base+"/epic", map[string]any{"workflow_id": drv["id"]}).Body; it["workflow_id"] != drv["id"] ||
+		len(it["statuses"].([]any)) != 2 {
+		t.Fatalf("switch workflow: %v", it)
+	}
+	e.must(200, "alice", "PATCH", base+"/epic", map[string]any{"workflow_id": wfID}) // back, still unused
+
 	// Archive: hidden from lists, rejected for new items, existing items untouched.
 	e.must(201, "carol", "POST", items, map[string]any{"title": "Big thing", "type": "epic"})
+	if r := e.call("alice", "PATCH", base+"/epic", map[string]any{"workflow_id": drv["id"]}); r.Status != 422 || errField(r) != "workflow_id" {
+		t.Errorf("switch a used type: %d %s", r.Status, r.Raw)
+	}
 	e.must(204, "alice", "DELETE", base+"/epic", nil)
 	e.must(404, "alice", "DELETE", base+"/epic", nil)
 	if r := e.call("carol", "POST", items, map[string]any{"title": "x", "type": "epic"}); r.Status != 422 {

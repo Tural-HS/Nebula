@@ -110,6 +110,8 @@ export const ta = {
     select: "Seçim", multi_select: "Çoxlu seçim", user: "İstifadəçi", url: "URL", email: "Email", formula: "Düstur",
   } as Record<string, string>,
 
+  cardOnly: "Yalnız valideyn kartında",
+  cardOnlyHint: "Bu tipin alt qeydləri (məs. sürücülər) cədvəldə, lövhədə, təqvimdə, saylarda və ana səhifədə görünmür, yalnız valideyn qeydin kartında görünür.",
   newType: "Yeni tip",
   workflow: "Workflow",
   icon: "İkon",
@@ -207,6 +209,7 @@ export const ta = {
   issueHolders: "Kimin adına",
   issueHoldersSource: "Yalnız müştəri",
   issueHoldersAll: "Müştəri və bütün sürücülər",
+  issueHoldersTrigger: "Yalnız yeni əlavə olunan şəxs (sürücü)",
   issueStartOn: "Başlanğıc tarixi",
   issueStartToday: "Bu gün (və ya seriyanın davamı)",
   issueStartOnField: (name: string) => `"${name}" işarələnən gün`,

@@ -112,6 +112,8 @@ export const ta = {
     select: "Select", multi_select: "Multi-select", user: "User", url: "URL", email: "Email", formula: "Formula",
   } as Record<string, string>,
 
+  cardOnly: "Only on the parent card",
+  cardOnlyHint: "Sub-items of this type (e.g. drivers) are left out of tables, boards, calendars, counts and home; they show only on the card of the parent item.",
   newType: "New type",
   workflow: "Workflow",
   icon: "Icon",
@@ -209,6 +211,7 @@ export const ta = {
   issueHolders: "For whom",
   issueHoldersSource: "The customer only",
   issueHoldersAll: "The customer and every driver",
+  issueHoldersTrigger: "Only the person just added (driver)",
   issueStartOn: "Start date",
   issueStartToday: "Today (or continue the series)",
   issueStartOnField: (name: string) => `The day "${name}" was ticked`,

@@ -8,7 +8,7 @@ import { addableFields, formLink, moveField, newForm, previewTitle, requiredByTy
 const f = (key: string, type: PublicFormField["type"], required = false): PublicFormField => ({ key, label: key, required, type });
 
 const type: ItemType = {
-  id: "t1", key: "task", name: "Task", icon: null, workflow_id: "w1", statuses: [],
+  id: "t1", key: "task", name: "Task", icon: null, card_only: false, workflow_id: "w1", statuses: [],
   fields: [
     { key: "amount", required: true, position: 0 },
     { key: "vendor", required: false, position: 1 },

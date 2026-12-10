@@ -20,7 +20,7 @@ test("admin configures a required field and an automation; both take effect", as
   // 2. Required on bugs.
   await page.getByRole("link", { name: "Tapşırıq tipləri" }).click();
   const bug = page.getByRole("region", { name: "Bug" });
-  await bug.getByRole("checkbox").check();
+  await bug.getByRole("checkbox", { name: "Məcburi" }).check();
   await bug.getByRole("button", { name: "Bağla" }).click();
   await expect(bug.getByText("Prioritet", { exact: true })).toBeVisible();
 

@@ -7,22 +7,29 @@ import { useToast } from "../components/toast-context";
 import { Button, Dialog, FieldError, Input, Label, Select } from "../components/ui";
 import { t } from "../i18n";
 
-export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true }: {
+export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true, parent, heading, titleLabel }: {
   ws: string; project: string; open: boolean; onClose: () => void; onCreated: (item: Item) => void;
   /** The type a new item starts with: the project's main one (default: task). */
   defaultType?: string | undefined;
   /** Offer a due date (default). A register whose items have none hides it. */
   withDue?: boolean;
+  /** A subtask of this item: its type is fixed and every field of the type is
+   * asked at once (a driver's details, so its document has them). */
+  parent?: number | undefined;
+  heading?: string | undefined;
+  /** The title field's label (a driver's full name). */
+  titleLabel?: string | undefined;
 }) {
   return (
-    <Dialog open={open} onClose={onClose} title={t.newItem}>
-      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue} />
+    <Dialog open={open} onClose={onClose} title={heading ?? t.newItem}>
+      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} titleLabel={titleLabel} />
     </Dialog>
   );
 }
 
-function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue }: {
+function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent, titleLabel }: {
   ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string; withDue: boolean;
+  parent: number | undefined; titleLabel: string | undefined;
 }) {
   const types = useItemTypes(ws);
   const members = useMembers(ws);
@@ -37,14 +44,15 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue 
   const [values, setValues] = useState<Record<string, FieldValue>>({});
 
   const type = types.data?.find((x) => x.key === typeKey) ?? types.data?.[0];
-  const required = (type?.fields ?? []).filter((f) => f.required);
+  const sub = parent !== undefined;
+  const required = (type?.fields ?? []).filter((f) => sub || f.required);
   const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
 
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     const fieldValues = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== null && required.some((r) => r.key === k)));
     create.mutate(
-      { title, type: type?.key, assignee_id: assignee || null, due_date: due || null, fields: fieldValues },
+      { title, type: type?.key, assignee_id: assignee || null, due_date: due || null, fields: fieldValues, ...(sub ? { parent } : {}) },
       {
         onSuccess: (item) => {
           toast("success", t.created(item.key));
@@ -58,10 +66,10 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue 
   return (
     <form onSubmit={submit} className="space-y-4">
       <div>
-        <Label htmlFor="new-title">{t.title}</Label>
+        <Label htmlFor="new-title">{titleLabel ?? t.title}</Label>
         <Input id="new-title" value={title} onChange={(e) => { setTitle(e.target.value); }} required maxLength={500} autoFocus />
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      {!sub && <div className="grid grid-cols-2 gap-3">
         <div>
           <Label htmlFor="new-type">{t.type}</Label>
           <Select id="new-type" value={type?.key ?? ""} onChange={(e) => { setTypeKey(e.target.value); setValues({}); }}>
@@ -89,14 +97,14 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue 
             <Input id="new-due" type="date" min="1900-01-01" max="2200-12-31" value={due} onChange={(e) => { setDue(e.target.value); }} />
           </div>
         )}
-      </div>
+      </div>}
       {required.map((r) => {
         const def = defs.get(r.key);
         if (!def) return null;
         const id = `new-field-${r.key}`;
         return (
           <div key={r.key}>
-            <Label htmlFor={id}>{def.name} *</Label>
+            <Label htmlFor={id}>{def.name}{r.required ? " *" : ""}</Label>
             <FieldEditor
               id={id}
               def={def}

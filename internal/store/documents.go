@@ -318,7 +318,7 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	if len(in.SignedStatusIDs) > 10 {
 		return c, invalid("signed_status_ids", "at most 10 statuses")
 	}
-	c.signedStatusesSorted = slices.Clone(in.SignedStatusIDs)
+	c.signedStatusesSorted = append([]uuid.UUID{}, in.SignedStatusIDs...)
 	slices.SortFunc(c.signedStatusesSorted, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	c.signedStatusesSorted = slices.Compact(c.signedStatusesSorted)
 	for _, id := range c.signedStatusesSorted {
@@ -371,6 +371,9 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 			return c, invalid("signed_status_ids", "signed documents cannot use formula fields: %s", strings.Join(computed, ", "))
 		}
 	}
+	// Omitted lists are empty, never NULL: the columns are NOT NULL arrays.
+	in.CopyFields = nonNilSlice(in.CopyFields)
+	in.HolderFields = nonNilSlice(in.HolderFields)
 	c.in = in
 	return c, nil
 }
@@ -1267,6 +1270,9 @@ type DocumentRef struct {
 	CreatedAt time.Time `json:"created_at"`
 	// SignedAllowed: the signed document can be exported now (ADR-0095).
 	SignedAllowed bool `json:"signed_allowed"`
+	// Holder: the number of the holder sub-item (a driver) of the source
+	// item; nil when the source itself holds it (ADR-0099).
+	Holder *int64 `json:"holder"`
 
 	itemID, statusID, templateID uuid.UUID
 }
@@ -1282,9 +1288,11 @@ type IssuableTemplate struct {
 
 // HolderOption is a subtask that can hold a document.
 type HolderOption struct {
-	Number int64  `json:"number"`
-	Key    string `json:"key"`
-	Title  string `json:"title"`
+	Number  int64  `json:"number"`
+	Key     string `json:"key"`
+	Title   string `json:"title"`
+	Status  Status `json:"status"`
+	Version int64  `json:"version"`
 }
 
 // IssuedInfo describes an issued document item.
@@ -1357,19 +1365,23 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			}
 		}
 		if len(holderTypes) > 0 {
-			rows, err := tx.Query(ctx, `SELECT i.number, p.key || '-' || i.number, i.title FROM items i
-				JOIN item_types t ON t.id = i.item_type_id JOIN projects p ON p.id = i.project_id
-				WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND t.key = ANY($2) ORDER BY i.number`, itemID, holderTypes)
+			rows, err := tx.Query(ctx, `SELECT i.number, p.key || '-' || i.number, i.title, s.id, s.name, s.category, i.version FROM items i
+				JOIN item_types t ON t.id = i.item_type_id JOIN projects p ON p.id = i.project_id JOIN statuses s ON s.id = i.status_id
+				WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND t.workspace_id = $3 AND t.key = ANY($2) ORDER BY i.number`, itemID, holderTypes, wsID)
 			if err != nil {
 				return err
 			}
-			if info.Holders, err = pgx.CollectRows(rows, pgx.RowToStructByPos[HolderOption]); err != nil {
+			if info.Holders, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (HolderOption, error) {
+				var h HolderOption
+				return h, r.Scan(&h.Number, &h.Key, &h.Title, &h.Status.ID, &h.Status.Name, &h.Status.Category, &h.Version)
+			}); err != nil {
 				return err
 			}
 		}
 		// Documents issued from this item, in projects the viewer sees.
 		rows, err = tx.Query(ctx, `SELECT p.key || '-' || i.number, i.title, s.id, s.name, s.category,
-				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at, i.id, t.id
+				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at, i.id, t.id,
+				(SELECT h.number FROM items h WHERE h.id = d.holder_item_id AND h.parent_id = d.source_item_id)
 			FROM document_issues d
 			JOIN document_templates t ON t.id = d.template_id
 			JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
@@ -1382,7 +1394,7 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		}
 		if info.Issued, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentRef, error) {
 			var d DocumentRef
-			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID)
+			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID, &d.Holder)
 			d.statusID = d.Status.ID
 			return d, err
 		}); err != nil {

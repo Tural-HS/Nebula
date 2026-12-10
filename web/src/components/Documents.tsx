@@ -11,13 +11,15 @@ import { downloadAttachment } from "../api/attachments";
 import { ApiError } from "../api/client";
 import {
   documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
-  type DocumentFormat, type DocumentRef, type IssuedResponse,
+  type DocumentFormat, type DocumentRef, type HolderOption, type IssuedResponse,
 } from "../api/documents";
-import { useCreateItem, useFields } from "../api/hooks";
+import { useFields, useItemTypes, useUpdateItem } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { missingText, paperDate } from "../lib/documents";
-import { Button, ErrorState, Input, Select, StatusBadge } from "./ui";
+import { CreateItemDialog } from "../pages/CreateItemDialog";
+import { Button, ErrorState, Select, StatusBadge } from "./ui";
+import { useConfirm } from "./confirm-context";
 import { useToast } from "./toast-context";
 
 function errorText(err: unknown): string {
@@ -170,64 +172,18 @@ function useAfterIssue(ws: string) {
 function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: string; item: Item; canEdit: boolean }) {
   const info = useDocumentInfo(ws, project, item.number);
   const m = useDocumentMutations(ws, project, item.number);
-  const create = useCreateItem(ws, project);
   const toast = useToast();
   const after = useAfterIssue(ws);
   const [holder, setHolder] = useState("");
-  const [name, setName] = useState("");
   if (!info.data) return null;
-  const { templates, holders } = info.data;
+  const { templates } = info.data;
+  const holders = info.data.holders.filter((h) => h.status.category !== "canceled");
   const holderTemplate = templates.find((t) => t.holder_type_key !== "");
-
-  const addHolder = () => {
-    const v = name.trim();
-    if (!v || !holderTemplate) return;
-    create.mutate(
-      { title: v, parent: item.number, type: holderTemplate.holder_type_key },
-      {
-        onSuccess: () => {
-          setName("");
-          toast("success", tdoc.holderAdded);
-          void info.refetch();
-        },
-        onError: (err) => { toast("error", errorText(err)); },
-      },
-    );
-  };
 
   return (
     <div className="space-y-3">
       {holderTemplate && (
-        <div>
-          <h4 className="mb-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">{tdoc.holdersHeading(holderTemplate.holder_type)}</h4>
-          {holders.length === 0 ? (
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">{tdoc.noHolders}</p>
-          ) : (
-            <ul className="flex flex-wrap gap-2">
-              {holders.map((h) => (
-                <li key={h.number}>
-                  <Link to={itemKeyHref(ws, h.key) ?? "#"} className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm ring-1 ring-zinc-200 hover:bg-zinc-50 pointer-coarse:min-h-11 dark:ring-zinc-700 dark:hover:bg-zinc-800">
-                    <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{h.key}</span>
-                    {h.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          {canEdit && (
-            <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); addHolder(); }}>
-              <Input
-                aria-label={tdoc.addHolderPlaceholder}
-                placeholder={tdoc.addHolderPlaceholder}
-                value={name}
-                maxLength={500}
-                onChange={(e) => { setName(e.target.value); }}
-                className="min-w-0 flex-1"
-              />
-              <Button type="submit" disabled={!name.trim() || create.isPending}>{tdoc.addHolder}</Button>
-            </form>
-          )}
-        </div>
+        <DriversBlock ws={ws} project={project} item={item} canEdit={canEdit} holderTypeKey={holderTemplate.holder_type_key} />
       )}
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2">
@@ -256,6 +212,109 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             </Button>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+const ISSUE_WAIT_MS = 30_000;
+
+/** The lease's drivers (ADR-0099): the customer and each driver with their
+ * latest power of attorney, "+ add driver" and "remove". A driver's document
+ * is issued by an automation after the add; the block polls until it shows. */
+function DriversBlock({ ws, project, item, canEdit, holderTypeKey }: {
+  ws: string; project: string; item: Item; canEdit: boolean; holderTypeKey: string;
+}) {
+  const [waiting, setWaiting] = useState<number | null>(null);
+  const info = useDocumentInfo(ws, project, item.number,
+    waiting === null ? undefined : (d) => !(d?.issued ?? []).some((x) => x.holder === waiting));
+  const types = useItemTypes(ws);
+  const update = useUpdateItem(ws, project);
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const issued = info.data?.issued ?? [];
+  const latest = (holder: number | null) => issued.find((d) => d.holder === holder);
+  const { refetch } = info;
+  if (!info.data) return null;
+  const canceled = types.data?.find((x) => x.key === holderTypeKey)?.statuses.find((st) => st.category === "canceled");
+  const pdf = info.data.pdf_enabled;
+
+  const remove = (h: HolderOption) => {
+    if (!canceled) {
+      toast("error", tdoc.noCanceled);
+      return;
+    }
+    void confirm({ title: tdoc.removeTitle(h.title), body: tdoc.removeBody, action: tdoc.remove, danger: true }).then((ok) => {
+      if (!ok) return;
+      update.mutate({ n: h.number, patch: { version: h.version, status_id: canceled.id } }, {
+        onSuccess: () => { toast("success", tdoc.removed); void refetch(); },
+        onError: (err) => { toast("error", errorText(err)); },
+      });
+    });
+  };
+
+  const docCell = (holder: number | null) => {
+    const doc = latest(holder);
+    if (!doc) {
+      return waiting !== null && waiting === holder
+        ? <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.issuing}</span>
+        : <span className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.noDocument}</span>;
+    }
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <Link to={itemKeyHref(ws, doc.key) ?? "#"} className="font-mono text-xs text-brand-700 hover:underline dark:text-brand-300">{doc.key}</Link>
+        <StatusBadge name={doc.status.name} category={doc.status.category} />
+        {doc.end && <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{tdoc.validUntil(paperDate(doc.end))}</span>}
+        {canEdit && doc.signed_allowed && <SignedExport ws={ws} doc={doc} pdf={pdf} />}
+      </span>
+    );
+  };
+
+  return (
+    <div data-testid="drivers-block">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h4 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{tdoc.driversHeading}</h4>
+        {canEdit && <Button className="ml-auto" onClick={() => { setAdding(true); }}>{tdoc.addDriver}</Button>}
+      </div>
+      <ul className="divide-y divide-zinc-100 rounded-md ring-1 ring-zinc-200 dark:divide-zinc-800 dark:ring-zinc-800">
+        <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 truncate">
+            {item.title} <span className="text-xs text-zinc-500 dark:text-zinc-400">· {tdoc.customer}</span>
+          </span>
+          {docCell(null)}
+        </li>
+        {info.data.holders.map((h) => {
+          const gone = h.status.category === "canceled";
+          return (
+            <li key={h.number} className={"flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" + (gone ? " opacity-60" : "")}>
+              <Link to={itemKeyHref(ws, h.key) ?? "#"} className="min-w-0 flex-1 truncate hover:underline">{h.title}</Link>
+              {gone ? <StatusBadge name={h.status.name} category={h.status.category} /> : docCell(h.number)}
+              {canEdit && !gone && (
+                <Button variant="ghost" className="text-red-600" disabled={update.isPending} onClick={() => { remove(h); }}>{tdoc.remove}</Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {canEdit && (
+        <CreateItemDialog
+          ws={ws}
+          project={project}
+          open={adding}
+          parent={item.number}
+          defaultType={holderTypeKey}
+          heading={tdoc.addDriver}
+          titleLabel={tdoc.driverName}
+          onClose={() => { setAdding(false); }}
+          onCreated={(created) => {
+            setWaiting(created.number);
+            // Stop polling if the automation issues nothing (no rule, or the
+            // customer has no current document to follow).
+            setTimeout(() => { setWaiting((w) => (w === created.number ? null : w)); }, ISSUE_WAIT_MS);
+            void refetch();
+          }}
+        />
       )}
     </div>
   );

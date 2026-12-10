@@ -92,6 +92,8 @@ type ItemType struct {
 	WorkflowID uuid.UUID       `json:"workflow_id"`
 	Statuses   []Status        `json:"statuses"`
 	Fields     []ItemTypeField `json:"fields"`
+	// CardOnly: its sub-items show only on the parent's card (ADR-0099).
+	CardOnly bool `json:"card_only"`
 }
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
@@ -466,14 +468,14 @@ func (s *Store) ListItemTypes(ctx context.Context, wsID uuid.UUID) ([]ItemType, 
 
 // listItemTypes returns active item types, or only the one with key when set.
 func listItemTypes(ctx context.Context, q querier, wsID uuid.UUID, key string) ([]ItemType, error) {
-	rows, err := q.Query(ctx, `SELECT id, key, name, icon, workflow_id FROM item_types
+	rows, err := q.Query(ctx, `SELECT id, key, name, icon, workflow_id, card_only FROM item_types
 		WHERE workspace_id = $1 AND archived_at IS NULL AND ($2 = '' OR key = $2) ORDER BY key`, wsID, key)
 	if err != nil {
 		return nil, err
 	}
 	types, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ItemType, error) {
 		var t ItemType
-		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Icon, &t.WorkflowID)
+		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Icon, &t.WorkflowID, &t.CardOnly)
 		t.Statuses = []Status{}
 		return t, err
 	})

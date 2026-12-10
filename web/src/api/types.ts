@@ -91,6 +91,8 @@ export interface ItemType {
   workflow_id: string;
   statuses: Status[];
   fields: ItemTypeField[];
+  /** Its sub-items show only on the parent's card (ADR-0099). */
+  card_only: boolean;
 }
 
 export type FieldType =

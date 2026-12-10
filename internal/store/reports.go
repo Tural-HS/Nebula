@@ -192,7 +192,7 @@ func ReportDates(from, to string) (time.Time, time.Time, error) {
 
 // reportItemFilter: the items a report covers (alias i): live, in a
 // project of vis, matching the assignee and type filters.
-const reportItemFilter = `i.workspace_id = $1 AND i.deleted_at IS NULL
+var reportItemFilter = `i.workspace_id = $1 AND i.deleted_at IS NULL AND NOT ` + cardOnlyChild("i") + `
 		  AND i.project_id IN (SELECT vis.id FROM vis)
 		  AND ($5::uuid IS NULL OR i.assignee_id = $5::uuid)
 		  AND (NOT $6::boolean OR i.assignee_id IS NULL)

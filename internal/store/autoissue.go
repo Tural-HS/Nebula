@@ -35,6 +35,9 @@ const EventDocumentReady = "document.ready"
 const (
 	HoldersSource = "source" // the source item only (default)
 	HoldersAll    = "all"    // the source item and every holder subtask
+	// HoldersTrigger: the trigger item is a holder subtask (a driver just
+	// added); the document is for it alone, from its parent as the source.
+	HoldersTrigger = "trigger"
 )
 
 const (
@@ -62,12 +65,15 @@ func validateIssueDocument(ctx context.Context, q querier, wsID uuid.UUID, path,
 	}
 	switch a.Holders {
 	case "", HoldersSource:
-	case HoldersAll:
+	case HoldersAll, HoldersTrigger:
 		if t.HolderTypeKey == "" {
 			return invalid(path+".holders", "the template has no holders")
 		}
+		if a.Holders == HoldersTrigger && a.Match != "" {
+			return invalid(path+".match", "holders trigger takes the source from the trigger's parent: leave match empty")
+		}
 	default:
-		return invalid(path+".holders", "must be source or all")
+		return invalid(path+".holders", "must be source, all or trigger")
 	}
 	if a.Match != "" {
 		if !fieldKeyRe.MatchString(a.Match) {
@@ -172,8 +178,15 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 		if t.sourceID == nil {
 			return invalid("template_id", "the template has no source project")
 		}
-		sources, err := autoSources(ctx, tx, p, *t.sourceID)
-		if err != nil {
+		var sources []uuid.UUID
+		var triggerHolder *issueSource
+		if p.Action.Holders == HoldersTrigger {
+			src, h, err := triggerAsHolder(ctx, tx, p, t)
+			if err != nil || h == nil {
+				return err
+			}
+			sources, triggerHolder = []uuid.UUID{src}, h
+		} else if sources, err = autoSources(ctx, tx, p, *t.sourceID); err != nil {
 			return err
 		}
 		today, err := workspaceToday(ctx, tx, p.WorkspaceID)
@@ -201,7 +214,9 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 				return err
 			}
 			holders := []*issueSource{nil}
-			if p.Action.Holders == HoldersAll && t.HolderTypeKey != "" {
+			if triggerHolder != nil {
+				holders = []*issueSource{triggerHolder}
+			} else if p.Action.Holders == HoldersAll && t.HolderTypeKey != "" {
 				hs, err := autoHolders(ctx, tx, src, t.HolderTypeKey)
 				if err != nil {
 					return err
@@ -252,7 +267,8 @@ func autoSources(ctx context.Context, tx pgx.Tx, p AutoIssueParams, sourceProjec
 // autoHolders lists the source's live holder subtasks, by number.
 func autoHolders(ctx context.Context, tx pgx.Tx, src issueSource, holderType string) ([]*issueSource, error) {
 	rows, err := tx.Query(ctx, `SELECT i.id, i.project_id, i.title, i.fields FROM items i JOIN item_types t ON t.id = i.item_type_id
-		WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND t.key = $2
+		JOIN statuses st ON st.id = i.status_id
+		WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND t.key = $2 AND st.category <> 'canceled'
 		ORDER BY i.number LIMIT $3 FOR SHARE OF i`, src.id, holderType, maxAutoHolders)
 	if err != nil {
 		return nil, err
@@ -322,6 +338,14 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 		// The action dates the document from the trigger (the payment day),
 		// not from where the series left off.
 		start = *startOn
+	} else if p.Action.Holders == HoldersTrigger && prevID == nil {
+		// A holder added mid-period gets the source's own current document
+		// period, so it ends with the customer's.
+		if s, err := sourceCurrentStart(ctx, tx, p.WorkspaceID, t, src.id, today); err != nil {
+			return AutoIssued{}, false, err
+		} else if s != nil {
+			start = *s
+		}
 	}
 	item, err := issueTx(ctx, tx, p.WorkspaceID, Viewer{}, t, src, holder, start, prevID)
 	if err != nil {
@@ -455,4 +479,55 @@ func switchedOnDay(ctx context.Context, q querier, wsID, itemID uuid.UUID, key s
 	}
 	day = recur.Date(day)
 	return &day, nil
+}
+
+// triggerAsHolder resolves a holders "trigger" action: the trigger must be a
+// live, not cancelled holder subtask whose parent is a top-level item of the
+// template's source project. nil holder: nothing to issue.
+func triggerAsHolder(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTemplate) (uuid.UUID, *issueSource, error) {
+	var h issueSource
+	var parent uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT i.id, i.project_id, i.title, i.fields, par.id
+		FROM items i
+		JOIN item_types ty ON ty.id = i.item_type_id
+		JOIN statuses st ON st.id = i.status_id
+		JOIN items par ON par.id = i.parent_id
+		WHERE i.id = $1 AND i.deleted_at IS NULL AND ty.key = $2 AND st.category <> 'canceled'
+		  AND par.deleted_at IS NULL AND par.parent_id IS NULL AND par.project_id = $3
+		FOR SHARE OF i`, p.Trigger.ID, t.HolderTypeKey, *t.sourceID).Scan(&h.id, &h.projectID, &h.title, &h.fields, &parent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil, nil
+	}
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	return parent, &h, nil
+}
+
+// sourceCurrentStart is the start of the source's own (holder-less) latest
+// live document of the template while it is still valid today; nil if none.
+func sourceCurrentStart(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, t DocumentTemplate, srcID uuid.UUID, today time.Time) (*time.Time, error) {
+	if t.StartField == "" || t.EndField == "" {
+		return nil, nil //nolint:nilnil // the template keeps no period
+	}
+	var fields map[string]any
+	err := tx.QueryRow(ctx, `SELECT i.fields FROM document_issues d
+		JOIN items i ON i.id = d.item_id JOIN statuses st ON st.id = i.status_id
+		WHERE d.workspace_id = $1 AND d.template_id = $2 AND d.source_item_id = $3 AND d.holder_item_id IS NULL
+		  AND i.deleted_at IS NULL AND st.category <> 'canceled'
+		ORDER BY i.created_at DESC, i.id DESC LIMIT 1`, wsID, t.ID, srcID).Scan(&fields)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // the source has no document yet
+	}
+	if err != nil {
+		return nil, err
+	}
+	startS, _ := fields[t.StartField].(string)
+	endS, _ := fields[t.EndField].(string)
+	start, err1 := time.Parse(time.DateOnly, startS)
+	end, err2 := time.Parse(time.DateOnly, endS)
+	if err1 != nil || err2 != nil || end.Before(today) {
+		return nil, nil //nolint:nilnil // no usable current period
+	}
+	return &start, nil
 }

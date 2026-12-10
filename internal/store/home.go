@@ -162,7 +162,7 @@ var homeScope = `WITH my AS MATERIALIZED (
 		JOIN my ON my.id = i.workspace_id
 		JOIN vis ON vis.id = i.project_id
 		JOIN statuses s ON s.id = i.status_id
-		WHERE i.assignee_id = $1 AND i.deleted_at IS NULL AND s.category IN ('todo', 'in_progress')),
+		WHERE i.assignee_id = $1 AND i.deleted_at IS NULL AND NOT ` + cardOnlyChild("i") + ` AND s.category IN ('todo', 'in_progress')),
 	appr AS MATERIALIZED (
 		SELECT r.item_id, r.workspace_id, r.created_at, r.due_on, COALESCE(r.due_on < my.today, false) AS late
 		FROM approval_requests r

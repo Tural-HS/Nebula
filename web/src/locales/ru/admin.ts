@@ -115,6 +115,8 @@ export const ta = {
     select: "Список", multi_select: "Множественный выбор", user: "Пользователь", url: "URL", email: "Email", formula: "Формула",
   },
 
+  cardOnly: "Только в карточке родителя",
+  cardOnlyHint: "Подзадачи этого типа (например, водители) не показываются в таблице, доске, календаре, счётчиках и на главной — только в карточке родителя.",
   newType: "Новый тип",
   workflow: "Рабочий процесс",
   icon: "Значок",
@@ -212,6 +214,7 @@ export const ta = {
   issueHolders: "На чьё имя",
   issueHoldersSource: "Только клиент",
   issueHoldersAll: "Клиент и все водители",
+  issueHoldersTrigger: "Только что добавленное лицо (водитель)",
   issueStartOn: "Дата начала",
   issueStartToday: "Сегодня (или продолжение серии)",
   issueStartOnField: (name: string) => `День, когда отмечено «${name}»`,
