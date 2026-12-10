@@ -201,6 +201,18 @@ export function moveColumn(columns: readonly string[], col: string, dir: -1 | 1)
   return out;
 }
 
+/**
+ * Moves a column next to another one (drag and drop): before the target, or
+ * after it. Unknown columns, or a column dropped on itself, leave the order.
+ */
+export function placeColumn(columns: readonly string[], col: string, target: string, after: boolean): string[] {
+  if (col === target || !columns.includes(col) || !columns.includes(target)) return [...columns];
+  const out = columns.filter((c) => c !== col);
+  const at = out.indexOf(target) + (after ? 1 : 0);
+  out.splice(at, 0, col);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Formatting
 // ---------------------------------------------------------------------------

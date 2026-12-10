@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/types";
 import { SignalCell, StatusText } from "../components/Signals";
@@ -156,7 +156,7 @@ function groupCell(start: boolean, tint: boolean): string {
   return tint ? cn(GROUP_TINT, COL_LINE_TINT) : COL_LINE;
 }
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer, onReorder }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -197,6 +197,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   onSort?: ((s: ItemSort) => void) | undefined;
   /** Row height and text size, chosen per browser (lib/density). */
   density?: Density;
+  /** Header drag and drop (admins, mouse only): move `col` before or after `target`. */
+  onReorder?: ((col: string, target: string, after: boolean) => void) | undefined;
 }) {
   const compact = useCompact();
   // Touch screens keep one tap target per row (ADR-0019): no checkboxes,
@@ -208,6 +210,12 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   const edit = plainRows ? undefined : inline;
   // Only the chosen columns (ADR-0088): signals sit beside the title.
   const { columns, keyInTitle } = useMemo(() => displayColumns(chosen, compact), [chosen, compact]);
+  // Header drag and drop: only the chosen columns move (not year copies or
+  // the pinned key), and only with a mouse on a wide screen.
+  const [dragCol, setDragCol] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ col: string; after: boolean } | null>(null);
+  const movable = (c: string) => onReorder !== undefined && !plainRows && c !== "key" && chosen.includes(c);
+  const endDrag = () => { setDragCol(null); setDropAt(null); };
   const dense = density === "compact";
   // Phones (ADR-0047): the pinned title carries a third line with the
   // collector's facts — the first phone column (tap to call) and up to two
@@ -513,7 +521,30 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
           const pinned = Boolean(pin(i, STICKY_LEFT_HEAD).className);
           const clamp = cn(pinned ? "truncate" : "line-clamp-2 leading-tight [overflow-wrap:break-word]", numeric(c) && "text-right", isBoolCol(c) && "text-center");
           return (
-          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style} className={cn("flex items-center gap-1", pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "gap-2")}>
+          <span key={c} role="columnheader" aria-label={grp ? fullHeader(c) : undefined} title={fullHeader(c)} style={pin(i, STICKY_LEFT_HEAD).style}
+            data-column={c}
+            draggable={movable(c) || undefined}
+            onDragStart={movable(c) ? (e) => {
+              // A drag that starts on the resize handle or a menu is theirs.
+              if ((e.target as HTMLElement).closest("button, input, [data-resizer]")) { e.preventDefault(); return; }
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", c);
+              setDragCol(c);
+            } : undefined}
+            onDragEnd={dragCol ? endDrag : undefined}
+            onDragOver={dragCol && movable(c) ? (e) => {
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              setDropAt({ col: c, after: e.clientX > r.left + r.width / 2 });
+            } : undefined}
+            onDrop={dragCol && movable(c) ? (e) => {
+              e.preventDefault();
+              if (dropAt && dragCol !== dropAt.col) onReorder?.(dragCol, dropAt.col, dropAt.after);
+              endDrag();
+            } : undefined}
+            className={cn("flex items-center gap-1", pin(i, STICKY_LEFT_HEAD).className, grp ? groupCell(groupStart(i), grp.tint) : line(i), i === 0 && select && "gap-2",
+              movable(c) && "cursor-grab active:cursor-grabbing", dragCol === c && "opacity-50",
+              dropAt?.col === c && dragCol !== c && (dropAt.after ? "shadow-[inset_-3px_0_0_var(--color-brand-500)]" : "shadow-[inset_3px_0_0_var(--color-brand-500)]"))}>
             {i === 0 && select && (
               <input
                 type="checkbox"
@@ -715,6 +746,7 @@ function ColumnResizer({ label, width, onChange }: { label: string; width: numbe
   const remPx = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   return (
     <span
+      data-resizer
       role="separator"
       aria-orientation="vertical"
       aria-label={tlg.resizeColumn(label)}

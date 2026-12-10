@@ -33,7 +33,7 @@ import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
 import { tf } from "../i18n-formulas";
-import { emptyState, filtersOf, hasState, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
+import { emptyState, filtersOf, hasState, placeColumn, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
 import { AddRow } from "../components/AddRow";
 import { CreateItemDialog } from "./CreateItemDialog";
 import { BulkBar } from "./BulkBar";
@@ -492,7 +492,7 @@ export function ItemsPage() {
   // Calendar cards show the view's select fields as chips (ADR-0087).
   const chipFields = useMemo(() => cardFields(state.columns, fields), [state.columns, fields]);
   const chipPicker = (inline: boolean) => <CardFieldsPicker inline={inline} columns={state.columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
-  const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
+  const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} canReorder={isAdmin} onChange={(c) => { applyState({ columns: c }); }} />;
   // What the table shows, all pages (ADR-0040).
   const exportMenu = (inline: boolean) => <ExportMenu inline={inline} ws={ws} project={project} filters={filters} columns={columns} />;
   const groupSelect = (className: string) => (
@@ -766,6 +766,7 @@ export function ItemsPage() {
                   loadMore={() => void items.fetchNextPage()}
                   onOpen={(n) => { setParam("item", String(n)); }}
                   widthScope={`${ws}/${project}`}
+                  onReorder={isAdmin ? (col, target, after) => { applyState({ columns: placeColumn(columns, col, target, after) }); } : undefined}
                   footer={addRow}
                   selection={tableSelection}
                   inline={inline}

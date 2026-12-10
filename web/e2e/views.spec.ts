@@ -80,6 +80,25 @@ test.describe("as admin", () => {
     await expect(page).toHaveURL(/due=none/);
     await expect(page.getByRole("row").filter({ hasText: "QA-" })).toHaveCount(1);
   });
+  test("reorders columns by dragging a header or a picker handle", async ({ page }) => {
+    await page.goto(seed.url);
+    // Header drag: İcraçı dropped on the left half of Status goes before it.
+    const assignee = page.getByRole("columnheader", { name: "İcraçı" });
+    const status = page.getByRole("columnheader", { name: "Status" });
+    await assignee.dragTo(status, { targetPosition: { x: 4, y: 10 } });
+    await expect(page).toHaveURL(/cols=key%2Ctitle%2Ctype%2Cassignee%2Cstatus%2Cupdated_at|cols=key,title,type,assignee,status,updated_at/);
+
+    // Picker: search narrows the list; the ⠿ handle drags a row.
+    await page.getByText("Sütunlar").click();
+    const search = page.getByLabel("Sütun axtar");
+    if (await search.count()) {
+      await search.fill("stat");
+      await expect(page.getByRole("checkbox", { name: "İcraçı" })).toHaveCount(0);
+      await search.fill("");
+    }
+    await page.getByRole("img", { name: "Status: Tutub sürüşdürün" }).dragTo(page.locator("li[data-column=type]"), { targetPosition: { x: 20, y: 2 } });
+    await expect(page).toHaveURL(/cols=key%2Ctitle%2Cstatus%2Ctype|cols=key,title,status,type/);
+  });
 });
 
 test.describe("as member", () => {
@@ -109,5 +128,13 @@ test.describe("as member", () => {
     await dialog.getByLabel("Ad").fill("Bob-un görünüşü");
     await dialog.getByRole("button", { name: "Yadda saxla" }).click();
     await expect(page.getByLabel("Görünüş əməliyyatları")).toBeVisible();
+  });
+  test("can show columns but not reorder them", async ({ page }) => {
+    await page.goto(seed.url);
+    await expect(page.getByRole("columnheader", { name: "Status" })).not.toHaveAttribute("draggable", "true");
+    await page.getByText("Sütunlar").click();
+    await expect(page.getByRole("img", { name: /Tutub sürüşdürün/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /: Sola$/ })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "Son tarix" })).toBeEnabled();
   });
 });
