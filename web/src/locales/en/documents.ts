@@ -46,5 +46,13 @@ export const tdoc = {
   noCanceled: "This type's workflow has no cancelled status",
   driverName: "Full name",
   addDriver: "+ Add driver",
+  askHolders: (n: string) => `Will there be an additional ${n}?`,
+  answerNo: "No",
+  answerYes: "Yes",
+  addAnother: "+ Another driver",
+  removeHolderForm: "Remove",
+  holderN: (n: number) => `Driver ${String(n)}`,
+  answerRequired: "Choose whether there will be an additional driver",
+  holdersFailed: (m: string) => `The item was created, but a driver was not added: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
 } satisfies Messages["documents"];

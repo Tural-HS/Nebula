@@ -46,5 +46,13 @@ export const tdoc = {
   noCanceled: "Bu türün iş akışında iptal durumu yok",
   driverName: "Ad soyad",
   addDriver: "+ Sürücü ekle",
+  askHolders: (n: string) => `Ek ${n} olacak mı?`,
+  answerNo: "Hayır",
+  answerYes: "Evet",
+  addAnother: "+ Bir sürücü daha",
+  removeHolderForm: "Kaldır",
+  holderN: (n: number) => `Sürücü ${String(n)}`,
+  answerRequired: "Ek sürücü olup olmayacağını seçin",
+  holdersFailed: (m: string) => `Kayıt oluşturuldu, ama sürücü eklenmedi: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
 } satisfies Messages["documents"];

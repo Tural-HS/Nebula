@@ -1,6 +1,6 @@
 import type { APIResponse } from "@playwright/test";
 
-import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
+import { apiAs, authFile, expect, openNewItemForm, seedWorkspace, test, type Seed } from "./fixtures";
 
 // A lease's drivers (ADR-0099): added on the lease's card, the automation
 // issues the driver's power of attorney, the row shows it; drivers stay off
@@ -115,4 +115,27 @@ test("a driver added on the lease card gets a power of attorney; drivers stay of
   await row.getByRole("button", { name: "Çıxar" }).click();
   await page.getByRole("dialog", { name: "Quliyev Orxan Kamal oğlu sürücülərdən çıxarılsın?" }).getByRole("button", { name: "Çıxar" }).click();
   await expect(row.getByRole("button", { name: "Çıxar" })).toHaveCount(0);
+});
+
+test("a new lease asks for additional drivers and adds them under it", async ({ page }) => {
+  await page.goto(seed.url);
+  await expect(page.getByText("Müştəri Bir").first()).toBeVisible();
+  // New items open the full form: drivers must be asked about.
+  await openNewItemForm(page);
+  const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
+  await dialog.getByLabel("Başlıq").fill("Müştəri İki");
+  await expect(dialog.getByText("Əlavə sürücü olacaq?")).toBeVisible();
+  await dialog.getByRole("button", { name: "Yarat" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Seçin: əlavə sürücü olacaq, ya yox");
+
+  await dialog.getByLabel("Bəli").check();
+  await dialog.getByLabel("Ad, soyad, ata adı").fill("Həsənova Leyla Rauf qızı");
+  await dialog.getByLabel("phone").fill("0552223344");
+  await dialog.getByRole("button", { name: "Yarat" }).click();
+  await expect(dialog).toBeHidden();
+
+  // The new lease opens; its drivers block lists the driver with the document.
+  const block = page.getByTestId("drivers-block");
+  const row = block.getByRole("listitem").filter({ hasText: "Həsənova Leyla Rauf qızı" });
+  await expect(row.getByRole("link", { name: /^ETB-\d+$/ })).toBeVisible({ timeout: 20_000 });
 });

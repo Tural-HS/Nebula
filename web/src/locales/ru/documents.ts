@@ -46,5 +46,13 @@ export const tdoc = {
   noCanceled: "В процессе этого типа нет статуса отмены",
   driverName: "ФИО",
   addDriver: "+ Добавить водителя",
+  askHolders: (n: string) => `Будет дополнительный ${n}?`,
+  answerNo: "Нет",
+  answerYes: "Да",
+  addAnother: "+ Ещё водитель",
+  removeHolderForm: "Убрать",
+  holderN: (n: number) => `Водитель ${String(n)}`,
+  answerRequired: "Выберите, будет ли дополнительный водитель",
+  holdersFailed: (m: string) => `Запись создана, но водитель не добавлен: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
 } satisfies Messages["documents"];

@@ -1,8 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
+import { documentHoldersQuery } from "../api/documents";
 import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
@@ -255,6 +257,11 @@ export function ItemsPage() {
   const defaultType = types.data?.find((ty) => ty.id === projectData?.default_type_id);
   const mainTypeKeyOf = defaultType?.key ?? mainTypeKey(all);
   const mainType = types.data?.find((ty) => ty.key === (mainTypeKeyOf ?? "task"));
+  // A project whose documents have holders (a lease's drivers) always asks
+  // for them in the full form (ADR-0099). Asked only when the row is used, so
+  // the page load sends no extra request (per-user rate limit).
+  const queryClient = useQueryClient();
+  const needsFull = () => queryClient.query(documentHoldersQuery(ws, project)).then((h) => h.length > 0);
   const addRow = canEdit && view === "table" && !compact && mainType !== undefined && !(year > 0 && periodsConfig && !overlayMode)
     ? (
       <AddRow
@@ -262,6 +269,7 @@ export function ItemsPage() {
         busy={createItem.isPending}
         onFull={() => { setCreating(true); }}
         full={mainType.fields.some((f) => f.required)}
+        needsFull={needsFull}
         onCreate={(title) => createItem.mutateAsync({ title, type: mainType.key, fields: {} }).then(
           (it) => { toast("success", t.created(it.key)); },
           (err: unknown) => { toast("error", err instanceof ApiError ? `${tc.saveFailed}: ${err.message}` : tc.saveFailed); throw err; },

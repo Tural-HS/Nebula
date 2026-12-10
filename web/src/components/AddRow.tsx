@@ -7,7 +7,7 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { t } from "../i18n";
 import { cn } from "../lib/cn";
 
-export function AddRow({ label, busy, onCreate, onFull, full = false }: {
+export function AddRow({ label, busy, onCreate, onFull, full = false, needsFull }: {
   label: string;
   busy: boolean;
   /** Creates the item; resolves when it is saved, rejects on failure. */
@@ -16,6 +16,8 @@ export function AddRow({ label, busy, onCreate, onFull, full = false }: {
   onFull: () => void;
   /** The type needs more than a title: the row opens the full form. */
   full?: boolean;
+  /** Asked on click when full is false: whether the row should open the full form after all. */
+  needsFull?: () => Promise<boolean>;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -38,7 +40,11 @@ export function AddRow({ label, busy, onCreate, onFull, full = false }: {
   const row = "sticky left-0 flex h-10 w-full max-w-[min(100%,48rem)] items-center gap-2 px-3 text-sm";
   if (!open) {
     return (
-      <button type="button" data-add-row="" onClick={() => { if (full) onFull(); else setOpen(true); }}
+      <button type="button" data-add-row="" onClick={() => {
+        if (full) { onFull(); return; }
+        if (!needsFull) { setOpen(true); return; }
+        needsFull().then((yes) => { if (yes) onFull(); else setOpen(true); }, () => { setOpen(true); });
+      }}
         className={cn(row, "text-brand-700 hover:bg-zinc-50 focus-visible:bg-zinc-50 dark:text-brand-300 dark:hover:bg-zinc-800/60 dark:focus-visible:bg-zinc-800/60")}>
         <span aria-hidden className="text-base leading-none">+</span>
         {label}
