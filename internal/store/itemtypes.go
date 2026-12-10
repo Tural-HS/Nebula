@@ -131,19 +131,20 @@ func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 		if workflow.Set && workflow.Value != curWorkflow {
 			// A type's items and templates hold statuses of its workflow, so
 			// it switches only while nothing does (ADR-0099: drivers get a
-			// workflow of their own with a cancelled status).
+			// workflow of their own with a cancelled status). Deleted items
+			// do not count: a deletion is final, no item is ever restored.
 			if err := lockWorkflow(ctx, tx, wsID, workflow.Value); errors.Is(err, ErrNotFound) {
 				return invalid("workflow_id", "unknown workflow")
 			} else if err != nil {
 				return err
 			}
 			var used bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE item_type_id = $1)
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE item_type_id = $1 AND deleted_at IS NULL)
 				OR EXISTS (SELECT 1 FROM document_templates WHERE workspace_id = $2 AND type_key = $3)`, id, wsID, key).Scan(&used); err != nil {
 				return err
 			}
 			if used {
-				return invalid("workflow_id", "the type already has items or document templates; its workflow can change only while it has none")
+				return invalid("workflow_id", "the type already has live items or document templates; its workflow can change only while it has none")
 			}
 			newWorkflow = workflow.Value
 			changes["workflow_id"] = diff(curWorkflow, newWorkflow)
