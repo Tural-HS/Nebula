@@ -9,6 +9,7 @@ import {
   formatFieldValue,
   hasState,
   moveColumn,
+  placeColumn,
   readState,
   sameState,
   stateFromView,
@@ -117,6 +118,16 @@ describe("columns", () => {
     expect(moveColumn(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
     expect(moveColumn(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
     expect(moveColumn(["a", "b"], "x", 1)).toEqual(["a", "b"]);
+  });
+
+  it("places a dragged column before or after another", () => {
+    const cols = ["key", "title", "a", "b", "c", "d"];
+    expect(placeColumn(cols, "d", "a", false)).toEqual(["key", "title", "d", "a", "b", "c"]);
+    expect(placeColumn(cols, "d", "a", true)).toEqual(["key", "title", "a", "d", "b", "c"]);
+    expect(placeColumn(cols, "a", "c", true)).toEqual(["key", "title", "b", "c", "a", "d"]);
+    expect(placeColumn(cols, "a", "a", true)).toEqual(cols);
+    expect(placeColumn(cols, "x", "a", true)).toEqual(cols);
+    expect(placeColumn(cols, "a", "x", true)).toEqual(cols);
   });
 });
 

@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { tv } from "../i18n-views";
 import { cn } from "../lib/cn";
 import { valueType } from "../lib/formula";
-import { BUILTIN_COLUMNS, columnHeader, DEFAULT_COLUMNS, MAX_COLUMNS, moveColumn, viewFromState, type PageState } from "../lib/views";
+import { BUILTIN_COLUMNS, columnHeader, DEFAULT_COLUMNS, MAX_COLUMNS, moveColumn, placeColumn, viewFromState, type PageState } from "../lib/views";
 import { useConfirm } from "../components/confirm-context";
 
 /**
@@ -250,27 +250,75 @@ export function ViewSwitcher({ ws, project, views, active, dirty, state, isAdmin
 // Column picker: built-ins and active custom fields, toggled and reordered.
 // ---------------------------------------------------------------------------
 
-export function ColumnPicker({ columns, fields, onChange, inline }: {
+export function ColumnPicker({ columns, fields, onChange, inline, canReorder = true }: {
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
   onChange: (columns: string[]) => void;
   inline?: boolean;
+  /** Reordering (drag handles and arrows) is admin-only; others only toggle. */
+  canReorder?: boolean;
 }) {
   const fieldCols = [...fields.values()].filter((f) => !f.archived).map((f) => "field." + f.key);
   const all = [...BUILTIN_COLUMNS, ...fieldCols];
   const hidden = all.filter((c) => !columns.includes(c));
+  const [query, setQuery] = useState("");
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [drop, setDrop] = useState<{ col: string; after: boolean } | null>(null);
   const toggle = (c: string, on: boolean) => {
     onChange(on ? [...columns, c] : columns.filter((x) => x !== c));
   };
+  const labelOf = (c: string) => (c === "key" ? "#" : columnHeader(c, fields));
+  const q = query.trim().toLocaleLowerCase();
+  const rows = [...columns.filter((c) => all.includes(c)), ...hidden].filter((c) => !q || labelOf(c).toLocaleLowerCase().includes(q));
+  const endDrag = () => { setDragging(null); setDrop(null); };
   return (
     <Popover label={tv.columns} inline={inline}>
-      <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{tv.columnsHint}</p>
+      <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{canReorder ? tv.columnsDragHint : tv.columnsHint}</p>
+      {all.length > 8 && (
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); }}
+          placeholder={tv.columnsSearch}
+          aria-label={tv.columnsSearch}
+          className="mb-2 w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        />
+      )}
       <ul className="flex flex-col gap-1">
-        {[...columns.filter((c) => all.includes(c)), ...hidden].map((c) => {
+        {rows.map((c) => {
           const on = columns.includes(c);
           const label = columnHeader(c, fields);
+          const movable = canReorder && on;
+          const mark = drop?.col === c && dragging !== c ? (drop.after ? "border-b-2 border-b-brand-500" : "border-t-2 border-t-brand-500") : "border-y-2 border-y-transparent";
           return (
-            <li key={c} className="flex items-center gap-2">
+            <li
+              key={c}
+              data-column={c}
+              className={cn("flex items-center gap-2 rounded", mark, dragging === c && "opacity-50")}
+              onDragOver={movable && dragging ? (e) => {
+                e.preventDefault();
+                const r = e.currentTarget.getBoundingClientRect();
+                setDrop({ col: c, after: e.clientY > r.top + r.height / 2 });
+              } : undefined}
+              onDrop={movable && dragging ? (e) => {
+                e.preventDefault();
+                if (drop) onChange(placeColumn(columns, dragging, drop.col, drop.after));
+                endDrag();
+              } : undefined}
+            >
+              {movable && (
+                <span
+                  draggable
+                  role="img"
+                  aria-label={`${label}: ${tv.dragToMove}`}
+                  title={tv.dragToMove}
+                  className="cursor-grab select-none px-0.5 text-zinc-400 active:cursor-grabbing dark:text-zinc-500"
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c); setDragging(c); }}
+                  onDragEnd={endDrag}
+                >
+                  ⠿
+                </span>
+              )}
               <label className="flex min-w-0 flex-1 items-center gap-2 pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
@@ -278,9 +326,9 @@ export function ColumnPicker({ columns, fields, onChange, inline }: {
                   disabled={c === "title" || (!on && columns.length >= MAX_COLUMNS)}
                   onChange={(e) => { toggle(c, e.target.checked); }}
                 />
-                <span className="truncate" title={c === "key" ? undefined : label}>{c === "key" ? "#" : label}</span>
+                <span className="truncate" title={c === "key" ? undefined : label}>{labelOf(c)}</span>
               </label>
-              {on && (
+              {movable && (
                 <span className="flex shrink-0 gap-0.5">
                   <button type="button" className={MOVE_BUTTON} aria-label={`${label}: ${tv.moveLeft}`} onClick={() => { onChange(moveColumn(columns, c, -1)); }}>
                     ↑
@@ -294,9 +342,11 @@ export function ColumnPicker({ columns, fields, onChange, inline }: {
           );
         })}
       </ul>
-      <Button variant="ghost" className="mt-2 w-full" onClick={() => { onChange([...DEFAULT_COLUMNS]); }}>
-        {tv.resetColumns}
-      </Button>
+      {canReorder && (
+        <Button variant="ghost" className="mt-2 w-full" onClick={() => { onChange([...DEFAULT_COLUMNS]); }}>
+          {tv.resetColumns}
+        </Button>
+      )}
     </Popover>
   );
 }
