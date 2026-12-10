@@ -70,6 +70,16 @@
    Bu, müştərini sürücünün adı ilə tapmağa kömək edir. Gecikmə bildirişləri də dəyişməyib, çünki sürücünün son
    tarixi yoxdur.
 
+6. **Yeni qeyd yaradılanda sürücü sualı** (əlavə, 2026-12-10). İstifadəçi istəyir ki, REY-də yeni qeyd yaradılanda
+   sistem soruşsun: "Əlavə sürücü olacaq?".
+   - Layihədən buraxılan aktiv şablonun şəxs tipi varsa, yaratma formasında bu sual çıxır. Belə tiplər
+     `GET /projects/{p}/document-holders` ilə alınır; yalnız istifadəçinin gördüyü sənəd layihələri nəzərə alınır.
+   - Xeyr və ya Bəli seçmək **məcburidir**.
+   - "Bəli" seçiləndə bir və ya bir neçə sürücünün adı və sahələri elə həmin formada doldurulur.
+   - Yadda saxlayanda əvvəl qeyd yaradılır, sonra hər sürücü onun alt qeydi kimi yaradılır. Etibarnaməni
+     `holders: "trigger"` qaydası buraxır.
+   - Cədvəlin sonundakı sürətli əlavə sətri belə layihədə həmişə tam formanı açır, ona görə sual buraxıla bilmir.
+
 ## Nəticələr
 
 - Prod-da yeni qayda lazımdır: "REY: Sürücü əlavə olunanda etibarnamə". O, `item.created` hadisəsində işləyir;

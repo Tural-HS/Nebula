@@ -21,6 +21,21 @@ func TestIssueDocumentAction(t *testing.T) {
 	e.must(201, "alice", "POST", projectsPath, map[string]any{"key": "PAY", "name": "Payments"})
 	payItems := "/api/v1/workspaces/acme/projects/PAY/items"
 
+	// The create form asks for drivers where a template has them (ADR-0099);
+	// eve does not see the document project, so she is not asked.
+	holderTypes := func(token, project string) []any {
+		return e.must(200, token, "GET", "/api/v1/workspaces/acme/projects/"+project+"/document-holders", nil).Body["holder_types"].([]any)
+	}
+	if ht := holderTypes("carol", "ACME"); len(ht) != 1 || ht[0].(map[string]any)["key"] != "driver" || ht[0].(map[string]any)["name"] != "Sürücü" {
+		t.Fatalf("ACME holder types: %v", ht)
+	}
+	if ht := holderTypes("carol", "PAY"); len(ht) != 0 {
+		t.Fatalf("PAY holder types: %v", ht)
+	}
+	if ht := holderTypes("eve", "ACME"); len(ht) != 0 {
+		t.Fatalf("holder types without the document project: %v", ht)
+	}
+
 	e.must(201, "carol", "POST", items, map[string]any{"title": "Müştəri Bir", "fields": map[string]any{
 		"full_name": "Əliyev Vəli Səməd oğlu", "phone": "0501234567", "dl_number": "XX000001", "plate": "00-ZZ-000", "contract": "C-1"}})
 	e.must(201, "carol", "POST", items, map[string]any{"title": "Sürücü İki", "type": "driver", "parent": "ACME-1", "fields": map[string]any{

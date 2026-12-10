@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
+import { useDocumentHolders } from "../api/documents";
 import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
@@ -255,13 +256,16 @@ export function ItemsPage() {
   const defaultType = types.data?.find((ty) => ty.id === projectData?.default_type_id);
   const mainTypeKeyOf = defaultType?.key ?? mainTypeKey(all);
   const mainType = types.data?.find((ty) => ty.key === (mainTypeKeyOf ?? "task"));
+  // A project whose documents have holders (a lease's drivers) always asks
+  // for them in the full form (ADR-0099).
+  const holderTypes = useDocumentHolders(ws, project, canEdit);
   const addRow = canEdit && view === "table" && !compact && mainType !== undefined && !(year > 0 && periodsConfig && !overlayMode)
     ? (
       <AddRow
         label={t.newOfType(mainType.name)}
         busy={createItem.isPending}
         onFull={() => { setCreating(true); }}
-        full={mainType.fields.some((f) => f.required)}
+        full={mainType.fields.some((f) => f.required) || (holderTypes.data?.length ?? 0) > 0}
         onCreate={(title) => createItem.mutateAsync({ title, type: mainType.key, fields: {} }).then(
           (it) => { toast("success", t.created(it.key)); },
           (err: unknown) => { toast("error", err instanceof ApiError ? `${tc.saveFailed}: ${err.message}` : tc.saveFailed); throw err; },

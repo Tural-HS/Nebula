@@ -45,6 +45,7 @@ func (a *api) documentTemplateRoutes(r chi.Router) {
 func (a *api) documentRoutes(r chi.Router) {
 	member := r.With(requireRole(store.RoleMember))
 	r.Get("/items/{number}/documents", a.documentInfo)
+	r.Get("/document-holders", a.documentHolders)
 	member.Post("/items/{number}/documents", a.issueDocument)
 	member.Post("/items/{number}/documents/render", a.renderDocument)
 	member.Get("/items/{number}/documents/preview", a.previewDocument)
@@ -367,6 +368,17 @@ func (a *api) documentInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	info.PDFEnabled = a.pdf != nil
 	writeJSON(w, http.StatusOK, info)
+}
+
+// documentHolders: the holder types (drivers) a new item of the project can
+// be created with, so the create form asks for them (ADR-0099).
+func (a *api) documentHolders(w http.ResponseWriter, r *http.Request) {
+	types, err := a.store.DocumentHolderTypes(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, viewer(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"holder_types": types})
 }
 
 // newPreviewLimiter: a preview converts a document (about a second of

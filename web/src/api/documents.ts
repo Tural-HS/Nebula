@@ -106,6 +106,15 @@ export const useDocumentTemplates = (ws: string) =>
 
 const base = (ws: string, project: string, n: number) => path`/workspaces/${ws}/projects/${project}/items/${n}/documents`;
 
+/** Holder types (drivers) a new item of the project is asked for (ADR-0099). */
+export const useDocumentHolders = (ws: string, project: string, enabled = true) =>
+  useQuery({
+    queryKey: ["ws", ws, "project", project, "document-holders"] as const,
+    queryFn: async () => (await api<{ holder_types: { key: string; name: string }[] }>("GET", path`/workspaces/${ws}/projects/${project}/document-holders`)).holder_types,
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+
 /** pollWhile: refetch every 2 s while it returns true (a document being issued). */
 export const useDocumentInfo = (ws: string, project: string, n: number, pollWhile?: (d: DocumentInfo | undefined) => boolean) =>
   useQuery({

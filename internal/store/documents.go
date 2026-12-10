@@ -1322,6 +1322,32 @@ type DocumentInfo struct {
 	PDFEnabled bool `json:"pdf_enabled"`
 }
 
+// HolderType is an item type whose sub-items hold documents of a template
+// issued from a project (a lease's drivers).
+type HolderType struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// DocumentHolderTypes lists the holder types of the active templates issuing
+// from a project into a project the viewer sees (ADR-0099).
+func (s *Store) DocumentHolderTypes(ctx context.Context, wsID, projectID uuid.UUID, v Viewer) ([]HolderType, error) {
+	admin := v.Role == RoleAdmin || v.Role == RoleOwner
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ht.key, ht.name
+		FROM document_templates t
+		JOIN projects p ON p.id = t.project_id
+		JOIN item_types ht ON ht.workspace_id = t.workspace_id AND ht.key = t.holder_type_key AND ht.archived_at IS NULL
+		WHERE t.workspace_id = $1 AND t.source_project_id = $5 AND t.archived_at IS NULL AND t.holder_type_key <> ''
+		AND (p.visibility = 'workspace' OR $3 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $2))
+		AND ($4::uuid[] IS NULL OR p.id = ANY($4))
+		ORDER BY ht.key`, wsID, v.UserID, admin, v.AllowedProjects, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[HolderType])
+	return nonNilSlice(out), err
+}
+
 // DocumentInfo returns the documents panel of an item for a viewer.
 func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, number int64, v Viewer) (DocumentInfo, error) {
 	info := DocumentInfo{Templates: []IssuableTemplate{}, Holders: []HolderOption{}, Issued: []DocumentRef{}}

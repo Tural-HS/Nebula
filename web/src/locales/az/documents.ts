@@ -44,5 +44,13 @@ export const tdoc = {
   noCanceled: "Bu tipin iş axınında ləğv statusu yoxdur",
   driverName: "Ad, soyad, ata adı",
   addDriver: "+ Sürücü əlavə et",
+  askHolders: (n: string) => `Əlavə ${n} olacaq?`,
+  answerNo: "Xeyr",
+  answerYes: "Bəli",
+  addAnother: "+ Daha bir sürücü",
+  removeHolderForm: "Sil",
+  holderN: (n: number) => `Sürücü ${String(n)}`,
+  answerRequired: "Seçin: əlavə sürücü olacaq, ya yox",
+  holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
 };
