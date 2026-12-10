@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The create form asks for a lease's additional drivers (ADR-0099).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
