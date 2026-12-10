@@ -13,6 +13,8 @@ export interface IssuableTemplate {
   project: string;
   holder_type: string;
   holder_type_key: string;
+  /** Holder fields the documents print: what the add-driver form asks (ADR-0101). */
+  holder_form_fields: string[];
 }
 
 export interface HolderOption {
@@ -34,6 +36,8 @@ export interface DocumentRef {
   signed_allowed: boolean;
   /** The holder sub-item's number; null when the source item holds it (ADR-0099). */
   holder: number | null;
+  /** The number given at issue ("ETL-7", ADR-0101); null if not numbered. */
+  doc_number: string | null;
 }
 
 export interface IssuedInfo {
@@ -48,6 +52,7 @@ export interface IssuedInfo {
   uploaded_status_id: string | null;
   signed_allowed: boolean;
   signed_blocking?: string;
+  doc_number: string | null;
 }
 
 export interface DocumentInfo {
@@ -110,7 +115,7 @@ const base = (ws: string, project: string, n: number) => path`/workspaces/${ws}/
 /** The holder types of a project's documents; also fetched on demand (fetchQuery) by the table's add row. */
 export const documentHoldersQuery = (ws: string, project: string) => ({
   queryKey: ["ws", ws, "project", project, "document-holders"] as const,
-  queryFn: async () => (await api<{ holder_types: { key: string; name: string }[] }>("GET", path`/workspaces/${ws}/projects/${project}/document-holders`)).holder_types,
+  queryFn: async () => (await api<{ holder_types: { key: string; name: string; form_fields: string[] }[] }>("GET", path`/workspaces/${ws}/projects/${project}/document-holders`)).holder_types,
   staleTime: 5 * 60_000,
 });
 

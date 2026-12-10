@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -35,8 +36,12 @@ const (
 	docToday = "today"
 	// docIssued is the day the document item was created, in the workspace's
 	// time zone: unlike today it does not move when the document is rendered again.
-	docIssued     = "issued"
-	maxOutputName = 200
+	docIssued = "issued"
+	// docNumber is the document's sequential number ("ETL-7", ADR-0101),
+	// given once when it is issued.
+	docNumber       = "doc_number"
+	maxOutputName   = 200
+	maxNumberPrefix = 20
 )
 
 // EventDocumentIssued and EventDocumentRendered are audit events on the
@@ -70,16 +75,20 @@ type DocumentTemplate struct {
 	OutputName string `json:"output_name"`
 	// AutoApprove: documents are approved as they are issued, on behalf of
 	// AutoApprovedBy, the admin who turned it on (ADR-0100).
-	AutoApprove    bool                      `json:"auto_approve"`
-	AutoApprovedBy *uuid.UUID                `json:"auto_approved_by"`
-	FileName       string                    `json:"file_name"`
-	SizeBytes      int64                     `json:"size_bytes"`
-	SHA256         string                    `json:"sha256"`
-	Placeholders   []doctemplate.Placeholder `json:"placeholders"`
-	Signatures     int                       `json:"signatures"`
-	Archived       bool                      `json:"archived"`
-	CreatedAt      time.Time                 `json:"created_at"`
-	UpdatedAt      time.Time                 `json:"updated_at"`
+	AutoApprove    bool       `json:"auto_approve"`
+	AutoApprovedBy *uuid.UUID `json:"auto_approved_by"`
+	// NumberPrefix numbers issued documents ("ETL-" → ETL-1, ETL-2, ...);
+	// "" = no numbers. NextNumber is the number the next document gets.
+	NumberPrefix string                    `json:"number_prefix"`
+	NextNumber   int64                     `json:"next_number"`
+	FileName     string                    `json:"file_name"`
+	SizeBytes    int64                     `json:"size_bytes"`
+	SHA256       string                    `json:"sha256"`
+	Placeholders []doctemplate.Placeholder `json:"placeholders"`
+	Signatures   int                       `json:"signatures"`
+	Archived     bool                      `json:"archived"`
+	CreatedAt    time.Time                 `json:"created_at"`
+	UpdatedAt    time.Time                 `json:"updated_at"`
 
 	projectID   uuid.UUID
 	sourceID    *uuid.UUID
@@ -92,7 +101,7 @@ func (t DocumentTemplate) input() DocumentTemplateInput {
 	in := DocumentTemplateInput{Name: t.Name, Project: t.ProjectKey, TypeKey: t.TypeKey, CopyFields: t.CopyFields,
 		HolderTypeKey: t.HolderTypeKey, HolderFields: t.HolderFields, StartField: t.StartField, EndField: t.EndField,
 		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID, OutputName: t.OutputName,
-		AutoApprove: t.AutoApprove}
+		AutoApprove: t.AutoApprove, NumberPrefix: t.NumberPrefix}
 	if t.SourceProjectKey != nil {
 		in.SourceProject = *t.SourceProjectKey
 	}
@@ -123,6 +132,9 @@ type DocumentTemplateInput struct {
 	// AutoApprove: approve each document as it is issued (ADR-0100). The
 	// server records the admin who turns it on; a client cannot name one.
 	AutoApprove bool `json:"auto_approve"`
+	// NumberPrefix: issued documents are numbered "<prefix><n>" with the
+	// template's own counter ({{doc_number}}); "" = not numbered.
+	NumberPrefix string `json:"number_prefix"`
 }
 
 // DocumentTemplateFile is a stored, parsed .docx.
@@ -136,7 +148,7 @@ type DocumentTemplateFile struct {
 }
 
 const templateSelect = `SELECT t.id, t.name, p.key, sp.key, t.type_key, t.copy_fields, t.holder_type_key, t.holder_fields,
-	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.auto_approve, t.auto_approved_by, t.file_name, t.size_bytes, t.sha256, t.placeholders,
+	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.auto_approve, t.auto_approved_by, t.number_prefix, t.next_number, t.file_name, t.size_bytes, t.sha256, t.placeholders,
 	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.project_id, t.source_project_id, t.storage_key, t.workspace_id
 	FROM document_templates t
 	JOIN projects p ON p.id = t.project_id
@@ -146,7 +158,7 @@ func scanTemplate(row pgx.Row) (DocumentTemplate, error) {
 	var t DocumentTemplate
 	var sum []byte
 	err := row.Scan(&t.ID, &t.Name, &t.ProjectKey, &t.SourceProjectKey, &t.TypeKey, &t.CopyFields, &t.HolderTypeKey,
-		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.AutoApprove, &t.AutoApprovedBy, &t.FileName, &t.SizeBytes, &sum,
+		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.AutoApprove, &t.AutoApprovedBy, &t.NumberPrefix, &t.NextNumber, &t.FileName, &t.SizeBytes, &sum,
 		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.projectID, &t.sourceID, &t.storageKey, &t.workspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
@@ -240,6 +252,13 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	}
 	if in.OutputName, err = validateOutputName(ctx, q, wsID, in.OutputName); err != nil {
 		return c, err
+	}
+	if in.NumberPrefix, err = validateNumberPrefix(in.NumberPrefix); err != nil {
+		return c, err
+	}
+	if in.NumberPrefix == "" && usesDocNumber(placeholders, in.OutputName) {
+		// Otherwise the number would silently stay blank on every document.
+		return c, invalid("number_prefix", "the template uses {{doc_number}}: set a number prefix")
 	}
 	if c.projectID, err = projectIDByKey(ctx, q, wsID, strings.TrimSpace(in.Project), "project"); err != nil {
 		return c, err
@@ -417,6 +436,51 @@ func unwatchedContent(reapprove bool, watched []string, ps []doctemplate.Placeho
 	return out
 }
 
+// validateNumberPrefix trims a number prefix and checks its length and
+// characters: it goes into documents and file names.
+func validateNumberPrefix(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > maxNumberPrefix {
+		return "", invalid("number_prefix", "at most %d characters", maxNumberPrefix)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '/' || r == '\\' || r == '{' || r == '}' {
+			return "", invalid("number_prefix", "must not contain %q", r)
+		}
+	}
+	return s, nil
+}
+
+// usesDocNumber tells whether the template file or its output name shows the
+// document number.
+func usesDocNumber(ps []doctemplate.Placeholder, outputName string) bool {
+	if slices.ContainsFunc(ps, func(p doctemplate.Placeholder) bool { return p.Name == docNumber }) {
+		return true
+	}
+	if outputName == "" {
+		return false
+	}
+	extra, err := doctemplate.ParseText(outputName)
+	return err == nil && slices.ContainsFunc(extra, func(p doctemplate.Placeholder) bool { return p.Name == docNumber })
+}
+
+// checkPrefixFree refuses a number prefix another template of the workspace
+// uses: both would give out "ETL-1". Callers hold the workspace's template lock.
+func checkPrefixFree(ctx context.Context, q querier, wsID, self uuid.UUID, prefix string) error {
+	if prefix == "" {
+		return nil
+	}
+	var taken bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_templates
+		WHERE workspace_id = $1 AND id <> $2 AND lower(number_prefix) = lower($3))`, wsID, self, prefix).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return invalid("number_prefix", "another template already numbers with %q", prefix)
+	}
+	return nil
+}
+
 // validateOutputName checks a rendered-document name pattern: its length and
 // that every placeholder can have a value.
 func validateOutputName(ctx context.Context, q querier, wsID uuid.UUID, s string) (string, error) {
@@ -451,11 +515,11 @@ func checkPlaceholders(ctx context.Context, q querier, wsID uuid.UUID, ps []doct
 	var keys []string
 	for _, p := range ps {
 		switch {
-		case p.Name == docTitle || p.Name == docKey || p.Name == docToday || p.Name == docIssued:
+		case p.Name == docTitle || p.Name == docKey || p.Name == docToday || p.Name == docIssued || p.Name == docNumber:
 		case strings.HasPrefix(p.Name, "field."):
 			keys = append(keys, strings.TrimPrefix(p.Name, "field."))
 		default:
-			return invalid("file", "unknown placeholder %s: use title, key, today, issued or field.<key>", p)
+			return invalid("file", "unknown placeholder %s: use title, key, today, issued, doc_number or field.<key>", p)
 		}
 	}
 	if len(keys) == 0 {
@@ -504,7 +568,7 @@ func templatePayload(c templateConfig, f *DocumentTemplateFile) map[string]any {
 		"type_key": c.in.TypeKey, "copy_fields": c.in.CopyFields, "holder_type_key": c.in.HolderTypeKey,
 		"holder_fields": c.in.HolderFields, "start_field": c.in.StartField, "end_field": c.in.EndField,
 		"valid_months": c.in.ValidMonths, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID,
-		"output_name": c.in.OutputName, "auto_approve": c.in.AutoApprove}
+		"output_name": c.in.OutputName, "auto_approve": c.in.AutoApprove, "number_prefix": c.in.NumberPrefix}
 	if f != nil {
 		p["file_name"], p["size_bytes"], p["sha256"], p["signatures"] = f.Name, f.Size, hex.EncodeToString(f.SHA256), f.Signatures
 	}
@@ -530,6 +594,9 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.U
 		if err != nil {
 			return err
 		}
+		if err := checkPrefixFree(ctx, tx, wsID, uuid.Nil, c.in.NumberPrefix); err != nil {
+			return err
+		}
 		name, err := text("file_name", f.Name, 1, 255)
 		if err != nil {
 			return err
@@ -539,11 +606,12 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.U
 		if _, err := tx.Exec(ctx, `INSERT INTO document_templates (id, workspace_id, project_id, source_project_id, name, type_key,
 				copy_fields, holder_type_key, holder_fields, start_field, end_field, valid_months, signed_status_ids, file_name,
 				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id, output_name,
-				auto_approve, auto_approved_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22, $23, $24)`,
+				auto_approve, auto_approved_by, number_prefix)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22, $23, $24, $25)`,
 			id, wsID, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
 			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, name, f.StorageKey, f.Size, f.SHA256,
-			placeholders, f.Signatures, actorID, c.in.UploadedStatusID, c.in.OutputName, c.in.AutoApprove, autoApprover(false, nil, c.in.AutoApprove, actorID)); err != nil {
+			placeholders, f.Signatures, actorID, c.in.UploadedStatusID, c.in.OutputName, c.in.AutoApprove, autoApprover(false, nil, c.in.AutoApprove, actorID),
+			c.in.NumberPrefix); err != nil {
 			return err
 		}
 		// The blob now belongs to a row: it must not be purged.
@@ -578,6 +646,10 @@ func autoApprover(wasOn bool, was *uuid.UUID, on bool, actorID uuid.UUID) *uuid.
 func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uuid.UUID, in DocumentTemplateInput) (DocumentTemplate, error) {
 	var out DocumentTemplate
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		// The workspace's template lock, as on create: the prefix check below.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('nebula.doctemplates:' || $1::text, 0))`, wsID); err != nil {
+			return err
+		}
 		cur, err := scanTemplate(tx.QueryRow(ctx, templateSelect+` WHERE t.workspace_id = $1 AND t.id = $2 FOR UPDATE OF t`, wsID, id))
 		if err != nil {
 			return err
@@ -586,13 +658,16 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uu
 		if err != nil {
 			return err
 		}
+		if err := checkPrefixFree(ctx, tx, wsID, id, c.in.NumberPrefix); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE document_templates SET project_id = $2, source_project_id = $3, name = $4, type_key = $5,
 				copy_fields = $6, holder_type_key = $7, holder_fields = $8, start_field = $9, end_field = $10, valid_months = $11,
 				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, output_name = $15,
-				auto_approve = $16, auto_approved_by = $17, updated_at = now() WHERE id = $1`,
+				auto_approve = $16, auto_approved_by = $17, number_prefix = $18, updated_at = now() WHERE id = $1`,
 			id, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
 			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID, c.in.OutputName,
-			c.in.AutoApprove, autoApprover(cur.AutoApprove, cur.AutoApprovedBy, c.in.AutoApprove, actorID)); err != nil {
+			c.in.AutoApprove, autoApprover(cur.AutoApprove, cur.AutoApprovedBy, c.in.AutoApprove, actorID), c.in.NumberPrefix); err != nil {
 			return err
 		}
 		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.updated", templatePayload(c, nil)); err != nil {
@@ -819,13 +894,39 @@ func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t Doc
 	if err := linkEvents(ctx, tx, wsID, actor.UserID, "link.added", linkID, LinkRelates, item.ID, src.id); err != nil {
 		return Item{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO document_issues (item_id, workspace_id, template_id, source_item_id, holder_item_id, renewed_from, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, item.ID, wsID, t.ID, src.id, holderID, renewedFrom, nullUUID(actor.UserID)); err != nil {
+	docNo, err := takeDocNumber(ctx, tx, t.ID)
+	if err != nil {
+		return Item{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO document_issues (item_id, workspace_id, template_id, source_item_id, holder_item_id, renewed_from, created_by, doc_number)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, item.ID, wsID, t.ID, src.id, holderID, renewedFrom, nullUUID(actor.UserID), docNo); err != nil {
 		return Item{}, err
 	}
 	return item, appendEvent(ctx, tx, wsID, actor.UserID, "item", item.ID, EventDocumentIssued, map[string]any{
 		"template_id": t.ID, "template": t.Name, "source_item_id": src.id, "holder_item_id": holderID, "renewed_from": renewedFrom,
+		"doc_number": docNo,
 	})
+}
+
+// takeDocNumber gives the next number of a numbering template ("ETL-7"),
+// nil when the template has no prefix. The UPDATE locks the template row
+// until the issuing transaction ends, so concurrent issues queue and each
+// gets its own number; a rolled-back issue gives its number back (the
+// counter rolls back with it), a committed one never does. The prefix is
+// read in the same statement, not from the caller's (unlocked) copy.
+func takeDocNumber(ctx context.Context, tx pgx.Tx, templateID uuid.UUID) (*string, error) {
+	var prefix string
+	var n int64
+	err := tx.QueryRow(ctx, `UPDATE document_templates SET next_number = next_number + 1
+		WHERE id = $1 AND number_prefix <> '' RETURNING number_prefix, next_number - 1`, templateID).Scan(&prefix, &n)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := prefix + strconv.FormatInt(n, 10)
+	return &s, nil
 }
 
 // IssueDocument creates a document item from a source item.
@@ -1169,6 +1270,15 @@ func documentValues(ctx context.Context, q querier, wsID uuid.UUID, item Item, p
 	}
 	out := map[string]string{docTitle: item.Title, docKey: item.Key, docToday: today.Format("02.01.2006"),
 		docIssued: item.CreatedAt.In(loc).Format("02.01.2006")}
+	// The number given at issue, never a new one: a re-render shows the same.
+	var docNo *string
+	if err := q.QueryRow(ctx, `SELECT doc_number FROM document_issues WHERE item_id = $1`, item.ID).Scan(&docNo); err != nil &&
+		!errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if docNo != nil {
+		out[docNumber] = *docNo
+	}
 	var keys []string
 	for _, p := range ps {
 		if k, ok := strings.CutPrefix(p.Name, "field."); ok {
@@ -1309,6 +1419,8 @@ type DocumentRef struct {
 	// Holder: the number of the holder sub-item (a driver) of the source
 	// item; nil when the source itself holds it (ADR-0099).
 	Holder *int64 `json:"holder"`
+	// DocNumber: the number given at issue ("ETL-7"), nil if not numbered.
+	DocNumber *string `json:"doc_number"`
 
 	itemID, statusID, templateID uuid.UUID
 }
@@ -1320,6 +1432,27 @@ type IssuableTemplate struct {
 	Project       string    `json:"project"`
 	HolderType    string    `json:"holder_type"`     // item type name of holders, "" when none
 	HolderTypeKey string    `json:"holder_type_key"` // for adding a holder as a subtask
+	// HolderFormFields: the holder fields the documents print, which the
+	// add-holder form asks for (with the type's required ones); a copied
+	// field the documents do not show (a driver's phone) is not asked.
+	HolderFormFields []string `json:"holder_form_fields"`
+}
+
+// printedHolderFields is the part of a template's holder fields that its
+// file or output name shows as {{field.<key>}}.
+func printedHolderFields(holderFields []string, ps []doctemplate.Placeholder, outputName string) []string {
+	if outputName != "" {
+		if extra, err := doctemplate.ParseText(outputName); err == nil {
+			ps = append(slices.Clone(ps), extra...)
+		}
+	}
+	out := []string{}
+	for _, k := range holderFields {
+		if slices.ContainsFunc(ps, func(p doctemplate.Placeholder) bool { return p.Name == "field."+k }) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // HolderOption is a subtask that can hold a document.
@@ -1345,6 +1478,7 @@ type IssuedInfo struct {
 	UploadedStatusID *uuid.UUID `json:"uploaded_status_id"`
 	SignedAllowed    bool       `json:"signed_allowed"`
 	SignedBlocking   string     `json:"signed_blocking,omitempty"`
+	DocNumber        *string    `json:"doc_number"`
 }
 
 // DocumentInfo is the documents panel of an item: what it can issue (a
@@ -1363,25 +1497,46 @@ type DocumentInfo struct {
 type HolderType struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
+	// FormFields are the holder fields some template prints: what the
+	// holder form asks besides the type's required fields (ADR-0101).
+	FormFields []string `json:"form_fields"`
 }
 
 // DocumentHolderTypes lists the holder types of the active templates issuing
 // from a project into a project the viewer sees (ADR-0099).
 func (s *Store) DocumentHolderTypes(ctx context.Context, wsID, projectID uuid.UUID, v Viewer) ([]HolderType, error) {
 	admin := v.Role == RoleAdmin || v.Role == RoleOwner
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ht.key, ht.name
+	rows, err := s.pool.Query(ctx, `SELECT ht.key, ht.name, t.holder_fields, t.placeholders, t.output_name
 		FROM document_templates t
 		JOIN projects p ON p.id = t.project_id
 		JOIN item_types ht ON ht.workspace_id = t.workspace_id AND ht.key = t.holder_type_key AND ht.archived_at IS NULL
 		WHERE t.workspace_id = $1 AND t.source_project_id = $5 AND t.archived_at IS NULL AND t.holder_type_key <> ''
 		AND (p.visibility = 'workspace' OR $3 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $2))
 		AND ($4::uuid[] IS NULL OR p.id = ANY($4))
-		ORDER BY ht.key`, wsID, v.UserID, admin, v.AllowedProjects, projectID)
+		ORDER BY ht.key, t.id`, wsID, v.UserID, admin, v.AllowedProjects, projectID)
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[HolderType])
-	return nonNilSlice(out), err
+	defer rows.Close()
+	out := []HolderType{}
+	for rows.Next() {
+		var key, name, outputName string
+		var holderFields []string
+		var ps []doctemplate.Placeholder
+		if err := rows.Scan(&key, &name, &holderFields, &ps, &outputName); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].Key != key {
+			out = append(out, HolderType{Key: key, Name: name, FormFields: []string{}})
+		}
+		ht := &out[len(out)-1]
+		for _, f := range printedHolderFields(holderFields, ps, outputName) {
+			if !slices.Contains(ht.FormFields, f) {
+				ht.FormFields = append(ht.FormFields, f)
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 // DocumentInfo returns the documents panel of an item for a viewer.
@@ -1404,7 +1559,8 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			return err
 		}
 		// Templates issuing from this project into a project the viewer sees.
-		rows, err := tx.Query(ctx, `SELECT t.id, t.name, p.key, t.holder_type_key, COALESCE(ht.name, '')
+		rows, err := tx.Query(ctx, `SELECT t.id, t.name, p.key, t.holder_type_key, COALESCE(ht.name, ''),
+				t.holder_fields, t.placeholders, t.output_name
 			FROM document_templates t
 			JOIN projects p ON p.id = t.project_id
 			LEFT JOIN item_types ht ON ht.workspace_id = t.workspace_id AND ht.key = NULLIF(t.holder_type_key, '')
@@ -1415,7 +1571,14 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		}
 		if info.Templates, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (IssuableTemplate, error) {
 			var it IssuableTemplate
-			return it, r.Scan(&it.ID, &it.Name, &it.Project, &it.HolderTypeKey, &it.HolderType)
+			var holderFields []string
+			var ps []doctemplate.Placeholder
+			var outputName string
+			if err := r.Scan(&it.ID, &it.Name, &it.Project, &it.HolderTypeKey, &it.HolderType, &holderFields, &ps, &outputName); err != nil {
+				return it, err
+			}
+			it.HolderFormFields = printedHolderFields(holderFields, ps, outputName)
+			return it, nil
 		}); err != nil {
 			return err
 		}
@@ -1443,7 +1606,7 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		// Documents issued from this item, in projects the viewer sees.
 		rows, err = tx.Query(ctx, `SELECT p.key || '-' || i.number, i.title, s.id, s.name, s.category,
 				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at, i.id, t.id,
-				(SELECT h.number FROM items h WHERE h.id = d.holder_item_id AND h.parent_id = d.source_item_id)
+				(SELECT h.number FROM items h WHERE h.id = d.holder_item_id AND h.parent_id = d.source_item_id), d.doc_number
 			FROM document_issues d
 			JOIN document_templates t ON t.id = d.template_id
 			JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
@@ -1456,7 +1619,7 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		}
 		if info.Issued, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentRef, error) {
 			var d DocumentRef
-			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID, &d.Holder)
+			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID, &d.Holder, &d.DocNumber)
 			d.statusID = d.Status.ID
 			return d, err
 		}); err != nil {
@@ -1493,9 +1656,10 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.holder_item_id AND i.deleted_at IS NULL`+visible+`),
 				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.renewed_from AND i.deleted_at IS NULL`+visible+`),
 				(SELECT p.key || '-' || i.number FROM document_issues n JOIN items i ON i.id = n.item_id JOIN projects p ON p.id = i.project_id
-					WHERE n.renewed_from = d.item_id AND i.deleted_at IS NULL`+visible+` LIMIT 1)
+					WHERE n.renewed_from = d.item_id AND i.deleted_at IS NULL`+visible+` LIMIT 1),
+				d.doc_number
 			FROM document_issues d WHERE d.item_id = $1`, itemID, v.UserID, admin, v.AllowedProjects).
-			Scan(&templateID, &doc.Source, &doc.Holder, &doc.RenewedFrom, &doc.RenewedBy)
+			Scan(&templateID, &doc.Source, &doc.Holder, &doc.RenewedFrom, &doc.RenewedBy, &doc.DocNumber)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

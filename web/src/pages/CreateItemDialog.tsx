@@ -12,7 +12,7 @@ import { tdoc } from "../i18n-documents";
 
 interface HolderDraft { id: number; title: string; values: Record<string, FieldValue> }
 
-export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true, parent, heading, titleLabel }: {
+export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaultType, withDue = true, parent, heading, titleLabel, fieldKeys }: {
   ws: string; project: string; open: boolean; onClose: () => void; onCreated: (item: Item) => void;
   /** The type a new item starts with: the project's main one (default: task). */
   defaultType?: string | undefined;
@@ -24,17 +24,20 @@ export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaul
   heading?: string | undefined;
   /** The title field's label (a driver's full name). */
   titleLabel?: string | undefined;
+  /** A subtask asks only these fields (and the type's required ones): what
+   * its document prints, not a driver's phone (ADR-0101). */
+  fieldKeys?: string[] | undefined;
 }) {
   return (
     <Dialog open={open} onClose={onClose} title={heading ?? t.newItem}>
-      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} titleLabel={titleLabel} active={open} />
+      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} titleLabel={titleLabel} active={open} fieldKeys={fieldKeys} />
     </Dialog>
   );
 }
 
-function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent, titleLabel, active }: {
+function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent, titleLabel, active, fieldKeys }: {
   ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string; withDue: boolean;
-  parent: number | undefined; titleLabel: string | undefined;
+  parent: number | undefined; titleLabel: string | undefined; fieldKeys: string[] | undefined;
   /** The dialog is open: only then are the project's holder types fetched. */
   active: boolean;
 }) {
@@ -54,6 +57,10 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue,
   const holderTypes = useDocumentHolders(ws, project, active && parent === undefined);
   const holderTypeKey = holderTypes.data?.[0]?.key;
   const holderType = types.data?.find((x) => x.key === holderTypeKey);
+  // Each driver is asked what its documents print and the type's required
+  // fields: not a phone no template uses (ADR-0101).
+  const holderPrinted = holderTypes.data?.[0]?.form_fields;
+  const holderFields = (holderType?.fields ?? []).filter((f) => f.required || holderPrinted === undefined || holderPrinted.includes(f.key));
   const [withHolders, setWithHolders] = useState<boolean | null>(null);
   const [holders, setHolders] = useState<HolderDraft[]>([{ id: 1, title: "", values: {} }]);
   const [answerMissing, setAnswerMissing] = useState(false);
@@ -61,7 +68,7 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue,
 
   const type = types.data?.find((x) => x.key === typeKey) ?? types.data?.[0];
   const sub = parent !== undefined;
-  const required = (type?.fields ?? []).filter((f) => sub || f.required);
+  const required = (type?.fields ?? []).filter((f) => f.required || (sub && (fieldKeys === undefined || fieldKeys.includes(f.key))));
   const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
 
   const asking = !sub && holderType !== undefined;
@@ -186,7 +193,7 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue,
                   onChange={(e) => { const v = e.target.value; setHolders((s) => s.map((x) => (x.id === h.id ? { ...x, title: v } : x))); }}
                 />
               </div>
-              {holderType.fields.map((f) => {
+              {holderFields.map((f) => {
                 const def = defs.get(f.key);
                 if (!def) return null;
                 const id = `holder-${String(h.id)}-${f.key}`;

@@ -51,7 +51,7 @@ function zip(files: Record<string, string>): Buffer {
 const template = zip({
   "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`,
   "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>` +
-    `<w:p><w:r><w:t>{{title | upper}} / {{field.phone}} / {{field.dl_number}}</w:t></w:r></w:p>` +
+    `<w:p><w:r><w:t>№ {{doc_number}}: {{title | upper}} / {{field.dl_number}}</w:t></w:r></w:p>` +
     `<w:p><w:r><w:t>{{field.valid_from}} – {{field.valid_until}}</w:t></w:r></w:p></w:body></w:document>`,
 });
 
@@ -77,7 +77,7 @@ test.beforeAll(async () => {
   }
   await ok(alice.post(`${ws}/projects`, { data: { key: "ETB", name: "Etibarnamələr" } }), 201);
   const config = { name: "Etibarnamə", project: "ETB", source_project: seed.project, type_key: "poa", copy_fields: ["phone"],
-    holder_type_key: "driver", holder_fields: ["phone", "dl_number"], start_field: "valid_from", end_field: "valid_until", valid_months: 1 };
+    holder_type_key: "driver", holder_fields: ["phone", "dl_number"], start_field: "valid_from", end_field: "valid_until", valid_months: 1, number_prefix: "ETL-" };
   const tpl = (await (await ok(alice.post(`${ws}/document-templates`, {
     multipart: { config: JSON.stringify(config), file: { name: "poa.docx", mimeType: "application/octet-stream", buffer: template } },
   }), 201)).json()) as { id: string };
@@ -96,14 +96,16 @@ test("a driver added on the lease card gets a power of attorney; drivers stay of
   await block.getByRole("button", { name: "+ Sürücü əlavə et" }).click();
   const dialog = page.getByRole("dialog", { name: "+ Sürücü əlavə et" });
   await expect(dialog.getByLabel("Tip")).toHaveCount(0); // only the driver's fields
+  // Only what the document prints: the phone is copied but not printed (ADR-0101).
+  await expect(dialog.getByLabel("phone")).toHaveCount(0);
   await dialog.getByLabel("Ad, soyad, ata adı").fill("Quliyev Orxan Kamal oğlu");
-  await dialog.getByLabel("phone").fill("0701112233");
   await dialog.getByLabel("dl_number").fill("XX000003");
   await dialog.getByRole("button", { name: "Yarat" }).click();
 
   const row = block.getByRole("listitem").filter({ hasText: "Quliyev Orxan Kamal oğlu" });
   await expect(row.getByRole("link", { name: /^ETB-\d+$/ })).toBeVisible({ timeout: 20_000 });
   await expect(row.getByText(/tarixinədək$/)).toBeVisible();
+  await expect(row.getByText(/^№ ETL-\d+$/)).toBeVisible();
 
   // Not on the project's list, nor in its count.
   await page.goto(seed.url);
@@ -130,7 +132,8 @@ test("a new lease asks for additional drivers and adds them under it", async ({ 
 
   await dialog.getByLabel("Bəli").check();
   await dialog.getByLabel("Ad, soyad, ata adı").fill("Həsənova Leyla Rauf qızı");
-  await dialog.getByLabel("phone").fill("0552223344");
+  await expect(dialog.getByLabel("phone")).toHaveCount(0);
+  await dialog.getByLabel("dl_number").fill("XX000003");
   await dialog.getByRole("button", { name: "Yarat" }).click();
   await expect(dialog).toBeHidden();
 

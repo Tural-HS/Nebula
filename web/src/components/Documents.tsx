@@ -183,7 +183,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
   return (
     <div className="space-y-3">
       {holderTemplate && (
-        <DriversBlock ws={ws} project={project} item={item} canEdit={canEdit} holderTypeKey={holderTemplate.holder_type_key} />
+        <DriversBlock ws={ws} project={project} item={item} canEdit={canEdit} holderTypeKey={holderTemplate.holder_type_key}
+          formFields={holderTemplate.holder_form_fields} />
       )}
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2">
@@ -222,8 +223,8 @@ const ISSUE_WAIT_MS = 30_000;
 /** The lease's drivers (ADR-0099): the customer and each driver with their
  * latest power of attorney, "+ add driver" and "remove". A driver's document
  * is issued by an automation after the add; the block polls until it shows. */
-function DriversBlock({ ws, project, item, canEdit, holderTypeKey }: {
-  ws: string; project: string; item: Item; canEdit: boolean; holderTypeKey: string;
+function DriversBlock({ ws, project, item, canEdit, holderTypeKey, formFields }: {
+  ws: string; project: string; item: Item; canEdit: boolean; holderTypeKey: string; formFields: string[];
 }) {
   const [waiting, setWaiting] = useState<number | null>(null);
   const info = useDocumentInfo(ws, project, item.number,
@@ -264,6 +265,7 @@ function DriversBlock({ ws, project, item, canEdit, holderTypeKey }: {
     return (
       <span className="flex flex-wrap items-center gap-2">
         <Link to={itemKeyHref(ws, doc.key) ?? "#"} className="font-mono text-xs text-brand-700 hover:underline dark:text-brand-300">{doc.key}</Link>
+        {doc.doc_number && <span className="font-mono text-xs text-zinc-600 dark:text-zinc-300">{tdoc.numberShort(doc.doc_number)}</span>}
         <StatusBadge name={doc.status.name} category={doc.status.category} />
         {doc.end && <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{tdoc.validUntil(paperDate(doc.end))}</span>}
         {canEdit && doc.signed_allowed && <SignedExport ws={ws} doc={doc} pdf={pdf} />}
@@ -306,6 +308,7 @@ function DriversBlock({ ws, project, item, canEdit, holderTypeKey }: {
           defaultType={holderTypeKey}
           heading={tdoc.addDriver}
           titleLabel={tdoc.driverName}
+          fieldKeys={formFields}
           onClose={() => { setAdding(false); }}
           onCreated={(created) => {
             setWaiting(created.number);
@@ -358,6 +361,7 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
       <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.template}</dt>
         <dd>{doc.template}</dd>
+        {doc.doc_number && (<><dt className="text-zinc-500 dark:text-zinc-400">{tdoc.docNumber}</dt><dd className="font-mono">{doc.doc_number}</dd></>)}
         <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.source}</dt>
         <dd>{ref(doc.source)}</dd>
         <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.holder}</dt>
