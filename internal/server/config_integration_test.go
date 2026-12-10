@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -221,6 +222,14 @@ func TestItemTypeManagement(t *testing.T) {
 	if r := e.call("alice", "PATCH", base+"/epic", map[string]any{"workflow_id": drv["id"]}); r.Status != 422 || errField(r) != "workflow_id" {
 		t.Errorf("switch a used type: %d %s", r.Status, r.Raw)
 	}
+	// A deleted item does not hold a type back (deletion is final).
+	e.must(201, "alice", "POST", base, map[string]any{"key": "spike", "name": "Spike", "workflow_id": wfID})
+	gone := e.must(201, "carol", "POST", items, map[string]any{"title": "Short-lived", "type": "spike"}).Body
+	e.must(204, "alice", "DELETE", items+"/"+strconv.Itoa(int(gone["number"].(float64))), nil)
+	if it := e.must(200, "alice", "PATCH", base+"/spike", map[string]any{"workflow_id": drv["id"]}).Body; it["workflow_id"] != drv["id"] {
+		t.Fatalf("switch after deleting the only item: %v", it)
+	}
+	e.must(204, "alice", "DELETE", base+"/spike", nil)
 	e.must(204, "alice", "DELETE", base+"/epic", nil)
 	e.must(404, "alice", "DELETE", base+"/epic", nil)
 	if r := e.call("carol", "POST", items, map[string]any{"title": "x", "type": "epic"}); r.Status != 422 {

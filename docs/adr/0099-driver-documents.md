@@ -81,7 +81,8 @@
   O iş axını REY müqavilələri ilə ortaqdır və onda ləğv statusu yoxdur. Ora ləğv statusu əlavə etmək onu bütün
   müqavilələrə də əlavə edərdi. Ona görə:
   1. Yeni "Sürücü" iş axını yaradılır: Aktiv (todo) və Çıxarılıb (canceled).
-  2. `PATCH /item-types/surucu {"workflow_id": …}` ilə tip ona keçirilir. Tipin iş axını yalnız tipin heç bir
-     qeydi (silinmişlər də daxil) və həmin tip üçün sənəd şablonu olmayanda dəyişə bilər, yoxsa 422 qaytarılır.
+  2. `PATCH /item-types/surucu {"workflow_id": …}` ilə tip ona keçirilir. Tipin iş axını yalnız tipin aktiv qeydi
+     və həmin tip üçün sənəd şablonu olmayanda dəyişə bilər. Silinmiş qeydlər sayılmır, çünki silmə qəti işdir və
+     qeyd bərpa olunmur, yoxsa 422 qaytarılır.
      Səbəbi: qeydlər və şablonlar köhnə iş axınının statuslarını saxlayır.
   3. Tipdə "Yalnız valideyn kartında" qutusu işarələnir (`card_only: true`).
