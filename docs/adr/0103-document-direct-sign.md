@@ -51,8 +51,8 @@ də bağlanmalıdır. Bu, bütün dialoqlara aiddir.
   kim dəyişdi, kim yüklədi.
 - Formada doldurulan məlumat fona təsadüfi kliklə itə bilər. İstifadəçi bunu açıq istədi.
 - FinTez konfiqurasiyası (deploy-dan sonra, audit olunan UI/API ilə, birbaşa SQL yox):
-  1. ETB-16 və ETB-17-dəki açıq təsdiq sorğuları ləğv edilir ("Sorğunu ləğv et"). Açıq sorğu sənədin silinməsinə
-     mane olur.
+  1. ETB-11, ETB-16 və ETB-17-dəki açıq təsdiq sorğuları ləğv edilir ("Sorğunu ləğv et"). Açıq sorğu sənədin
+     silinməsinə mane olur. ETB-11 çıxarılmış sürücünündür (REY-83): sorğu ləğv olunandan sonra sənəd də ləğv edilir.
   2. "Etibarnamə" iş axınında "Təsdiqləndi" statusunun təsdiq siyasəti silinir.
   3. Şablon: `auto_approve: false`, `direct_sign: true`. Şablon tam əvəz olunur, ona görə `number_prefix` də
      göndərilir.
