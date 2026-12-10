@@ -355,10 +355,17 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 		return AutoIssued{}, false, err
 	}
 	got := AutoIssued{Item: item}
-	if !p.Action.Approve {
+	var why string
+	switch {
+	case p.Action.Approve:
+		why, err = autoApprove(ctx, tx, p, t, item)
+	case t.AutoApprove:
+		// The template approves its documents itself (ADR-0100).
+		why, err = approveIssued(ctx, tx, p.WorkspaceID, t.AutoApprovedBy, "the template has no approving admin; turn automatic approval on again",
+			t, item, map[string]any{"template_id": t.ID, "template": t.Name, "rule_id": p.RuleID, "rule": p.RuleName})
+	default:
 		return got, true, nil
 	}
-	why, err := autoApprove(ctx, tx, p, t, item)
 	if err != nil {
 		return AutoIssued{}, false, err
 	}
@@ -375,22 +382,53 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 // of the admin who saved the rule. It returns why it did not (the document
 // then waits for a person), or "".
 func autoApprove(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTemplate, item Item) (string, error) {
-	if p.Action.ApprovedBy == nil {
-		return "the rule has no approving admin; save it again", nil
+	return approveIssued(ctx, tx, p.WorkspaceID, p.Action.ApprovedBy, "the rule has no approving admin; save it again",
+		t, item, map[string]any{"rule_id": p.RuleID, "rule": p.RuleName})
+}
+
+// templateAutoApprove approves a document issued by hand (or renewed) from
+// a template that approves its documents itself (ADR-0100), and reloads it.
+// When it cannot (the admin is no longer one, the policy was removed), the
+// document waits for a person as before.
+func templateAutoApprove(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, t DocumentTemplate, item *Item) error {
+	if !t.AutoApprove {
+		return nil
 	}
-	approver := *p.Action.ApprovedBy
+	why, err := approveIssued(ctx, tx, wsID, t.AutoApprovedBy, "the template has no approving admin",
+		t, *item, map[string]any{"template_id": t.ID, "template": t.Name})
+	if err != nil || why != "" {
+		return err
+	}
+	got, err := scanItem(tx.QueryRow(ctx, itemSelect+` WHERE i.id = $1`, item.ID))
+	if err != nil {
+		return err
+	}
+	*item = got
+	return nil
+}
+
+// approveIssued moves a freshly issued document into the template's signed
+// status through an approval request approved at once on behalf of approver.
+// auto says what approved it (a rule, a template), for the audit trail. It
+// returns why it did not, or "".
+func approveIssued(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, approverID *uuid.UUID, noApprover string,
+	t DocumentTemplate, item Item, auto map[string]any) (string, error) {
+	if approverID == nil {
+		return noApprover, nil
+	}
+	approver := *approverID
 	// The admin answers for every automatic approval: once they are no
 	// longer an active admin, the documents wait for a person again.
 	var admin bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspace_members m JOIN users u ON u.id = m.user_id
 		WHERE m.workspace_id = $1 AND m.user_id = $2 AND u.is_active AND m.role IN ('admin', 'owner'))`,
-		p.WorkspaceID, approver).Scan(&admin); err != nil {
+		wsID, approver).Scan(&admin); err != nil {
 		return "", err
 	}
 	if !admin {
 		return "the admin who enabled automatic approval is no longer an admin", nil
 	}
-	it, err := lockItemRow(ctx, tx, p.WorkspaceID, item.ProjectID, item.Number)
+	it, err := lockItemRow(ctx, tx, wsID, item.ProjectID, item.Number)
 	if err != nil {
 		return "", err
 	}
@@ -421,12 +459,11 @@ func autoApprove(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTe
 		return "the workflow has no transition into the signed status", nil
 	}
 	reqID := newID()
-	row, err := insertRequest(ctx, tx, openParams{id: reqID, ws: p.WorkspaceID, item: it.id, from: it.status, to: *to, actor: approver}, pol, nil)
+	row, err := insertRequest(ctx, tx, openParams{id: reqID, ws: wsID, item: it.id, from: it.status, to: *to, actor: approver}, pol, nil)
 	if err != nil {
 		return "", err
 	}
-	auto := map[string]any{"rule_id": p.RuleID, "rule": p.RuleName}
-	upd := UpdateItemParams{WorkspaceID: p.WorkspaceID, ProjectID: item.ProjectID, Number: item.Number,
+	upd := UpdateItemParams{WorkspaceID: wsID, ProjectID: item.ProjectID, Number: item.Number,
 		ActorID: approver, Version: it.version, StatusID: opt.Of(*to), approvalApply: reqID}
 	if _, _, err := updateItemTx(ctx, tx, upd, checkedUpdate{}, map[string]any{"approval": map[string]any{"request_id": reqID, "auto": auto}}); err != nil {
 		return "", err
@@ -436,12 +473,12 @@ func autoApprove(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTe
 		return "", err
 	}
 	row.approvals = row.minApprovals
-	if err := appendEvent(ctx, tx, p.WorkspaceID, approver, "item", it.id, EventApprovalApplied,
+	if err := appendEvent(ctx, tx, wsID, approver, "item", it.id, EventApprovalApplied,
 		approvalPayload(row, map[string]any{"auto": auto})); err != nil {
 		return "", err
 	}
 	// The system announces it: the approving admin is notified too.
-	return "", appendEvent(ctx, tx, p.WorkspaceID, uuid.Nil, "item", it.id, EventDocumentReady, map[string]any{
+	return "", appendEvent(ctx, tx, wsID, uuid.Nil, "item", it.id, EventDocumentReady, map[string]any{
 		"template_id": t.ID, "template": t.Name, "auto": auto,
 	})
 }
