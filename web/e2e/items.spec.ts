@@ -69,3 +69,27 @@ test("arrow keys move between rows; Enter opens the focused one", async ({ page 
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/[?&]item=4/);
 });
+
+test("a dialog closes on a click outside it and on its close button", async ({ page }) => {
+  await page.goto(seed.url);
+  await openNewItemForm(page);
+  const dialog = page.getByRole("dialog", { name: "Yeni tapşırıq" });
+  await expect(dialog).toBeVisible();
+  // A press inside released outside (selecting text) keeps it open.
+  const title = dialog.getByLabel("Başlıq");
+  const box = await title.boundingBox();
+  if (!box) throw new Error("no title field");
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(3, 3);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  // The backdrop: the top-left corner of the page, outside the centred dialog.
+  await page.mouse.click(3, 3);
+  await expect(dialog).toBeHidden();
+
+  await openNewItemForm(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Bağla" }).click();
+  await expect(dialog).toBeHidden();
+});

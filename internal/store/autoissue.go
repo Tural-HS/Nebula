@@ -357,6 +357,11 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 	got := AutoIssued{Item: item}
 	var why string
 	switch {
+	case t.DirectSign:
+		// The template signs without an approval (ADR-0103); a rule's
+		// approve has nothing to approve then.
+		why, err = signDirect(ctx, tx, p.WorkspaceID, uuid.Nil, t, item,
+			map[string]any{"template_id": t.ID, "template": t.Name, "rule_id": p.RuleID, "rule": p.RuleName})
 	case p.Action.Approve:
 		why, err = autoApprove(ctx, tx, p, t, item)
 	case t.AutoApprove:
@@ -386,16 +391,23 @@ func autoApprove(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTe
 		t, item, map[string]any{"rule_id": p.RuleID, "rule": p.RuleName})
 }
 
-// templateAutoApprove approves a document issued by hand (or renewed) from
-// a template that approves its documents itself (ADR-0100), and reloads it.
-// When it cannot (the admin is no longer one, the policy was removed), the
-// document waits for a person as before.
-func templateAutoApprove(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, t DocumentTemplate, item *Item) error {
-	if !t.AutoApprove {
+// templateAutoApprove signs (ADR-0103) or approves (ADR-0100) a document
+// issued by hand (or renewed) from a template that does so itself, and
+// reloads it. actorID is the person who issued it. When it cannot (the
+// admin is no longer one, the policy was removed or added), the document
+// waits for a person as before.
+func templateAutoApprove(ctx context.Context, tx pgx.Tx, wsID, actorID uuid.UUID, t DocumentTemplate, item *Item) error {
+	var why string
+	var err error
+	switch {
+	case t.DirectSign:
+		why, err = signDirect(ctx, tx, wsID, actorID, t, *item, map[string]any{"template_id": t.ID, "template": t.Name})
+	case t.AutoApprove:
+		why, err = approveIssued(ctx, tx, wsID, t.AutoApprovedBy, "the template has no approving admin",
+			t, *item, map[string]any{"template_id": t.ID, "template": t.Name})
+	default:
 		return nil
 	}
-	why, err := approveIssued(ctx, tx, wsID, t.AutoApprovedBy, "the template has no approving admin",
-		t, *item, map[string]any{"template_id": t.ID, "template": t.Name})
 	if err != nil || why != "" {
 		return err
 	}
@@ -480,6 +492,61 @@ func approveIssued(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, approverID *u
 	// The system announces it: the approving admin is notified too.
 	return "", appendEvent(ctx, tx, wsID, uuid.Nil, "item", it.id, EventDocumentReady, map[string]any{
 		"template_id": t.ID, "template": t.Name, "auto": auto,
+	})
+}
+
+// signDirect moves a freshly issued document into the template's signed
+// status without an approval (ADR-0103): an ordinary status change, so the
+// document project's rules run on it as on a person's move (the etibarnamə
+// rule ticks the payment and the lease). actorID is who issued it (uuid.Nil:
+// the system, for a rule). The status must require no approval: once an
+// admin puts an approval on it, the approval decides and the document waits
+// for a person. It returns why it did not sign, or "".
+func signDirect(ctx context.Context, tx pgx.Tx, wsID, actorID uuid.UUID, t DocumentTemplate, item Item,
+	direct map[string]any) (string, error) {
+	// The admin who turned it on answers for every document signed so: once
+	// they are no longer an active admin, documents wait for a person.
+	if t.DirectSignBy == nil {
+		return "the template has no admin who turned on signing without approval", nil
+	}
+	var admin bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspace_members m JOIN users u ON u.id = m.user_id
+		WHERE m.workspace_id = $1 AND m.user_id = $2 AND u.is_active AND m.role IN ('admin', 'owner'))`,
+		wsID, *t.DirectSignBy).Scan(&admin); err != nil {
+		return "", err
+	}
+	if !admin {
+		return "the admin who turned on signing without approval is no longer an admin", nil
+	}
+	it, err := lockItemRow(ctx, tx, wsID, item.ProjectID, item.Number)
+	if err != nil {
+		return "", err
+	}
+	var to uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT s.id FROM statuses s
+		WHERE s.workflow_id = $1 AND s.id = ANY($2)
+		  AND NOT EXISTS (SELECT 1 FROM approval_policies ap WHERE ap.status_id = s.id)
+		ORDER BY s.position, s.id LIMIT 1`, it.workflow, t.SignedStatusIDs).Scan(&to)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "every signed status of the template requires approval in this workflow", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if it.status == to {
+		return "", nil
+	}
+	if err := checkTransition(ctx, tx, it.workflow, it.status, to); err != nil {
+		return "the workflow has no transition into the signed status", nil
+	}
+	direct["by"] = *t.DirectSignBy
+	upd := UpdateItemParams{WorkspaceID: wsID, ProjectID: item.ProjectID, Number: item.Number,
+		ActorID: actorID, Version: it.version, StatusID: opt.Of(to)}
+	if _, _, err := updateItemTx(ctx, tx, upd, checkedUpdate{}, map[string]any{"direct_sign": direct}); err != nil {
+		return "", err
+	}
+	return "", appendEvent(ctx, tx, wsID, uuid.Nil, "item", it.id, EventDocumentReady, map[string]any{
+		"template_id": t.ID, "template": t.Name, "direct_sign": direct,
 	})
 }
 

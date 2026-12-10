@@ -270,3 +270,18 @@ func TestAnniversaryTail(t *testing.T) {
 		t.Fatal("implausible ages must be 0")
 	}
 }
+
+// A document signed without approval (ADR-0103) says so; an automatically
+// approved one keeps its wording (ADR-0097).
+func TestRenderChatDocumentReady(t *testing.T) {
+	c := ChatContext{Item: &store.ItemLabel{Key: "ETB-5", ProjectKey: "ETB", Number: 5, Title: "Ad Soyad"}}
+	ev := store.Event{Action: store.EventDocumentReady, EntityType: "item", Source: "system", WorkspaceSlug: "acme",
+		Payload: payload(t, `{"template": "Etibarnamə", "direct_sign": {"template": "Etibarnamə"}}`)}
+	if got := RenderChat(ev, c); !strings.Contains(got, "təsdiqsiz imzalandı") {
+		t.Errorf("direct sign: %q", got)
+	}
+	ev.Payload = payload(t, `{"template": "Etibarnamə", "auto": {"rule": "R"}}`)
+	if got := RenderChat(ev, c); !strings.Contains(got, "avtomatik təsdiqləndi") {
+		t.Errorf("auto approve: %q", got)
+	}
+}
