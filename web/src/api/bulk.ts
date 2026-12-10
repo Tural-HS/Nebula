@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 
-import { api, ApiError, path } from "./client";
+import { api, ApiError, describeError, path } from "./client";
 import { keys, type ItemPatch } from "./hooks";
 import type { FieldValue, Item, ItemPage } from "./types";
 
@@ -23,6 +23,16 @@ export interface BulkItemError {
   code: string;
   message: string;
   field?: string;
+}
+
+/**
+ * The text people see for one failed item, in their language: the item's
+ * code is translated like any other error (describeError), and only a
+ * validation error keeps the server's detail, since only it knows which
+ * value was refused.
+ */
+export function bulkItemText(e: BulkItemError): string {
+  return describeError(e.code === "validation_failed" ? 422 : 409, e.code, e.message);
 }
 
 export interface BulkResult {

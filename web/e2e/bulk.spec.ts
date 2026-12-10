@@ -86,6 +86,8 @@ test.describe("bulk and inline editing", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId("bulk-errors")).toContainText("QA-2");
     await expect(dialog.getByTestId("bulk-errors")).not.toContainText("QA-1");
+    // The reason is in the person's language, not the server's English.
+    await expect(dialog.getByTestId("bulk-errors")).toContainText("Bu tapşırığı başqası dəyişdi");
     expect((await get(alice, seed.ws, 1)).assignee_id).toBeNull(); // all or nothing
   });
 

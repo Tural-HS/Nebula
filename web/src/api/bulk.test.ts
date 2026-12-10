@@ -1,10 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BulkFailedError, bulkErrors, postBulk } from "./bulk";
+import { terr } from "../i18n-errors";
+import { BulkFailedError, bulkErrors, bulkItemText, postBulk } from "./bulk";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("bulk client", () => {
+  it("shows a failed item in the person's language, not the server's English", () => {
+    const pending = bulkItemText({ number: 7, code: "approval_pending", message: "this item is waiting for approval; cancel the request before deleting it" });
+    expect(pending).toBe(terr.codes.approval_pending);
+    expect(pending).not.toContain("cancel the request before deleting");
+    expect(bulkItemText({ number: 2, code: "version_conflict", message: "stale" })).toBe(terr.codes.version_conflict);
+    // A validation error keeps the server's detail: only it knows the value it refused.
+    expect(bulkItemText({ number: 3, code: "validation_failed", message: "due_date: must be a date", field: "due_date" })).toContain("due_date: must be a date");
+  });
+
   it("reads per-item errors defensively", () => {
     expect(bulkErrors({ error: { items: [{ number: 3, code: "version_conflict", message: "stale" }, { number: "x" }, null] } })).toEqual([
       { number: 3, code: "version_conflict", message: "stale" },
