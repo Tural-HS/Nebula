@@ -77,6 +77,11 @@
   Elmar saxlamalıdır.
 - Sürücünün məlumatları sonradan dəyişsə, etibarnamə özü dəyişmir. Etibarnamə yaranan anda sürücünün məlumatları
   ona köçürülür. Yeni məlumatlar növbəti aylıq yeniləmədə gələcək.
-- Prod-da əlavə konfiq lazımdır: REY-dəki "Sürücü" tipində "Yalnız valideyn kartında" qutusunu işarələmək
-  (`PATCH /item-types/surucu {"card_only": true}`). Sürücü tipinin iş axınında ləğv statusu olmalıdır, yoxsa
-  "Çıxar" xəta göstərir.
+- Prod-da sürücü tipinin öz iş axını olmalıdır. Hazırda "Sürücü" tipi "Lizinq müqaviləsi" iş axınından istifadə edir.
+  O iş axını REY müqavilələri ilə ortaqdır və onda ləğv statusu yoxdur. Ora ləğv statusu əlavə etmək onu bütün
+  müqavilələrə də əlavə edərdi. Ona görə:
+  1. Yeni "Sürücü" iş axını yaradılır: Aktiv (todo) və Çıxarılıb (canceled).
+  2. `PATCH /item-types/surucu {"workflow_id": …}` ilə tip ona keçirilir. Tipin iş axını yalnız tipin heç bir
+     qeydi (silinmişlər də daxil) və həmin tip üçün sənəd şablonu olmayanda dəyişə bilər, yoxsa 422 qaytarılır.
+     Səbəbi: qeydlər və şablonlar köhnə iş axınının statuslarını saxlayır.
+  3. Tipdə "Yalnız valideyn kartında" qutusu işarələnir (`card_only: true`).
