@@ -21,7 +21,7 @@ export const tf = {
   link: "Bağlı layihə",
   linkNone: "— yoxdur —",
   linkMatch: "Uyğunlaşdırma sahəsi",
-  linkHint: "Bağlı layihədə eyni dəyərli kart(lar)ın ən çox neçə gün gecikdiyi @link_overdue ilə oxunur (gecikmə yoxdursa 0, kart yoxdursa boş). Məs. düstur: @link_overdue",
+  linkHint: "Bağlı layihədə eyni dəyərli kart(lar)ın indi ən çox neçə gün gecikdiyi @link_overdue ilə, bütün dövrlər üzrə gecikmə günlərinin cəmi (ödənişdən sonra azalmır) @link_late_total ilə oxunur (gecikmə yoxdursa 0, kart yoxdursa boş). Məs. düstur: @link_late_total",
   bands: "Rəng pillələri",
   bandsHint: "Yaşıl ≤ birinci hədd, sarı ≤ ikinci hədd, qırmızı ondan çox",
   bandGreen: "Yaşıl ən çox",

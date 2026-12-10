@@ -1,6 +1,6 @@
 # ADR-0089: Bağlı layihənin gecikməsi və rəng pillələri (risk sütunu)
 
-- Status: Qəbul edilib
+- Status: Qəbul edilib (2026-12-10: kumulyativ variant [ADR-0102](0102-cumulative-link-lateness.md) ilə əlavə olunub)
 - Tarix: 2026-12-08
 - Əsas: [ADR-0030](0030-formula-fields.md) (düstur sahələri), [ADR-0056](0056-copy-fields-action.md) (`nv_number` ilə uyğunlaşdırma), [ADR-0057](0057-overdue-bands.md) (gecikmə pillələri)
 
