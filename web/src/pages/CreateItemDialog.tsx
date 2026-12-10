@@ -27,14 +27,16 @@ export function CreateItemDialog({ ws, project, open, onClose, onCreated, defaul
 }) {
   return (
     <Dialog open={open} onClose={onClose} title={heading ?? t.newItem}>
-      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} titleLabel={titleLabel} />
+      <CreateItemForm ws={ws} project={project} onClose={onClose} onCreated={onCreated} defaultType={defaultType ?? "task"} withDue={withDue && parent === undefined} parent={parent} titleLabel={titleLabel} active={open} />
     </Dialog>
   );
 }
 
-function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent, titleLabel }: {
+function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue, parent, titleLabel, active }: {
   ws: string; project: string; onClose: () => void; onCreated: (item: Item) => void; defaultType: string; withDue: boolean;
   parent: number | undefined; titleLabel: string | undefined;
+  /** The dialog is open: only then are the project's holder types fetched. */
+  active: boolean;
 }) {
   const types = useItemTypes(ws);
   const members = useMembers(ws);
@@ -49,7 +51,7 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue,
   const [values, setValues] = useState<Record<string, FieldValue>>({});
   // A new lease is asked whether it has additional drivers (ADR-0099): the
   // project's documents have holders. They are created as its sub-items.
-  const holderTypes = useDocumentHolders(ws, project, parent === undefined);
+  const holderTypes = useDocumentHolders(ws, project, active && parent === undefined);
   const holderTypeKey = holderTypes.data?.[0]?.key;
   const holderType = types.data?.find((x) => x.key === holderTypeKey);
   const [withHolders, setWithHolders] = useState<boolean | null>(null);
