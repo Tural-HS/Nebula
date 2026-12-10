@@ -33,7 +33,7 @@ beforeEach(() => {
       calls.push({ method, url, body: init.body });
       if (url.endsWith("/document-holders")) return Promise.resolve(json({ holder_types: holderTypes }));
       if (url.endsWith("/item-types")) return Promise.resolve(json({ item_types: types }));
-      if (url.endsWith("/fields")) return Promise.resolve(json({ fields: [{ key: "phone", name: "Telefon", type: "text" }] }));
+      if (url.endsWith("/fields")) return Promise.resolve(json({ fields: [{ id: "f-phone", key: "phone", name: "Telefon", type: "text", options: {}, archived: false }] }));
       if (url.endsWith("/members")) return Promise.resolve(json({ members: [] }));
       if (method === "POST" && url.endsWith("/projects/REY/items")) {
         created++;
