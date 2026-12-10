@@ -38,6 +38,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Workspace üzrə SMTP ayarları (şifrələnmiş parol, server konfiqurasiyasına ehtiyat, SSRF qoruması, sınaq məktubu): [ADR-0038](docs/adr/0038-workspace-smtp-settings.md)
 - Sənədlərin ardıcıl nömrəsi (`{{doc_number}}`, ETL-1, ETL-2, …) və sürücü formunda yalnız sənədin çap etdiyi sahələr: [ADR-0101](docs/adr/0101-document-numbers.md)
 - Kumulyativ risk: ödəniş gecikmə tarixçəsini silmir (`@link_late_total`, dövr üzrə gecikmə günlərinin cəmi): [ADR-0102](docs/adr/0102-cumulative-link-lateness.md)
+- Sənədin təsdiqsiz imzalanması (şablonda `direct_sign`) və dialoqların fona kliklə bağlanması: [ADR-0103](docs/adr/0103-document-direct-sign.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

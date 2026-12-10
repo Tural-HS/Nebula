@@ -158,8 +158,9 @@ export function Avatar({ name, size = "sm" }: { name: string; size?: "sm" | "md"
 /**
  * Accessible modal built on the native <dialog> element (focus trap, Esc).
  * It never grows past the screen: long content scrolls inside it. A "sheet"
- * slides up from the bottom on phones (filters, options) and has its own
- * close button; on wider screens it is an ordinary centred dialog.
+ * slides up from the bottom on phones (filters, options); on wider screens
+ * it is an ordinary centred dialog. Every dialog closes with Esc, its close
+ * button, or a click on the backdrop around it.
  */
 export function Dialog({ open, onClose, title, children, variant = "dialog" }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; variant?: "dialog" | "sheet";
@@ -168,6 +169,11 @@ export function Dialog({ open, onClose, title, children, variant = "dialog" }: {
   // Unique per instance: dialogs stay mounted while closed, so a fixed id
   // made every dialog on a page take the first one's title as its name.
   const titleId = useId();
+  // A backdrop click closes the dialog: the <dialog> itself is the target only
+  // outside its content (the content fills it). Both the press and the release
+  // must land there, so selecting text inside and releasing outside does not
+  // close it.
+  const pressedOnBackdrop = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -179,6 +185,11 @@ export function Dialog({ open, onClose, title, children, variant = "dialog" }: {
     <dialog
       ref={ref}
       onClose={onClose}
+      onMouseDown={(e) => { pressedOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pressedOnBackdrop.current) e.currentTarget.close();
+        pressedOnBackdrop.current = false;
+      }}
       aria-labelledby={titleId}
       className={cn(
         "m-auto w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-xl bg-white p-0 text-zinc-900 shadow-2xl backdrop:bg-zinc-950/40 dark:bg-zinc-900 dark:text-zinc-100",
@@ -191,11 +202,9 @@ export function Dialog({ open, onClose, title, children, variant = "dialog" }: {
           <h2 id={titleId} className="text-base font-semibold">
             {title}
           </h2>
-          {sheet && (
-            <Button variant="ghost" className="-my-1.5 -mr-2" onClick={onClose}>
-              {t.close}
-            </Button>
-          )}
+          <Button variant="ghost" className="-my-1.5 -mr-2" onClick={onClose}>
+            {t.close}
+          </Button>
         </div>
         {open && children}
       </div>
