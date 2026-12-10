@@ -22,12 +22,13 @@ const item = (patch: Partial<Item> = {}): Item =>
   });
 
 const sourceInfo: DocumentInfo = {
-  templates: [{ id: "tpl", name: "Etibarnamə", project: "ETB", holder_type: "Sürücü", holder_type_key: "driver" }],
+  templates: [{ id: "tpl", name: "Etibarnamə", project: "ETB", holder_type: "Sürücü", holder_type_key: "driver",
+    holder_form_fields: ["dl_number"] }],
   holders: [
     { number: 8, key: "REY-8", title: "Sürücü İki", status: { id: "d1", name: "Aktiv", category: "todo" }, version: 2 },
     { number: 9, key: "REY-9", title: "Sürücü Üç", status: { id: "dx", name: "Ləğv", category: "canceled" }, version: 4 },
   ],
-  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false, holder: 8 }],
+  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false, holder: 8, doc_number: "ETL-3" }],
   document: null,
   pdf_enabled: false,
 };
@@ -35,7 +36,7 @@ const sourceInfo: DocumentInfo = {
 const docInfo = (signed: boolean, pdf = false): DocumentInfo => ({
   templates: [], holders: [], issued: [], pdf_enabled: pdf,
   document: { template_id: "tpl", template: "Etibarnamə", archived: false, source: "REY-7", holder: "REY-8", renewed_from: null,
-    renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval" },
+    renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval", doc_number: "ETL-5" },
 });
 
 let info: DocumentInfo = sourceInfo;
@@ -59,11 +60,15 @@ beforeEach(() => {
       calls.push({ method, url, body: init.body });
       if (method === "GET" && url.endsWith("/documents")) return Promise.resolve(json(info));
       if (method === "GET" && url.endsWith("/item-types")) {
-        return Promise.resolve(json({ item_types: [{ id: "t-d", key: "driver", name: "Sürücü", icon: null, workflow_id: "w", fields: [], card_only: true,
+        return Promise.resolve(json({ item_types: [{ id: "t-d", key: "driver", name: "Sürücü", icon: null, workflow_id: "w", card_only: true,
+          fields: [{ key: "phone", required: false, position: 1 }, { key: "dl_number", required: false, position: 2 }],
           statuses: [{ id: "d1", name: "Aktiv", category: "todo" }, { id: "dx", name: "Ləğv", category: "canceled" }] }] }));
       }
       if (method === "PATCH" && url.endsWith("/items/8")) return Promise.resolve(json(item({ key: "REY-8", number: 8, version: 3 })));
-      if (method === "GET" && url.endsWith("/fields")) return Promise.resolve(json({ fields: [{ key: "dl_number", name: "Vəsiqə №" }] }));
+      if (method === "GET" && url.endsWith("/fields")) return Promise.resolve(json({ fields: [
+        { id: "f1", key: "dl_number", name: "Vəsiqə №", type: "text", options: {}, archived: false },
+        { id: "f2", key: "phone", name: "Telefon", type: "text", options: {}, archived: false },
+      ] }));
       if (method === "GET" && url.endsWith("/documents/preview")) {
         return Promise.resolve(new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }), { status: 200, headers: { "Content-Type": "application/pdf" } }));
       }
@@ -126,6 +131,29 @@ describe("DocumentsSection", () => {
     expect(block.textContent).toContain(tdoc.validUntil("08.01.2027")); // driver 8's
     expect(block.textContent).toContain("Sürücü Üç");
     expect(screen.getAllByRole("button", { name: tdoc.remove }).length).toBe(1); // not for the cancelled driver
+  });
+
+  it("adding a driver asks only what the document prints: no phone (ADR-0101)", async () => {
+    info = sourceInfo;
+    setup(item());
+    const block = await screen.findByTestId("drivers-block");
+    await waitFor(() => { expect(calls.some((c) => c.url.endsWith("/fields"))).toBe(true); });
+    fireEvent.click(within(block).getByRole("button", { name: tdoc.addDriver }));
+    await screen.findByLabelText("Vəsiqə №");
+    expect(screen.getByLabelText(tdoc.driverName)).toBeTruthy();
+    expect(screen.queryByLabelText("Telefon")).toBeNull();
+  });
+
+  it("shows the document numbers given at issue", async () => {
+    info = sourceInfo;
+    setup(item());
+    const block = await screen.findByTestId("drivers-block");
+    expect(block.textContent).toContain(tdoc.numberShort("ETL-3"));
+    cleanup();
+    info = docInfo(false);
+    setup(item({ key: "ETB-1", number: 1 }));
+    await screen.findByText("ETL-5");
+    expect(screen.getByText(tdoc.docNumber)).toBeTruthy();
   });
 
   it("removing a driver asks first, then moves them to the cancelled status", async () => {

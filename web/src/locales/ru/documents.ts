@@ -45,6 +45,8 @@ export const tdoc = {
   removed: "Водитель убран",
   noCanceled: "В процессе этого типа нет статуса отмены",
   driverName: "ФИО",
+  docNumber: "Номер документа",
+  numberShort: (n: string) => `№ ${n}`,
   addDriver: "+ Добавить водителя",
   askHolders: (n: string) => `Будет дополнительный ${n}?`,
   answerNo: "Нет",

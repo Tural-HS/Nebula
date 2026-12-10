@@ -45,6 +45,8 @@ export const tdoc = {
   removed: "Sürücü çıkarıldı",
   noCanceled: "Bu türün iş akışında iptal durumu yok",
   driverName: "Ad soyad",
+  docNumber: "Belge no.",
+  numberShort: (n: string) => `No. ${n}`,
   addDriver: "+ Sürücü ekle",
   askHolders: (n: string) => `Ek ${n} olacak mı?`,
   answerNo: "Hayır",

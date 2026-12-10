@@ -36,6 +36,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Nebula brendli Keycloak giriş səhifəsi (`keycloak.v2` üzərində yalnız CSS, açıq/tünd): [ADR-0036](docs/adr/0036-keycloak-login-theme.md)
 - Ana səhifə "Mənim işlərim" (bütün workspace-lər üzrə sayğaclar, diqqət siyahısı, workspace kartları): [ADR-0037](docs/adr/0037-home-page.md)
 - Workspace üzrə SMTP ayarları (şifrələnmiş parol, server konfiqurasiyasına ehtiyat, SSRF qoruması, sınaq məktubu): [ADR-0038](docs/adr/0038-workspace-smtp-settings.md)
+- Sənədlərin ardıcıl nömrəsi (`{{doc_number}}`, ETL-1, ETL-2, …) və sürücü formunda yalnız sənədin çap etdiyi sahələr: [ADR-0101](docs/adr/0101-document-numbers.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

@@ -45,6 +45,8 @@ export const tdoc = {
   removed: "Driver removed",
   noCanceled: "This type's workflow has no cancelled status",
   driverName: "Full name",
+  docNumber: "Document no.",
+  numberShort: (n: string) => `No. ${n}`,
   addDriver: "+ Add driver",
   askHolders: (n: string) => `Will there be an additional ${n}?`,
   answerNo: "No",
