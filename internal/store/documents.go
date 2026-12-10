@@ -67,15 +67,19 @@ type DocumentTemplate struct {
 	UploadedStatusID *uuid.UUID  `json:"uploaded_status_id"`
 	// OutputName names rendered documents, with placeholders; "" keeps the
 	// default "<template> <key> (<kind>)".
-	OutputName   string                    `json:"output_name"`
-	FileName     string                    `json:"file_name"`
-	SizeBytes    int64                     `json:"size_bytes"`
-	SHA256       string                    `json:"sha256"`
-	Placeholders []doctemplate.Placeholder `json:"placeholders"`
-	Signatures   int                       `json:"signatures"`
-	Archived     bool                      `json:"archived"`
-	CreatedAt    time.Time                 `json:"created_at"`
-	UpdatedAt    time.Time                 `json:"updated_at"`
+	OutputName string `json:"output_name"`
+	// AutoApprove: documents are approved as they are issued, on behalf of
+	// AutoApprovedBy, the admin who turned it on (ADR-0100).
+	AutoApprove    bool                      `json:"auto_approve"`
+	AutoApprovedBy *uuid.UUID                `json:"auto_approved_by"`
+	FileName       string                    `json:"file_name"`
+	SizeBytes      int64                     `json:"size_bytes"`
+	SHA256         string                    `json:"sha256"`
+	Placeholders   []doctemplate.Placeholder `json:"placeholders"`
+	Signatures     int                       `json:"signatures"`
+	Archived       bool                      `json:"archived"`
+	CreatedAt      time.Time                 `json:"created_at"`
+	UpdatedAt      time.Time                 `json:"updated_at"`
 
 	projectID   uuid.UUID
 	sourceID    *uuid.UUID
@@ -87,7 +91,8 @@ type DocumentTemplate struct {
 func (t DocumentTemplate) input() DocumentTemplateInput {
 	in := DocumentTemplateInput{Name: t.Name, Project: t.ProjectKey, TypeKey: t.TypeKey, CopyFields: t.CopyFields,
 		HolderTypeKey: t.HolderTypeKey, HolderFields: t.HolderFields, StartField: t.StartField, EndField: t.EndField,
-		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID, OutputName: t.OutputName}
+		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID, OutputName: t.OutputName,
+		AutoApprove: t.AutoApprove}
 	if t.SourceProjectKey != nil {
 		in.SourceProject = *t.SourceProjectKey
 	}
@@ -115,6 +120,9 @@ type DocumentTemplateInput struct {
 	// OutputName: the file name of rendered documents, e.g.
 	// "{{title | upper}} - EETL {{field.phone | phone_local}}" ("" = default).
 	OutputName string `json:"output_name"`
+	// AutoApprove: approve each document as it is issued (ADR-0100). The
+	// server records the admin who turns it on; a client cannot name one.
+	AutoApprove bool `json:"auto_approve"`
 }
 
 // DocumentTemplateFile is a stored, parsed .docx.
@@ -128,7 +136,7 @@ type DocumentTemplateFile struct {
 }
 
 const templateSelect = `SELECT t.id, t.name, p.key, sp.key, t.type_key, t.copy_fields, t.holder_type_key, t.holder_fields,
-	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.file_name, t.size_bytes, t.sha256, t.placeholders,
+	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.auto_approve, t.auto_approved_by, t.file_name, t.size_bytes, t.sha256, t.placeholders,
 	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.project_id, t.source_project_id, t.storage_key, t.workspace_id
 	FROM document_templates t
 	JOIN projects p ON p.id = t.project_id
@@ -138,7 +146,7 @@ func scanTemplate(row pgx.Row) (DocumentTemplate, error) {
 	var t DocumentTemplate
 	var sum []byte
 	err := row.Scan(&t.ID, &t.Name, &t.ProjectKey, &t.SourceProjectKey, &t.TypeKey, &t.CopyFields, &t.HolderTypeKey,
-		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.FileName, &t.SizeBytes, &sum,
+		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.AutoApprove, &t.AutoApprovedBy, &t.FileName, &t.SizeBytes, &sum,
 		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.projectID, &t.sourceID, &t.storageKey, &t.workspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
@@ -371,6 +379,13 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 			return c, invalid("signed_status_ids", "signed documents cannot use formula fields: %s", strings.Join(computed, ", "))
 		}
 	}
+	if in.AutoApprove {
+		// Automatic approval stands in for the approval behind the
+		// signature, so there must be one to stand in for (ADR-0100).
+		if len(c.signedStatusesSorted) == 0 {
+			return c, invalid("auto_approve", "needs a signed status")
+		}
+	}
 	// Omitted lists are empty, never NULL: the columns are NOT NULL arrays.
 	in.CopyFields = nonNilSlice(in.CopyFields)
 	in.HolderFields = nonNilSlice(in.HolderFields)
@@ -489,7 +504,7 @@ func templatePayload(c templateConfig, f *DocumentTemplateFile) map[string]any {
 		"type_key": c.in.TypeKey, "copy_fields": c.in.CopyFields, "holder_type_key": c.in.HolderTypeKey,
 		"holder_fields": c.in.HolderFields, "start_field": c.in.StartField, "end_field": c.in.EndField,
 		"valid_months": c.in.ValidMonths, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID,
-		"output_name": c.in.OutputName}
+		"output_name": c.in.OutputName, "auto_approve": c.in.AutoApprove}
 	if f != nil {
 		p["file_name"], p["size_bytes"], p["sha256"], p["signatures"] = f.Name, f.Size, hex.EncodeToString(f.SHA256), f.Signatures
 	}
@@ -523,11 +538,12 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.U
 		placeholders, _ := json.Marshal(f.Placeholders)
 		if _, err := tx.Exec(ctx, `INSERT INTO document_templates (id, workspace_id, project_id, source_project_id, name, type_key,
 				copy_fields, holder_type_key, holder_fields, start_field, end_field, valid_months, signed_status_ids, file_name,
-				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id, output_name)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22)`,
+				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id, output_name,
+				auto_approve, auto_approved_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22, $23, $24)`,
 			id, wsID, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
 			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, name, f.StorageKey, f.Size, f.SHA256,
-			placeholders, f.Signatures, actorID, c.in.UploadedStatusID, c.in.OutputName); err != nil {
+			placeholders, f.Signatures, actorID, c.in.UploadedStatusID, c.in.OutputName, c.in.AutoApprove, autoApprover(false, nil, c.in.AutoApprove, actorID)); err != nil {
 			return err
 		}
 		// The blob now belongs to a row: it must not be purged.
@@ -541,6 +557,20 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.U
 		return err
 	})
 	return out, err
+}
+
+// autoApprover is who answers for a template's automatic approvals: the
+// admin who turns it on. Other edits while it stays on keep that admin (an
+// edit is not a new consent to sign); turning it off clears it.
+func autoApprover(wasOn bool, was *uuid.UUID, on bool, actorID uuid.UUID) *uuid.UUID {
+	switch {
+	case !on:
+		return nil
+	case wasOn && was != nil:
+		return was
+	default:
+		return &actorID
+	}
 }
 
 // UpdateDocumentTemplate changes a template's settings. The stored file's
@@ -558,9 +588,11 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uu
 		}
 		if _, err := tx.Exec(ctx, `UPDATE document_templates SET project_id = $2, source_project_id = $3, name = $4, type_key = $5,
 				copy_fields = $6, holder_type_key = $7, holder_fields = $8, start_field = $9, end_field = $10, valid_months = $11,
-				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, output_name = $15, updated_at = now() WHERE id = $1`,
+				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, output_name = $15,
+				auto_approve = $16, auto_approved_by = $17, updated_at = now() WHERE id = $1`,
 			id, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
-			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID, c.in.OutputName); err != nil {
+			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID, c.in.OutputName,
+			c.in.AutoApprove, autoApprover(cur.AutoApprove, cur.AutoApprovedBy, c.in.AutoApprove, actorID)); err != nil {
 			return err
 		}
 		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.updated", templatePayload(c, nil)); err != nil {
@@ -826,8 +858,10 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 		if err != nil {
 			return err
 		}
-		item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, today, nil)
-		return err
+		if item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, today, nil); err != nil {
+			return err
+		}
+		return templateAutoApprove(ctx, tx, p.WorkspaceID, t, &item)
 	})
 	return item, err
 }
@@ -911,8 +945,10 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 				}
 			}
 		}
-		item, err = issueTx(ctx, tx, wsID, actor, t, src, holder, start, &oldID)
-		return err
+		if item, err = issueTx(ctx, tx, wsID, actor, t, src, holder, start, &oldID); err != nil {
+			return err
+		}
+		return templateAutoApprove(ctx, tx, wsID, t, &item)
 	})
 	return item, err
 }
