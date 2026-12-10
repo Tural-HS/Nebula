@@ -47,7 +47,7 @@ const (
 type FormulaOptions struct {
 	Expression string       `json:"expression"`
 	Scale      *int         `json:"scale,omitempty"` // decimals of a number result (0..10)
-	Link       *FormulaLink `json:"link,omitempty"`  // ADR-0089: the project @link_overdue reads
+	Link       *FormulaLink `json:"link,omitempty"`  // ADR-0089: the project the link built-ins read
 	Bands      []float64    `json:"bands,omitempty"` // ADR-0089: [green max, yellow max] of a number result
 	ResultType string       `json:"result_type"`     // number, date or boolean
 	Refs       []string     `json:"refs"`            // field keys and built-ins used
@@ -85,6 +85,17 @@ type FormulaInput struct {
 // everywhere else: a due date before the workspace's today and a status that
 // is not done or cancelled.
 const LinkOverdueRef = "@link_overdue"
+
+// LinkLateTotalRef is the cumulative built-in of a linked formula
+// (ADR-0102): the days late of every period of the linked items, summed.
+// A period that ended late (paid late, or given its next due date by the
+// monthly cycle while late) keeps its days in item_late_periods, so paying never lowers the value;
+// the current period adds its overdue days while it is open. Empty exactly
+// when @link_overdue is.
+const LinkLateTotalRef = "@link_late_total"
+
+// isLinkRef says whether ref is a built-in that reads the linked project.
+func isLinkRef(ref string) bool { return ref == LinkOverdueRef || ref == LinkLateTotalRef }
 
 // maxBand bounds band limits: a day count, not an amount.
 const maxBand = 1e6
@@ -148,20 +159,20 @@ func plainFormulaType(t string) (formula.Type, bool) {
 }
 
 // formulaResolver resolves references against defs for the formula self;
-// linked says whether it has a link (only then is @link_overdue known).
+// linked says whether it has a link (only then are the link built-ins known).
 func formulaResolver(defs map[string]formulaDef, self string, linked bool) formula.Resolver {
 	return func(ref string) (formula.Type, error) {
 		if ref == formula.DueDateRef {
 			return formula.TypeDate, nil
 		}
-		if ref == LinkOverdueRef {
+		if isLinkRef(ref) {
 			if !linked {
-				return 0, fmt.Errorf("%s needs a linked project (options.formula.link)", LinkOverdueRef)
+				return 0, fmt.Errorf("%s needs a linked project (options.formula.link)", ref)
 			}
 			return formula.TypeNumber, nil
 		}
 		if strings.HasPrefix(ref, "@") {
-			return 0, fmt.Errorf("unknown field %q (built-in fields: %s, %s)", ref, formula.DueDateRef, LinkOverdueRef)
+			return 0, fmt.Errorf("unknown field %q (built-in fields: %s, %s, %s)", ref, formula.DueDateRef, LinkOverdueRef, LinkLateTotalRef)
 		}
 		if ref == self {
 			return 0, errors.New("a formula cannot use its own value")
@@ -214,9 +225,9 @@ func compileFormulaDef(ctx context.Context, q querier, wsID uuid.UUID, defs map[
 		return nil, nil, err
 	}
 	// A linked value changes with the date (overdue days) like today().
-	usesLink := slices.Contains(prog.Refs, LinkOverdueRef)
+	usesLink := slices.ContainsFunc(prog.Refs, isLinkRef)
 	if link != nil && !usesLink {
-		return nil, nil, invalid("options.formula.link", "the expression does not use %s; remove the link or use it", LinkOverdueRef)
+		return nil, nil, invalid("options.formula.link", "the expression does not use %s or %s; remove the link or use one", LinkOverdueRef, LinkLateTotalRef)
 	}
 	out := &FormulaOptions{Expression: expr, Link: link, ResultType: prog.Result.String(), Refs: prog.Refs,
 		Volatile: prog.Volatile || usesLink, Calendar: prog.Calendar}
@@ -380,7 +391,7 @@ type formulaSet struct {
 	today              time.Time
 	cal                *recur.Calendar
 	needCal, calLoaded bool
-	linked             map[string]formula.Value // @link_overdue by project, match and value
+	linked             map[string]linkValues // link built-ins by project, match and value
 }
 
 // loadFormulaSet compiles the active formulas. With lock, it share-locks the
@@ -506,13 +517,13 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 		out = map[string]any{}
 	}
 	computed := make(map[string]formula.Value, len(fs.list))
-	var linked formula.Value // @link_overdue of the formula being computed
+	var linked linkValues // the link built-ins of the formula being computed
 	env := formula.Env{
 		Today:    fs.today,
 		Workdays: fs.cal.WorkdaysBetween,
 		Ref: func(ref string) formula.Value {
-			if ref == LinkOverdueRef {
-				return linked
+			if isLinkRef(ref) {
+				return linked.ref(ref)
 			}
 			t := fs.types[ref]
 			if ref == formula.DueDateRef {
@@ -528,9 +539,9 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 		},
 	}
 	for _, c := range fs.list {
-		linked = formula.Null(formula.TypeNumber)
+		linked = noLinkValues
 		if c.link != nil {
-			v, err := fs.linkOverdue(ctx, q, c.link, fields)
+			v, err := fs.linkValues(ctx, q, c.link, fields)
 			if err != nil {
 				return nil, err
 			}
@@ -549,37 +560,67 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 	return out, nil
 }
 
-// linkOverdue computes @link_overdue for an item with fields: the most days a
-// live item of the linked project with the same match value is overdue. One
-// indexed query per distinct value (items_fields_idx), memoized for the set.
-func (fs *formulaSet) linkOverdue(ctx context.Context, q querier, l *FormulaLink, fields map[string]any) (formula.Value, error) {
+// linkValues is what the link built-ins read for one match value.
+type linkValues struct {
+	overdue, total formula.Value // @link_overdue, @link_late_total
+}
+
+var noLinkValues = linkValues{overdue: formula.Null(formula.TypeNumber), total: formula.Null(formula.TypeNumber)}
+
+func (lv linkValues) ref(ref string) formula.Value {
+	if ref == LinkLateTotalRef {
+		return lv.total
+	}
+	return lv.overdue
+}
+
+// linkValuesSQL computes, over the live items of project $1 whose fields
+// contain $2, as of the local day $3: how many there are, the most days one
+// is overdue now (@link_overdue), and the days late of all their periods
+// (@link_late_total). A period ended late is in item_late_periods; the
+// current one counts its overdue days now, or its recorded days if it was
+// already recorded (paid late and not yet given its next due date, or
+// reopened: the larger of both).
+const linkValuesSQL = `SELECT count(*), max(x.cur), sum(GREATEST(x.cur, COALESCE(x.same, 0)) + COALESCE(x.past, 0))
+	FROM (SELECT CASE WHEN s.category IN ('todo', 'in_progress') AND i.due_date < $3 THEN $3 - i.due_date ELSE 0 END AS cur,
+			(SELECT l.days_late FROM item_late_periods l WHERE l.item_id = i.id AND l.due_date = i.due_date) AS same,
+			(SELECT sum(l.days_late) FROM item_late_periods l
+				WHERE l.item_id = i.id AND l.due_date IS DISTINCT FROM i.due_date) AS past
+		FROM items i JOIN statuses s ON s.id = i.status_id
+		WHERE i.workspace_id = $4 AND i.project_id = $1 AND i.deleted_at IS NULL AND i.fields @> $2::jsonb) x`
+
+// linkValues computes the link built-ins for an item with fields. One
+// indexed query per distinct value (items_fields_idx, item_late_periods'
+// primary key), memoized for the set.
+func (fs *formulaSet) linkValues(ctx context.Context, q querier, l *FormulaLink, fields map[string]any) (linkValues, error) {
 	v, ok := fields[l.Match]
 	if s, isStr := v.(string); !ok || v == nil || (isStr && strings.TrimSpace(s) == "") {
-		return formula.Null(formula.TypeNumber), nil
+		return noLinkValues, nil
 	}
 	probe, err := json.Marshal(map[string]any{l.Match: v})
 	if err != nil {
-		return formula.Value{}, err
+		return linkValues{}, err
 	}
 	memo := l.ProjectID.String() + "\x00" + string(probe)
 	if got, ok := fs.linked[memo]; ok {
 		return got, nil
 	}
 	var n int
-	var days *int
-	if err := q.QueryRow(ctx, `SELECT count(*), max(CASE WHEN s.category IN ('todo', 'in_progress') AND i.due_date < $3
-				THEN $3 - i.due_date ELSE 0 END)
-		FROM items i JOIN statuses s ON s.id = i.status_id
-		WHERE i.workspace_id = $4 AND i.project_id = $1 AND i.deleted_at IS NULL AND i.fields @> $2::jsonb`,
-		l.ProjectID, string(probe), fs.today, fs.wsID).Scan(&n, &days); err != nil {
-		return formula.Value{}, err
+	var days, total *int64
+	if err := q.QueryRow(ctx, linkValuesSQL, l.ProjectID, string(probe), fs.today, fs.wsID).Scan(&n, &days, &total); err != nil {
+		return linkValues{}, err
 	}
-	out := formula.Null(formula.TypeNumber)
+	out := noLinkValues
 	if n > 0 && days != nil {
-		out = formula.FromJSON(formula.TypeNumber, float64(*days))
+		out.overdue = formula.FromJSON(formula.TypeNumber, float64(*days))
+		t := int64(0)
+		if total != nil {
+			t = *total
+		}
+		out.total = formula.FromJSON(formula.TypeNumber, float64(t))
 	}
 	if fs.linked == nil {
-		fs.linked = map[string]formula.Value{}
+		fs.linked = map[string]linkValues{}
 	}
 	fs.linked[memo] = out
 	return out, nil
@@ -885,9 +926,9 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 		scale = *opts.Scale
 	}
 	types := fs.types
-	linked := formula.Null(formula.TypeNumber)
+	linked := noLinkValues
 	if opts.Link != nil {
-		if linked, err = fs.linkOverdue(ctx, s.pool, opts.Link, fields); err != nil {
+		if linked, err = fs.linkValues(ctx, s.pool, opts.Link, fields); err != nil {
 			return FormulaPreview{}, err
 		}
 	}
@@ -895,8 +936,8 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 		Today:    fs.today,
 		Workdays: fs.cal.WorkdaysBetween,
 		Ref: func(ref string) formula.Value {
-			if ref == LinkOverdueRef {
-				return linked
+			if isLinkRef(ref) {
+				return linked.ref(ref)
 			}
 			t, ok := types[ref]
 			if !ok {

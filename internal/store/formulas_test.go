@@ -77,3 +77,30 @@ func TestSameStoredValue(t *testing.T) {
 		}
 	}
 }
+
+// The link built-ins (ADR-0089, ADR-0102) are numbers, known only to a
+// linked formula, and read the value of their own name.
+func TestLinkBuiltins(t *testing.T) {
+	defs := map[string]formulaDef{}
+	for _, ref := range []string{LinkOverdueRef, LinkLateTotalRef} {
+		if !isLinkRef(ref) {
+			t.Errorf("%s is not a link built-in", ref)
+		}
+		if typ, err := formulaResolver(defs, "risk", true)(ref); err != nil || typ != formula.TypeNumber {
+			t.Errorf("%s linked: %v %v", ref, typ, err)
+		}
+		if _, err := formulaResolver(defs, "risk", false)(ref); err == nil || !strings.Contains(err.Error(), ref) {
+			t.Errorf("%s without a link: %v", ref, err)
+		}
+	}
+	if isLinkRef(formula.DueDateRef) || isLinkRef("@link") {
+		t.Error("not link built-ins")
+	}
+	lv := linkValues{overdue: formula.FromJSON(formula.TypeNumber, 2.0), total: formula.FromJSON(formula.TypeNumber, 14.0)}
+	if lv.ref(LinkOverdueRef).JSON(0) != lv.overdue.JSON(0) || lv.ref(LinkLateTotalRef).JSON(0) != lv.total.JSON(0) {
+		t.Error("ref reads the wrong value")
+	}
+	if !noLinkValues.overdue.Null || !noLinkValues.total.Null {
+		t.Error("no link values must be empty")
+	}
+}

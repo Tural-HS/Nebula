@@ -201,6 +201,16 @@ func TestCycleDueDatesDailyStep(t *testing.T) {
 	if n := e.countEvents(`action = 'item.updated' AND payload->'cycle'->>'roll' = 'true'`); n != 1 {
 		t.Fatalf("roll events: %d", n)
 	}
+	// The roll ended the late month (ADR-0102): its days are frozen, and
+	// only that period is recorded (the fill and field edits record nothing).
+	wantDays := int(today.Sub(thisMonth.AddDate(0, -1, 11)).Hours() / 24)
+	if n := e.count(`SELECT count(*) FROM item_late_periods`); n != 1 {
+		t.Fatalf("late periods: %d", n)
+	}
+	if n := e.count(`SELECT l.days_late FROM item_late_periods l JOIN items i ON i.id = l.item_id
+		WHERE i.number = 2 AND l.due_date = $1::date`, lateDue); n != wantDays {
+		t.Fatalf("days late of the rolled month: %d, want %d", n, wantDays)
+	}
 	if n, err := e.st.EmitCycleDueDates(ctx, now); err != nil || n != 0 {
 		t.Fatalf("roll repeated: n=%d err=%v", n, err)
 	}

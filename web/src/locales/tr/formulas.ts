@@ -22,7 +22,7 @@ export const tf = {
   link: "Bağlı proje",
   linkNone: "— yok —",
   linkMatch: "Eşleştirme alanı",
-  linkHint: "@link_overdue, bağlı projede aynı değere sahip kart(lar)ın en fazla kaç gün geciktiğini okur (gecikme yoksa 0, kart yoksa boş). Örn. formül: @link_overdue",
+  linkHint: "@link_overdue, bağlı projede aynı değere sahip kart(lar)ın şu an en fazla kaç gün geciktiğini; @link_late_total ise tüm dönemlerdeki gecikme günlerinin toplamını (ödeme ile azalmaz) okur (gecikme yoksa 0, kart yoksa boş). Örn. formül: @link_late_total",
   bands: "Renk kademeleri",
   bandsHint: "Yeşil ≤ ilk sınır, sarı ≤ ikinci sınır, kırmızı üstü",
   bandGreen: "Yeşil en fazla",

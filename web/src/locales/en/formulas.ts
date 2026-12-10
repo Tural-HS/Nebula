@@ -23,7 +23,7 @@ export const tf = {
   link: "Linked project",
   linkNone: "— none —",
   linkMatch: "Match field",
-  linkHint: "@link_overdue reads the most days any card with the same value in the linked project is overdue (0 when none is, empty when there is no card). E.g. formula: @link_overdue",
+  linkHint: "@link_overdue reads the most days any card with the same value in the linked project is overdue now; @link_late_total reads the days late of all their periods, summed (paying does not lower it). 0 when none is late, empty when there is no card. E.g. formula: @link_late_total",
   bands: "Colour bands",
   bandsHint: "Green ≤ first limit, yellow ≤ second limit, red above it",
   bandGreen: "Green up to",

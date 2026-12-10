@@ -115,7 +115,17 @@ func applyCycleUpdate(ctx context.Context, tx pgx.Tx, u UpdateItemParams, in che
 	if err != nil {
 		return false, nil, err
 	}
+	// Marks the write as the cycle's: a late open item given its next due
+	// date here ends its period late (item_late_periods, ADR-0102); a due
+	// date edited by hand does not. Transaction-local; reset below.
+	if _, err := sp.Exec(ctx, `SELECT set_config('nebula.cycle_write', 'on', true)`); err != nil {
+		_ = sp.Rollback(ctx)
+		return false, nil, err
+	}
 	_, changed, err = updateItemTx(ctx, sp, u, in, extra)
+	if err == nil {
+		_, err = sp.Exec(ctx, `SELECT set_config('nebula.cycle_write', 'off', true)`)
+	}
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		be, ok := bulkItemError(u.Number, err)
