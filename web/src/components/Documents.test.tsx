@@ -49,6 +49,9 @@ beforeEach(() => {
   // jsdom has no object URLs.
   URL.createObjectURL = vi.fn(() => "blob:preview");
   URL.revokeObjectURL = vi.fn();
+  // jsdom has no modal dialogs (the confirmation).
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.open = false; };
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit = {}) => {
@@ -181,11 +184,15 @@ describe("DocumentsSection", () => {
   it("on a lease: an approved document is exported signed, as DOCX or PDF", async () => {
     info = { ...sourceInfo, pdf_enabled: true, issued: sourceInfo.issued.map((d) => ({ ...d, signed_allowed: true })) };
     setup(item());
-    fireEvent.click(await screen.findByRole("button", { name: tdoc.downloadSigned("ETB-1", "PDF") }));
+    // Driver 8's row and the issued list both offer it.
+    await waitFor(() => { expect(screen.getAllByRole("button", { name: tdoc.downloadSigned("ETB-1", "PDF") }).length).toBe(2); });
+    const [pdfButton] = screen.getAllByRole("button", { name: tdoc.downloadSigned("ETB-1", "PDF") });
+    if (!pdfButton) throw new Error("no PDF button");
+    fireEvent.click(pdfButton);
     await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/projects/ETB/items/1/documents/render"))).toBe(true); });
     const post = calls.find((c) => c.url.endsWith("/projects/ETB/items/1/documents/render"));
     expect(JSON.parse(String(post?.body))).toEqual({ signed: true, format: "pdf" });
-    expect(screen.getByRole("button", { name: tdoc.downloadSigned("ETB-1", "DOCX") })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: tdoc.downloadSigned("ETB-1", "DOCX") }).length).toBe(2);
   });
 
   it("on a lease: documents not yet approved have no signed export", async () => {

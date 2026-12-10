@@ -318,7 +318,7 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	if len(in.SignedStatusIDs) > 10 {
 		return c, invalid("signed_status_ids", "at most 10 statuses")
 	}
-	c.signedStatusesSorted = slices.Clone(in.SignedStatusIDs)
+	c.signedStatusesSorted = append([]uuid.UUID{}, in.SignedStatusIDs...)
 	slices.SortFunc(c.signedStatusesSorted, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	c.signedStatusesSorted = slices.Compact(c.signedStatusesSorted)
 	for _, id := range c.signedStatusesSorted {
@@ -371,6 +371,9 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 			return c, invalid("signed_status_ids", "signed documents cannot use formula fields: %s", strings.Join(computed, ", "))
 		}
 	}
+	// Omitted lists are empty, never NULL: the columns are NOT NULL arrays.
+	in.CopyFields = nonNilSlice(in.CopyFields)
+	in.HolderFields = nonNilSlice(in.HolderFields)
 	c.in = in
 	return c, nil
 }
