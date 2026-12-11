@@ -31,6 +31,11 @@ export const tc = {
   today: "Today",
   loadMore: "Load more",
   dragHint: "Press Space to pick up, arrow keys to move, Space to drop",
+  tickedOn: (name: string, date: string) => `${name}: ${date}`,
+  tickedOnRel: (name: string, date: string, rel: string) => `${name}: ${date} · ${rel}`,
+  tickedEarly: (n: number) => `${String(n)} ${plural("en", n, { one: "day", other: "days" })} early`,
+  tickedLate: (n: number) => `${String(n)} ${plural("en", n, { one: "day", other: "days" })} late`,
+  tickedOnTime: "on time",
 
   select: (key: string) => `Select ${key}`,
   selectAll: "Select all",

@@ -8,6 +8,7 @@ import { MoneyEditor } from "../components/MoneyEditor";
 import { Button, Dialog, Input, Select, Textarea } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
+import { tickedTitle } from "../lib/cardChips";
 import { overdueOn } from "../lib/calendar";
 import { canAddChoice, draftOf, parseDraft, type InlineEdit, type InlineKind } from "../lib/inline";
 import { fieldKey, isFieldColumn } from "../lib/views";
@@ -429,6 +430,8 @@ function BooleanToggle({ item, col, label, edit }: { item: Item; col: string; la
   const key = fieldKey(col);
   const raw = item.fields[key];
   const on = raw === true;
+  // When it was ticked, from the audit log (ADR-0105).
+  const ticked = on ? tickedTitle(item, key, label) : undefined;
   const set = (base: Item, value: boolean | null) => {
     edit.commit(base, { fields: { [key]: value } }, { ...base, fields: { ...base.fields, [key]: value } });
   };
@@ -438,7 +441,7 @@ function BooleanToggle({ item, col, label, edit }: { item: Item; col: string; la
       role="checkbox"
       aria-checked={on}
       aria-label={`${label}, ${item.key}`}
-      title={tc.edit(label, item.key)}
+      title={ticked ? `${ticked}\n${tc.edit(label, item.key)}` : tc.edit(label, item.key)}
       onClick={() => {
         const prev = typeof raw === "boolean" ? raw : null;
         set(item, !on);

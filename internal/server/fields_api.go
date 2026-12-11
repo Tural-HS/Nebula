@@ -38,6 +38,8 @@ type fieldOptionsBody struct {
 	Unit    *string              `json:"unit"`
 	// MemberChoices: select and multi_select only (ADR-0090).
 	MemberChoices *bool `json:"member_choices"`
+	// CardBadge: boolean only (ADR-0105).
+	CardBadge *bool `json:"card_badge"`
 }
 
 func (a *api) listFields(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +65,7 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 	var formula *store.FormulaInput
 	var money *store.MoneyInput
 	var unit *string
-	var memberChoices *bool
+	var memberChoices, cardBadge *bool
 	if body.Options != nil {
 		money = body.Options.Money
 		unit = body.Options.Unit
@@ -72,12 +74,13 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 		}
 		formula = body.Options.Formula
 		memberChoices = body.Options.MemberChoices
+		cardBadge = body.Options.CardBadge
 	}
 	ws := workspaceFrom(r)
 	f, err := a.store.CreateField(r.Context(), store.CreateFieldParams{
 		WorkspaceID: ws.ID, ActorID: principal(r).UserID,
 		Key: body.Key, Name: body.Name, Type: body.Type, Choices: choices, Formula: formula, Money: money, Unit: unit,
-		MemberChoices: memberChoices,
+		MemberChoices: memberChoices, CardBadge: cardBadge,
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -117,6 +120,7 @@ func (a *api) updateField(w http.ResponseWriter, r *http.Request) {
 		p.Money = body.Options.Money
 		p.Unit = body.Options.Unit
 		p.MemberChoices = body.Options.MemberChoices
+		p.CardBadge = body.Options.CardBadge
 	}
 	f, err := a.store.UpdateField(r.Context(), p)
 	if err != nil {

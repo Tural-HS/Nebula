@@ -112,7 +112,7 @@ export interface FieldDefinition {
   name: string;
   type: FieldType;
   /** unit: number fields only, a display suffix such as "₼". */
-  options: { choices?: Choice[]; formula?: FormulaOptions; money?: MoneyOptions; unit?: string; /** Members may add choices while editing (ADR-0090). */ member_choices?: boolean };
+  options: { choices?: Choice[]; formula?: FormulaOptions; money?: MoneyOptions; unit?: string; /** Members may add choices while editing (ADR-0090). */ member_choices?: boolean; /** Yes/no fields: a green badge on calendar cards while ticked (ADR-0105). */ card_badge?: boolean };
   archived: boolean;
 }
 
@@ -204,6 +204,8 @@ export interface Item {
   approval?: PendingApproval | null;
   /** An open item the viewer can see blocks this one (ADR-0028); list responses only. */
   blocked?: boolean;
+  /** Day (YYYY-MM-DD) each true yes/no field was last ticked, from the audit log (ADR-0105); list responses only. */
+  ticked_on?: Record<string, string>;
   /** SLA clock (ADR-0045); null when the project has no SLA policy. */
   sla?: ItemSla | null;
   version: number;

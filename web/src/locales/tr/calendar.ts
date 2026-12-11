@@ -28,6 +28,11 @@ export const tc = {
   today: "Bugün",
   loadMore: "Daha fazla yükle",
   dragHint: "Boşluk ile tutun, oklarla taşıyın, Boşluk ile bırakın",
+  tickedOn: (name: string, date: string) => `${name}: ${date}`,
+  tickedOnRel: (name: string, date: string, rel: string) => `${name}: ${date} · ${rel}`,
+  tickedEarly: (n: number) => `${String(n)} gün erken`,
+  tickedLate: (n: number) => `${String(n)} gün geç`,
+  tickedOnTime: "zamanında",
 
   select: (key: string) => `${key} seç`,
   selectAll: "Tümünü seç",

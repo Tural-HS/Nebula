@@ -102,6 +102,8 @@ export const ta = {
   addChoice: "Seçim əlavə et",
   memberChoices: "Üzvlər tapşırığı redaktə edərkən yeni seçim əlavə edə bilsin",
   memberChoicesHint: "Adminlər həmişə əlavə edə bilər. Silmək, adı və rəngi dəyişmək yalnız buradan olur.",
+  cardBadge: "Kartda yaşıl nişan kimi göstər",
+  cardBadgeHint: "İşarələnəndə təqvim kartında yaşıl nişan görünür; üzərinə gələndə işarələnmə tarixi və son tarixə nisbətən nə qədər tez və ya gec olduğu. Görünüşün «Kartda göstər» siyahısında seçilməlidir.",
   unit: "Vahid",
   unitHint: "rəqəmin yanında görünür, məsələn ₼, AZN, %; 8 simvola qədər",
   saveUnit: "Vahidi saxla",

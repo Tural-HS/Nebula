@@ -457,7 +457,7 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
   item: Item; members: Map<string, Member>; canEdit: boolean; onOpen: (n: number) => void; compact?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id, data: { item }, disabled: !canEdit });
-  const chips = cardChips(item, use(CardFields)).map((c) => c.label);
+  const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
   return (
     <CardBody
       ref={setNodeRef}
@@ -488,8 +488,9 @@ function CardBody({ item, members, compact = false, className, style, ref, ...re
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
   const level = item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0;
   const done = item.status.category === "done" || item.status.category === "canceled";
-  // The first chip's colour marks the card's left edge, unless lateness does.
-  const accent = !level ? chips.find((c) => c.color)?.color : undefined;
+  // The first choice chip's colour marks the card's left edge, unless
+  // lateness does; badges (ADR-0105) never do.
+  const accent = !level ? chips.find((c) => c.color && !c.badge)?.color : undefined;
   return (
     <div
       ref={ref}
@@ -519,7 +520,13 @@ function CardBody({ item, members, compact = false, className, style, ref, ...re
       </span>
       {shownChips.length > 0 && (
         <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="calendar-chips">
-          {shownChips.map((c) => (c.color
+          {shownChips.map((c) => (c.badge
+            ? (
+              <span key={c.key} title={c.title} data-testid="calendar-badge" className="max-w-full truncate rounded bg-emerald-600 px-1 text-2xs font-medium text-white dark:bg-emerald-500 dark:text-emerald-950">
+                {c.title ? <><span aria-hidden>{c.label}</span><span className="sr-only">{c.title}</span></> : c.label}
+              </span>
+            )
+            : c.color
             ? <ChoiceChip key={c.key} color={c.color} text={c.label} className="max-w-full truncate px-1 py-0 text-2xs" />
             : <span key={c.key} className="max-w-full truncate rounded bg-zinc-100 px-1 text-2xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{c.label}</span>))}
           {chips.length > shownChips.length && (

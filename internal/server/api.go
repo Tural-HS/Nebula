@@ -487,6 +487,7 @@ func (a *api) listItems(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	p.TickedOn = true // card badges' payment dates (ADR-0105)
 	items, next, err := a.store.ListItems(r.Context(), p)
 	if err != nil {
 		a.fail(w, r, err)

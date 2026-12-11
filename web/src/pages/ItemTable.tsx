@@ -26,6 +26,7 @@ import { tf } from "../i18n-formulas";
 import { tlg } from "../i18n-ledger";
 import { ROW_STRIPE, rowSignal } from "../lib/queues";
 import { ChoiceChip } from "../components/ChoiceChip";
+import { tickedTitle } from "../lib/cardChips";
 import { BandChip } from "../components/BandChip";
 import { bandOf } from "../lib/bands";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
@@ -361,9 +362,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const raw = it.fields[fieldKey(col)];
     // Yes/no columns: a check mark, like the "ok" of the Boards tables; no is blank.
     if (valueType(def) === "boolean" && typeof raw === "boolean") {
+      // When it was ticked, from the audit log (ADR-0105).
+      const ticked = raw && def ? tickedTitle(it, def.key, def.name) : undefined;
       return raw ? (
         <span className="flex justify-center">
-          <span role="img" aria-label={t.yes} title={t.yes} className="inline-flex size-4 items-center justify-center rounded-full bg-emerald-600 text-2xs leading-none font-bold text-white dark:bg-emerald-500 dark:text-emerald-950">✓</span>
+          <span role="img" aria-label={ticked ?? t.yes} title={ticked ?? t.yes} className="inline-flex size-4 items-center justify-center rounded-full bg-emerald-600 text-2xs leading-none font-bold text-white dark:bg-emerald-500 dark:text-emerald-950">✓</span>
         </span>
       ) : (
         <span className="sr-only">{t.no}</span>

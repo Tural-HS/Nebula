@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition, Item } from "../api/types";
-import { cardChips, cardFields } from "./cardChips";
+import { BADGE_COLOR, cardChips, cardFields } from "./cardChips";
 
 const def = (key: string, type: FieldDefinition["type"], archived = false): FieldDefinition => ({
   id: key, key, name: key, type, archived,
@@ -30,5 +30,42 @@ describe("cardChips", () => {
       { key: "platforms:b", label: "Story", color: null },
       { key: "platforms:a", label: "Reels", color: "#e11d48" },
     ]);
+  });
+});
+
+describe("card badges (ADR-0105)", () => {
+  const paid: FieldDefinition = { id: "paid", key: "paid", name: "Ödədi", type: "boolean", archived: false, options: { card_badge: true } };
+  const portal: FieldDefinition = { id: "portal", key: "portal", name: "Portal", type: "boolean", archived: false, options: {} };
+  const item = (fields: Record<string, unknown>, due: string | null, ticked?: Record<string, string>) =>
+    ({ fields, due_date: due, ...(ticked ? { ticked_on: ticked } : {}) }) as unknown as Item;
+
+  it("lists badge booleans among the card fields, not other booleans", () => {
+    const fields = new Map([["paid", paid], ["portal", portal], ["format", def("format", "select")]]);
+    expect(cardFields(["field.portal", "field.format", "field.paid"], fields).map((f) => f.key)).toEqual(["format", "paid"]);
+  });
+
+  it("puts a ticked badge first, before the select chips", () => {
+    const chips = cardChips(item({ format: "a", paid: true }, "2026-12-14", { paid: "2026-12-07" }), [def("format", "select"), paid]);
+    expect(chips.map((c) => c.key)).toEqual(["paid", "format:a"]);
+    expect(chips[0]).toMatchObject({ label: "Ödədi", badge: true, color: BADGE_COLOR });
+  });
+
+  it("dates the badge against the due date", () => {
+    const title = (due: string | null, on: string) => cardChips(item({ paid: true }, due, { paid: on }), [paid])[0]?.title;
+    expect(title("2026-12-14", "2026-12-07")).toBe("Ödədi: 7 dek 2026 · 7 gün tez");
+    expect(title("2026-12-07", "2026-12-07")).toBe("Ödədi: 7 dek 2026 · vaxtında");
+    expect(title("2026-12-05", "2026-12-07")).toBe("Ödədi: 7 dek 2026 · 2 gün gec");
+    expect(title(null, "2026-12-07")).toBe("Ödədi: 7 dek 2026");
+  });
+
+  it("has no hover text when the day is unknown", () => {
+    const [chip] = cardChips(item({ paid: true }, "2026-12-14"), [paid]);
+    expect(chip?.title).toBeUndefined();
+  });
+
+  it("shows nothing for an unticked badge or a boolean that is not a badge", () => {
+    expect(cardChips(item({ paid: false }, "2026-12-14", { paid: "2026-12-07" }), [paid])).toEqual([]);
+    expect(cardChips(item({ paid: null }, "2026-12-14"), [paid])).toEqual([]);
+    expect(cardChips(item({ portal: true }, "2026-12-14", { portal: "2026-12-07" }), [portal])).toEqual([]);
   });
 });
