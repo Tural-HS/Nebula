@@ -39,6 +39,8 @@ import { errorText } from "../lib/errors";
 
 /** Width at which the panel stops being modal (Tailwind lg). */
 const WIDE = "(min-width: 1024px)";
+/** What a press outside the wide panel may land on without closing it. */
+const KEEP_DRAWER = "a, button, input, select, textarea, label, summary, details[open], dialog, [role=row], [role=button], [role=menu], [role=listbox], [role=dialog], [contenteditable=true], [data-keep-drawer]";
 
 /** Previous/next item of the list the panel was opened from (ADR-0050): work through a call list. */
 export interface DrawerNav {
@@ -92,6 +94,24 @@ export function ItemDrawer({ ws, project, n, canEdit, isAdmin, onClose, nav }: {
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); };
   }, [onClose]);
+
+  // From lg the panel has no backdrop. A press on empty page space outside it
+  // closes it, as the backdrop does below lg. Presses on rows, cards,
+  // controls, menus and dialogs keep it: they open another item or act on
+  // the page (ADR-0035). A press on a scrollbar keeps it too.
+  useEffect(() => {
+    if (!wide) return;
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const el = e.target;
+      if (!(el instanceof Element) || !el.isConnected || panel.current?.contains(el)) return;
+      if (document.querySelector("dialog[open]") || el.closest(KEEP_DRAWER)) return;
+      if (el instanceof HTMLElement && (e.offsetX > el.clientWidth || e.offsetY > el.clientHeight)) return;
+      onClose();
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => { document.removeEventListener("pointerdown", onDown); };
+  }, [wide, onClose]);
 
   // Below lg the panel is modal (WCAG 2.4.3): focus moves into it on open,
   // Tab stays inside, and focus returns to what opened it (the row) on close.
