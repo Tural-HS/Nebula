@@ -134,6 +134,8 @@ type CreateItemParams struct {
 	Fields      map[string]json.RawMessage
 	// ParentNumber makes the new item a subtask of that item in the same project.
 	ParentNumber *int64
+	// presetNumbers: auto numbers already taken for this item (ADR-0107).
+	presetNumbers map[string]int64
 }
 
 // CreateItem allocates the next project number and inserts the item atomically.
@@ -157,6 +159,9 @@ func createItemTx(ctx context.Context, tx pgx.Tx, p CreateItemParams, extra map[
 		return Item{}, err
 	}
 	if prep.fields, err = cache.withFormulas(ctx, tx, prep.fields, prep.due); err != nil {
+		return Item{}, err
+	}
+	if err := takeAutoNumbers(ctx, tx, p.WorkspaceID, prep.typ.ID, prep.fields, p.presetNumbers); err != nil {
 		return Item{}, err
 	}
 

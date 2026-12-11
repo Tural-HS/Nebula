@@ -57,6 +57,8 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 		Name    string            `json:"name"`
 		Type    string            `json:"type"`
 		Options *fieldOptionsBody `json:"options"`
+		// NextNumber: auto-number the field from this value (ADR-0107).
+		NextNumber *int64 `json:"next_number"`
 	}
 	if !a.decode(w, r, &body) {
 		return
@@ -80,7 +82,7 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 	f, err := a.store.CreateField(r.Context(), store.CreateFieldParams{
 		WorkspaceID: ws.ID, ActorID: principal(r).UserID,
 		Key: body.Key, Name: body.Name, Type: body.Type, Choices: choices, Formula: formula, Money: money, Unit: unit,
-		MemberChoices: memberChoices, CardBadge: cardBadge,
+		MemberChoices: memberChoices, CardBadge: cardBadge, NextNumber: body.NextNumber,
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -106,13 +108,15 @@ func (a *api) updateField(w http.ResponseWriter, r *http.Request) {
 		Name     opt.Field[string] `json:"name"`
 		Options  *fieldOptionsBody `json:"options"`
 		Archived opt.Field[bool]   `json:"archived"`
+		// NextNumber: null stops auto-numbering (ADR-0107).
+		NextNumber opt.Field[int64] `json:"next_number"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
 	p := store.UpdateFieldParams{
 		WorkspaceID: workspaceFrom(r).ID, ActorID: principal(r).UserID, Key: chi.URLParam(r, "field"),
-		Name: body.Name, Archived: body.Archived,
+		Name: body.Name, Archived: body.Archived, NextNumber: body.NextNumber,
 	}
 	if body.Options != nil {
 		p.Choices = body.Options.Choices

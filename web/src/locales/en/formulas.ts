@@ -31,6 +31,7 @@ export const tf = {
   bandLabels: { ok: "Low", warn: "Medium", risk: "High" } as Record<string, string>,
   save: "Save formula",
   readOnly: "Computed field: its value cannot be edited",
+  autoNumber: "Automatic number: given when the item is created, cannot be edited",
   title: (expr: string) => `ƒ = ${expr}`,
   errors: {
     division_by_zero: "#DIV/0",

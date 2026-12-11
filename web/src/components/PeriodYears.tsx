@@ -62,7 +62,7 @@ export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSa
   if (!c) return <span className="text-zinc-400 dark:text-zinc-500">—</span>;
   const def = fields.get(fieldKey);
   const raw = c.fields[fieldKey];
-  const editable = canEdit && def !== undefined && !def.archived && def.type !== "formula";
+  const editable = canEdit && def !== undefined && !def.archived && def.type !== "formula" && def.next_number == null;
   if (editable && editing) {
     return (
       <div className="min-w-40" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setEditing(false); } }}
@@ -107,7 +107,7 @@ export function NextPeriodValue({ def, members, canStart, label, onStart }: {
 }) {
   const editorId = useId();
   const [editing, setEditing] = useState(false);
-  const editable = canStart && def !== undefined && !def.archived && def.type !== "formula";
+  const editable = canStart && def !== undefined && !def.archived && def.type !== "formula" && def.next_number == null;
   if (!editable) {
     return <span className="text-zinc-400 dark:text-zinc-500" title={canStart ? undefined : tlg.noYearYet}>—</span>;
   }

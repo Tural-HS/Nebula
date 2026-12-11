@@ -60,7 +60,7 @@ const CELL = "border-b border-zinc-200 px-3 py-1.5 whitespace-nowrap group-hover
 
 /** Fields a close can work on: active and not computed. */
 function usableFields(fields: FieldDefinition[] | undefined): FieldDefinition[] {
-  return (fields ?? []).filter((f) => !f.archived && f.type !== "formula");
+  return (fields ?? []).filter((f) => !f.archived && f.type !== "formula" && f.next_number == null);
 }
 
 function Overview({ ws, project, isAdmin, onOpen }: { ws: string; project: string; isAdmin: boolean; onOpen: (period: string) => void }) {

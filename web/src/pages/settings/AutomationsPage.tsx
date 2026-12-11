@@ -413,7 +413,7 @@ function CreateLinkedEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onC
           {ta.linkedKey}
           <Select value={row.key} className="w-56" onChange={(e) => { onChange({ key: e.target.value, text: "", fields: row.fields.filter((k) => k !== e.target.value) }); }}>
             <option value="">—</option>
-            {ctx.fields.filter((f) => !f.archived && f.type !== "formula").map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
+            {ctx.fields.filter((f) => !f.archived && f.type !== "formula" && f.next_number == null).map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
           </Select>
         </label>
         {row.key && (

@@ -39,7 +39,7 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
   const [fieldValue, setFieldValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failed, setFailed] = useState<{ items: BulkItemError[]; conflict: boolean } | null>(null);
-  const editable = [...fields.values()].filter((f) => !f.archived && BULK_FIELD_TYPES.has(f.type));
+  const editable = [...fields.values()].filter((f) => !f.archived && f.next_number == null && BULK_FIELD_TYPES.has(f.type));
   const def = fields.get(fieldKey);
 
   const run = (change: BulkChange) => {

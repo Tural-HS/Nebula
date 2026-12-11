@@ -52,7 +52,7 @@ export function copyMatchFields(fields: FieldDefinition[]): FieldDefinition[] {
 
 /** Fields a copy_fields action can copy: not computed, not the match field. */
 export function copyableFields(fields: FieldDefinition[], match: string): FieldDefinition[] {
-  return fields.filter((f) => !f.archived && f.type !== "formula" && f.key !== match);
+  return fields.filter((f) => !f.archived && f.type !== "formula" && f.next_number == null && f.key !== match);
 }
 
 /** Toggles a key in a copy_fields field list, keeping the order of selection. */
