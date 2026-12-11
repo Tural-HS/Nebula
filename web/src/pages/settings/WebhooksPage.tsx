@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAdminApi, useDeliveries, useWebhooks, type Webhook } from "../../api/admin";
 import { useProjects } from "../../api/hooks";
@@ -152,8 +152,24 @@ function ProjectFilter({ ws, value, onChange }: { ws: string; value: string[]; o
   const projects = useProjects(ws);
   const list = projects.data ?? [];
   const summary = value.length === 0 ? ta.webhookProjects.all : ta.webhookProjects.selected(value.length);
+  // Closes on a press outside it or Esc, like the other dropdowns.
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = ref.current;
+      if (!d?.open || !(e instanceof KeyboardEvent ? e.key === "Escape" : !d.contains(e.target as Node))) return;
+      d.open = false;
+      if (e instanceof KeyboardEvent) { e.preventDefault(); d.querySelector("summary")?.focus(); }
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
   return (
-    <details className="relative text-xs">
+    <details ref={ref} className="relative text-xs">
       <summary className="cursor-pointer list-none rounded-md px-2.5 py-1.5 ring-1 ring-zinc-300 dark:ring-zinc-700" aria-label={`${ta.webhookProjects.label}: ${summary}`}>
         {ta.webhookProjects.label}: {summary} ▾
       </summary>

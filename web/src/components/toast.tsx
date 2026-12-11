@@ -30,9 +30,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* No aria-live on the stack: each toast carries its own role, and a
           role=alert nested in a live region was announced twice or not at all. */}
-      {/* At the top, in the middle: notices and errors are where the eye
-          is (the header), not under the table's last rows. */}
-      <div className="pointer-events-none fixed top-[calc(3.5rem+env(safe-area-inset-top))] right-4 left-4 z-50 flex flex-col items-center gap-2">
+      {/* At the top right, under the header's bell: notices and errors are
+          where the eye is, not under the table's last rows, and they do not
+          cover the page's title and tools. Centred on phones. */}
+      <div className="pointer-events-none fixed top-[calc(3.5rem+env(safe-area-inset-top))] right-4 left-4 z-50 flex flex-col items-center gap-2 sm:left-auto sm:items-end">
         {toasts.map((x) =>
           x.kind === "error" ? (
             <div key={x.id} role="alert" className="pointer-events-auto flex max-w-md items-start gap-2 rounded-lg bg-red-600 py-2.5 pr-2 pl-4 text-sm text-white shadow-lg motion-safe:animate-[toast-in_180ms_ease-out]">

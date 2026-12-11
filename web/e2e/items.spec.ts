@@ -96,3 +96,26 @@ test("a dialog closes on a click outside it and on its close button", async ({ p
   await dialog.getByRole("button", { name: "Bağla" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("the wide item panel closes on a click on empty page space; a row click switches it", async ({ page }) => {
+  const alice = await apiAs("alice");
+  const numbers: number[] = [];
+  for (const title of ["Panel birinci", "Panel ikinci"]) {
+    const r = await alice.post(`workspaces/${seed.ws}/projects/QA/items`, { data: { title } });
+    expect(r.status()).toBe(201);
+    numbers.push(((await r.json()) as { number: number }).number);
+  }
+  await alice.dispose();
+  await page.goto(seed.url + `?q=Panel&item=${String(numbers[0])}`);
+  await expect(page.getByRole("dialog", { name: `QA-${String(numbers[0])}` })).toBeVisible();
+  // Another row: the panel switches to it and stays open.
+  await page.getByRole("row").filter({ hasText: "Panel ikinci" }).click({ position: { x: 400, y: 10 } });
+  const second = page.getByRole("dialog", { name: `QA-${String(numbers[1])}` });
+  await expect(second).toBeVisible();
+  // Empty space below the rows: the panel closes, as on a backdrop.
+  const table = await page.getByRole("table").boundingBox();
+  if (!table) throw new Error("no table");
+  await page.mouse.click(table.x + 40, table.y + table.height - 20);
+  await expect(second).toBeHidden();
+  await expect(page).not.toHaveURL(/[?&]item=/);
+});
