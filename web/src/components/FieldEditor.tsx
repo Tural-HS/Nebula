@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { FieldDefinition, FieldValue, Member } from "../api/types";
 import { tf } from "../i18n-formulas";
 import { cn } from "../lib/cn";
-import { isFormulaError, isNumeric } from "../lib/formula";
+import { isAutoNumber, isFormulaError, isNumeric } from "../lib/formula";
 import { draftOf } from "../lib/inline";
 import { formatFieldValue } from "../lib/views";
 import { MoneyEditor } from "./MoneyEditor";
@@ -37,6 +37,14 @@ export function FieldEditor({
 }) {
   const choices = (def.options.choices ?? []).filter((c) => !c.archived || c.id === value || (Array.isArray(value) && value.includes(c.id)));
 
+  if (isAutoNumber(def)) {
+    // Numbered by the server when the item is created (ADR-0107).
+    return (
+      <output id={id} data-auto-number="" className="text-sm tabular-nums" title={tf.autoNumber}>
+        {formatFieldValue(def, value, new Map()) || "—"}
+      </output>
+    );
+  }
   switch (def.type) {
     case "formula": {
       // Computed by the server (ADR-0030): shown, never edited.

@@ -116,7 +116,13 @@ type FieldDefinition struct {
 	Archived  bool         `json:"archived"`
 	CreatedAt time.Time    `json:"created_at"`
 	UpdatedAt time.Time    `json:"updated_at"`
+	// NextNumber: set on auto-numbered fields (ADR-0107), the value the next
+	// new item gets. Such a field is read-only to people and rules.
+	NextNumber *int64 `json:"next_number,omitempty"`
 }
+
+// AutoNumbered tells whether the server numbers the field (ADR-0107).
+func (f FieldDefinition) AutoNumbered() bool { return f.NextNumber != nil }
 
 // ChoiceInput describes a choice in a create/update request. An empty ID adds
 // a new choice; an existing ID updates that choice in place.
@@ -134,12 +140,12 @@ type ItemTypeField struct {
 	Position int    `json:"position"`
 }
 
-const fieldSelect = `SELECT id, key, name, field_type, options, archived_at IS NOT NULL, created_at, updated_at
+const fieldSelect = `SELECT id, key, name, field_type, options, archived_at IS NOT NULL, created_at, updated_at, next_number
 	FROM field_definitions`
 
 func scanField(row pgx.Row) (FieldDefinition, error) {
 	var f FieldDefinition
-	err := row.Scan(&f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Archived, &f.CreatedAt, &f.UpdatedAt)
+	err := row.Scan(&f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Archived, &f.CreatedAt, &f.UpdatedAt, &f.NextNumber)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return FieldDefinition{}, ErrNotFound
 	}
@@ -163,6 +169,8 @@ type CreateFieldParams struct {
 	MemberChoices *bool
 	// CardBadge: boolean fields only (ADR-0105).
 	CardBadge *bool
+	// NextNumber: number fields only; set = auto-numbered from this value (ADR-0107).
+	NextNumber *int64
 }
 
 // CreateField adds a custom field definition to a workspace.
@@ -236,6 +244,14 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 			return FieldDefinition{}, err
 		}
 	}
+	if p.NextNumber != nil {
+		if p.Type != FieldNumber {
+			return FieldDefinition{}, invalid("next_number", "only number fields can be numbered automatically")
+		}
+		if err := checkNextNumber(*p.NextNumber); err != nil {
+			return FieldDefinition{}, err
+		}
+	}
 
 	var f FieldDefinition
 	err = func() error {
@@ -248,6 +264,9 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 		if opts.CardBadge {
 			payload["card_badge"] = true
+		}
+		if p.NextNumber != nil {
+			payload["next_number"] = *p.NextNumber
 		}
 		if p.Type == FieldFormula {
 			defs, err := loadFormulaDefs(ctx, tx, p.WorkspaceID)
@@ -262,10 +281,10 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 			}
 			payload["formula"] = formulaAudit(opts.Formula)
 		}
-		f, err = scanField(tx.QueryRow(ctx, `INSERT INTO field_definitions (id, workspace_id, key, name, field_type, options)
-			VALUES ($1, $2, $3, $4, $5, $6)
-			RETURNING id, key, name, field_type, options, archived_at IS NOT NULL, created_at, updated_at`,
-			newID(), p.WorkspaceID, key, name, p.Type, opts))
+		f, err = scanField(tx.QueryRow(ctx, `INSERT INTO field_definitions (id, workspace_id, key, name, field_type, options, next_number)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			RETURNING id, key, name, field_type, options, archived_at IS NOT NULL, created_at, updated_at, next_number`,
+			newID(), p.WorkspaceID, key, name, p.Type, opts, p.NextNumber))
 		if isUniqueViolation(err, "field_definitions_workspace_id_key_key") {
 			return &ConflictError{Code: "field_key_taken", Message: "a field with this key already exists (keys of archived fields stay reserved)"}
 		}
@@ -383,6 +402,9 @@ type UpdateFieldParams struct {
 	// CardBadge: nil unchanged; boolean fields only (ADR-0105).
 	CardBadge *bool
 	Archived  opt.Field[bool]
+	// NextNumber: unset unchanged; null stops numbering; a value starts or
+	// moves the counter, above every number in use (ADR-0107).
+	NextNumber opt.Field[int64]
 }
 
 // UpdateField renames a field, edits its choices or (un)archives it.
@@ -487,6 +509,34 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 				changes["archived"] = diff(cur.Archived, next.Archived)
 			}
 		}
+		if p.NextNumber.Set {
+			if p.NextNumber.Null {
+				next.NextNumber = nil
+			} else {
+				if cur.Type != FieldNumber {
+					return invalid("next_number", "only number fields can be numbered automatically")
+				}
+				n := p.NextNumber.Value
+				if err := checkNextNumber(n); err != nil {
+					return err
+				}
+				// The counter never hands out a number given before, also
+				// one of a deleted item.
+				var top *float64
+				if err := tx.QueryRow(ctx, `SELECT max((fields->>$2)::numeric)::float8 FROM items
+					WHERE workspace_id = $1 AND jsonb_typeof(fields->$2) = 'number'`,
+					p.WorkspaceID, cur.Key).Scan(&top); err != nil {
+					return err
+				}
+				if top != nil && float64(n) <= *top {
+					return invalid("next_number", "must be greater than the highest number in use (%d)", int64(*top))
+				}
+				next.NextNumber = &n
+			}
+			if !equalPtr(cur.NextNumber, next.NextNumber) {
+				changes["next_number"] = diff(cur.NextNumber, next.NextNumber)
+			}
+		}
 		if p.Formula != nil && cur.Type != FieldFormula {
 			return invalid("options.formula", "only formula fields have a formula")
 		}
@@ -520,10 +570,10 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 			return nil
 		}
 		f, err = scanField(tx.QueryRow(ctx, `UPDATE field_definitions SET name = $1, options = $2,
-			archived_at = CASE WHEN $3 THEN coalesce(archived_at, now()) END
+			archived_at = CASE WHEN $3 THEN coalesce(archived_at, now()) END, next_number = $5
 			WHERE id = $4
-			RETURNING id, key, name, field_type, options, archived_at IS NOT NULL, created_at, updated_at`,
-			next.Name, next.Options, next.Archived, cur.ID))
+			RETURNING id, key, name, field_type, options, archived_at IS NOT NULL, created_at, updated_at, next_number`,
+			next.Name, next.Options, next.Archived, cur.ID, next.NextNumber))
 		if err != nil {
 			return err
 		}
@@ -652,11 +702,22 @@ type schemaField struct {
 	required bool
 }
 
+// maxNextNumber keeps auto numbers exact as JSON numbers (and below the
+// number field limit of 1e15).
+const maxNextNumber = 1_000_000_000_000
+
+func checkNextNumber(n int64) error {
+	if n < 1 || n > maxNextNumber {
+		return invalid("next_number", "must be between 1 and %d", int64(maxNextNumber))
+	}
+	return nil
+}
+
 // loadFieldSchema returns the definitions named in keys plus every field the
 // item type requires.
 func loadFieldSchema(ctx context.Context, q querier, wsID, itemTypeID uuid.UUID, keys []string) (map[string]schemaField, error) {
 	rows, err := q.Query(ctx, `SELECT f.id, f.key, f.name, f.field_type, f.options, f.archived_at IS NOT NULL,
-			f.created_at, f.updated_at, b.field_id IS NOT NULL, coalesce(b.is_required, false)
+			f.created_at, f.updated_at, f.next_number, b.field_id IS NOT NULL, coalesce(b.is_required, false)
 		FROM field_definitions f
 		LEFT JOIN item_type_fields b ON b.field_id = f.id AND b.item_type_id = $2
 		WHERE f.workspace_id = $1 AND (f.key = ANY($3) OR b.is_required)`, wsID, itemTypeID, keys)
@@ -668,7 +729,7 @@ func loadFieldSchema(ctx context.Context, q querier, wsID, itemTypeID uuid.UUID,
 	for rows.Next() {
 		var sf schemaField
 		d := &sf.def
-		if err := rows.Scan(&d.ID, &d.Key, &d.Name, &d.Type, &d.Options, &d.Archived, &d.CreatedAt, &d.UpdatedAt,
+		if err := rows.Scan(&d.ID, &d.Key, &d.Name, &d.Type, &d.Options, &d.Archived, &d.CreatedAt, &d.UpdatedAt, &d.NextNumber,
 			&sf.bound, &sf.required); err != nil {
 			return nil, err
 		}
@@ -704,6 +765,17 @@ func applyFields(ctx context.Context, q querier, wsID uuid.UUID, schema map[stri
 		f, known := schema[k]
 		if known && f.def.Type == FieldFormula {
 			return nil, nil, invalid(path, "is a formula field: its value is computed and cannot be set")
+		}
+		if known && f.def.AutoNumbered() {
+			// The server numbers new items: a value sent on create (a copy,
+			// a recurring item) is replaced; an edit may only keep it.
+			if creating {
+				continue
+			}
+			if v, ok := cur[k]; ok && in[k] != nil && fmt.Sprint(v) == fmt.Sprint(in[k]) {
+				continue
+			}
+			return nil, nil, invalid(path, "is numbered automatically and cannot be set")
 		}
 		var val any
 		empty := in[k] == nil
@@ -752,7 +824,8 @@ func applyFields(ctx context.Context, q querier, wsID uuid.UUID, schema map[stri
 	if creating {
 		required := []string{}
 		for k, f := range schema {
-			if f.bound && f.required && !f.def.Archived {
+			// An auto-numbered field gets its value after this check.
+			if f.bound && f.required && !f.def.Archived && !f.def.AutoNumbered() {
 				if _, ok := next[k]; !ok {
 					required = append(required, k)
 				}

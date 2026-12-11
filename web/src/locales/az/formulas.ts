@@ -29,6 +29,7 @@ export const tf = {
   bandLabels: { ok: "Risksiz", warn: "Orta", risk: "Yüksək" } as Record<string, string>,
   save: "Düsturu saxla",
   readOnly: "Hesablanan sahə: dəyəri əl ilə dəyişdirilmir",
+  autoNumber: "Avtomatik nömrə: yeni qeyd yaranarkən verilir, əl ilə dəyişdirilmir",
   title: (expr: string) => `ƒ = ${expr}`,
   errors: {
     division_by_zero: "#SIFIRA BÖLMƏ",

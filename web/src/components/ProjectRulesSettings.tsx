@@ -201,7 +201,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
                   <details className="text-sm">
                     <summary className="cursor-pointer text-zinc-600 dark:text-zinc-300">{tp.rules.renewClear} ({(r.renew_clear ?? []).length})</summary>
                     <div className="mt-1 grid max-h-48 gap-1 overflow-y-auto">
-                      {fields.filter((f) => !f.archived && f.key !== r.field && f.key !== r.renew_from && f.key !== r.status_field && f.type !== "formula").map((f) => {
+                      {fields.filter((f) => !f.archived && f.key !== r.field && f.key !== r.renew_from && f.key !== r.status_field && f.type !== "formula" && f.next_number == null).map((f) => {
                         const on = (r.renew_clear ?? []).includes(f.key);
                         return (
                           <label key={f.key} className="flex items-center gap-2">

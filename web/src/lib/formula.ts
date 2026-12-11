@@ -11,6 +11,12 @@ const fieldKey = (c: string) => c.slice("field.".length);
 
 export const isFormula = (def: FieldDefinition | undefined): boolean => def?.type === "formula";
 
+/** The server numbers the field on create (ADR-0107): shown, never edited. */
+export const isAutoNumber = (def: FieldDefinition | undefined): boolean => def?.next_number != null;
+
+/** Formula and auto-numbered fields: nobody writes their values. */
+export const isReadOnlyField = (def: FieldDefinition | undefined): boolean => isFormula(def) || isAutoNumber(def);
+
 /**
  * The type a field's values have: a formula behaves like its result type
  * (number, date or boolean) for formatting, totals, sorting and filters.

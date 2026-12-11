@@ -30,6 +30,7 @@ export const tf = {
   bandLabels: { ok: "Risksiz", warn: "Orta", risk: "Yüksek" } as Record<string, string>,
   save: "Formülü kaydet",
   readOnly: "Hesaplanan alan: değeri elle değiştirilemez",
+  autoNumber: "Otomatik numara: kayıt oluşturulurken verilir, elle değiştirilemez",
   title: (expr: string) => `ƒ = ${expr}`,
   errors: {
     division_by_zero: "#SIFIRA BÖLME",

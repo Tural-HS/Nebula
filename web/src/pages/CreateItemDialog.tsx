@@ -68,8 +68,9 @@ function CreateItemForm({ ws, project, onClose, onCreated, defaultType, withDue,
 
   const type = types.data?.find((x) => x.key === typeKey) ?? types.data?.[0];
   const sub = parent !== undefined;
-  const required = (type?.fields ?? []).filter((f) => f.required || (sub && (fieldKeys === undefined || fieldKeys.includes(f.key))));
   const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
+  // Auto-numbered fields (ADR-0107) get their value from the server.
+  const required = (type?.fields ?? []).filter((f) => defs.get(f.key)?.next_number == null && (f.required || (sub && (fieldKeys === undefined || fieldKeys.includes(f.key)))));
 
   const asking = !sub && holderType !== undefined;
   const submit = (e: SyntheticEvent) => {

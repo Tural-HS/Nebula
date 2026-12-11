@@ -103,6 +103,11 @@ func (s *Store) ImportItems(ctx context.Context, p ImportParams) (ImportResult, 
 			if prep.fields, err = cache.withFormulas(ctx, tx, prep.fields, prep.due); err != nil {
 				return err
 			}
+			// Rows number in file order; a dry run or a failed import rolls
+			// the counters back with everything else.
+			if err := takeAutoNumbers(ctx, tx, p.WorkspaceID, prep.typ.ID, prep.fields, nil); err != nil {
+				return err
+			}
 			prepared = append(prepared, prep)
 		}
 		res.Valid = len(prepared)
