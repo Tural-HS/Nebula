@@ -982,7 +982,11 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 		if err != nil {
 			return err
 		}
-		if item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, today, nil); err != nil {
+		start, err := ruleStartDay(ctx, tx, p.WorkspaceID, t, src, today)
+		if err != nil {
+			return err
+		}
+		if item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, start, nil); err != nil {
 			return err
 		}
 		return templateAutoApprove(ctx, tx, p.WorkspaceID, p.Actor.UserID, t, &item)
