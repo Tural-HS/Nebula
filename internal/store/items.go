@@ -45,6 +45,10 @@ type Item struct {
 	// Blocked: an open item the viewer can see blocks this one (ADR-0028).
 	// Only list responses fill it in; elsewhere it is omitted.
 	Blocked *bool `json:"blocked,omitempty"`
+	// TickedOn: for each yes/no field that is currently true, the day
+	// (YYYY-MM-DD, workspace time zone) it was last switched on, from the
+	// audit log (ADR-0105). Only list responses with TickedOn fill it in.
+	TickedOn map[string]string `json:"ticked_on,omitempty"`
 	// SLA is the SLA clock (ADR-0045); nil when the project has no policy.
 	SLA       *ItemSLA  `json:"sla"`
 	Version   int       `json:"version"`
@@ -288,6 +292,9 @@ type ListItemsParams struct {
 	// Category: only items whose status has this category ("todo",
 	// "in_progress", "done", "canceled"; ADR-0065).
 	Category string
+	// TickedOn fills Item.TickedOn for the page (one batched query over the
+	// audit log, ADR-0105). Exports leave it off.
+	TickedOn bool
 	Limit    int
 	Cursor   *ItemCursor // continue after this position (nil = from the start)
 }
@@ -356,6 +363,11 @@ func (s *Store) ListItems(ctx context.Context, p ListItemsParams) (items []Item,
 		for i := range items {
 			b := blocked[items[i].ID]
 			items[i].Blocked = &b
+		}
+	}
+	if p.TickedOn {
+		if err := fillTickedOn(ctx, s.pool, p.WorkspaceID, items); err != nil {
+			return nil, nil, err
 		}
 	}
 	return items, next, nil

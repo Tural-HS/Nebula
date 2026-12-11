@@ -84,6 +84,9 @@ type FieldOptions struct {
 	// MemberChoices lets members add choices while editing an item (ADR-0090);
 	// select and multi_select fields only. Admins can always add them.
 	MemberChoices bool `json:"member_choices,omitempty"`
+	// CardBadge shows the field as a green badge on calendar cards while it
+	// is ticked, dated from the audit log (ADR-0105); boolean fields only.
+	CardBadge bool `json:"card_badge,omitempty"`
 }
 
 const maxFieldUnit = 8
@@ -158,6 +161,8 @@ type CreateFieldParams struct {
 	Unit        *string       // number fields only; nil or blank: no unit
 	// MemberChoices: select and multi_select fields only (ADR-0090).
 	MemberChoices *bool
+	// CardBadge: boolean fields only (ADR-0105).
+	CardBadge *bool
 }
 
 // CreateField adds a custom field definition to a workspace.
@@ -199,6 +204,12 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 		opts.MemberChoices = *p.MemberChoices
 	}
+	if p.CardBadge != nil {
+		if p.Type != FieldBoolean {
+			return FieldDefinition{}, invalid("options.card_badge", "only boolean fields can be card badges")
+		}
+		opts.CardBadge = *p.CardBadge
+	}
 	switch {
 	case p.Type == FieldFormula && p.Formula == nil:
 		return FieldDefinition{}, invalid("options.formula", "is required for formula fields")
@@ -234,6 +245,9 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		payload := map[string]any{"key": key, "type": p.Type}
 		if opts.Money != nil {
 			payload["money"] = opts.Money
+		}
+		if opts.CardBadge {
+			payload["card_badge"] = true
 		}
 		if p.Type == FieldFormula {
 			defs, err := loadFormulaDefs(ctx, tx, p.WorkspaceID)
@@ -366,7 +380,9 @@ type UpdateFieldParams struct {
 	Unit        *string        // nil: unchanged; "" clears; number fields only
 	// MemberChoices: nil unchanged; select and multi_select only (ADR-0090).
 	MemberChoices *bool
-	Archived      opt.Field[bool]
+	// CardBadge: nil unchanged; boolean fields only (ADR-0105).
+	CardBadge *bool
+	Archived  opt.Field[bool]
 }
 
 // UpdateField renames a field, edits its choices or (un)archives it.
@@ -415,6 +431,15 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 			next.Options.MemberChoices = *p.MemberChoices
 			if next.Options.MemberChoices != cur.Options.MemberChoices {
 				changes["options.member_choices"] = diff(cur.Options.MemberChoices, next.Options.MemberChoices)
+			}
+		}
+		if p.CardBadge != nil {
+			if cur.Type != FieldBoolean {
+				return invalid("options.card_badge", "only boolean fields can be card badges")
+			}
+			next.Options.CardBadge = *p.CardBadge
+			if next.Options.CardBadge != cur.Options.CardBadge {
+				changes["options.card_badge"] = diff(cur.Options.CardBadge, next.Options.CardBadge)
 			}
 		}
 		if p.Money != nil {

@@ -34,6 +34,11 @@ export const tc = {
   today: "Сегодня",
   loadMore: "Загрузить ещё",
   dragHint: "Пробел — взять, стрелки — переместить, Пробел — отпустить",
+  tickedOn: (name: string, date: string) => `${name}: ${date}`,
+  tickedOnRel: (name: string, date: string, rel: string) => `${name}: ${date} · ${rel}`,
+  tickedEarly: (n: number) => `на ${String(n)} ${plural("ru", n, { one: "день", few: "дня", many: "дней", other: "дня" })} раньше`,
+  tickedLate: (n: number) => `на ${String(n)} ${plural("ru", n, { one: "день", few: "дня", many: "дней", other: "дня" })} позже`,
+  tickedOnTime: "вовремя",
 
   select: (key: string) => `Выбрать ${key}`,
   selectAll: "Выбрать все",

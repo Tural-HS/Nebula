@@ -256,7 +256,7 @@ export function useAdminApi(ws: string) {
       [fields],
     ),
     updateField: useAdminMutation(
-      (v: { key: string; body: { name?: string; archived?: boolean; options?: { choices: { id?: string; label: string; archived?: boolean }[] } | { formula: FormulaInput } | { money: MoneyInput } | { unit: string } | { member_choices: boolean } } }) =>
+      (v: { key: string; body: { name?: string; archived?: boolean; options?: { choices: { id?: string; label: string; archived?: boolean }[] } | { formula: FormulaInput } | { money: MoneyInput } | { unit: string } | { member_choices: boolean } | { card_badge: boolean } } }) =>
         api<FieldDefinition>("PATCH", base + path`/fields/${v.key}`, v.body),
       [fields, types],
     ),

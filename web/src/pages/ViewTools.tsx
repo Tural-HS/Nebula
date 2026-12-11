@@ -352,9 +352,10 @@ export function ColumnPicker({ columns, fields, onChange, inline, canReorder = t
 }
 
 /**
- * Which select fields calendar cards show as chips (ADR-0087). They are kept
- * in the view's columns, so a saved view remembers them; turning one on
- * adds the column at the end, which the table shows too.
+ * Which select fields calendar cards show as chips (ADR-0087), and which
+ * yes/no badge fields (ADR-0105). They are kept in the view's columns, so a
+ * saved view remembers them; turning one on adds the column at the end,
+ * which the table shows too.
  */
 export function CardFieldsPicker({ columns, fields, onChange, inline }: {
   columns: string[];
@@ -362,7 +363,9 @@ export function CardFieldsPicker({ columns, fields, onChange, inline }: {
   onChange: (columns: string[]) => void;
   inline?: boolean;
 }) {
-  const selects = [...fields.values()].filter((f) => !f.archived && (f.type === "select" || f.type === "multi_select"));
+  // Yes/no fields marked as card badges (ADR-0105) can be picked too.
+  const selects = [...fields.values()].filter((f) => !f.archived &&
+    (f.type === "select" || f.type === "multi_select" || (f.type === "boolean" && f.options.card_badge === true)));
   if (selects.length === 0) return null;
   return (
     <Popover label={tv.cardFields} inline={inline}>
