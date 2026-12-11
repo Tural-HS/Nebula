@@ -585,6 +585,78 @@ func switchedOnDay(ctx context.Context, q querier, wsID, itemID uuid.UUID, key s
 	return &day, nil
 }
 
+// ruleStartDay is where a document issued by hand starts. When an enabled
+// issue_document rule of the template dates its documents from a yes/no
+// field of the trigger (start_on, the payment's "Ödədi") and finds the
+// source by a shared field (match, the car's number), the hand-issued one
+// starts on the same day the rule would use: the last day that field was
+// switched on in an item sharing the source's value (ADR-0104). That day
+// counts only while its document would still be in force today, so an old
+// payment does not issue an already expired document; otherwise today.
+func ruleStartDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) (time.Time, error) {
+	if t.ValidMonths == nil {
+		return today, nil
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT a->>'match', a->>'start_on'
+		FROM automation_rules r, jsonb_array_elements(r.actions) a
+		WHERE r.workspace_id = $1 AND r.is_enabled AND a->>'type' = $2 AND a->>'template_id' = $3
+		  AND coalesce(a->>'match', '') <> '' AND coalesce(a->>'start_on', '') <> ''`,
+		wsID, string(ActionIssueDocument), t.ID.String())
+	if err != nil {
+		return today, err
+	}
+	type pair struct{ match, startOn string }
+	pairs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (pair, error) {
+		var p pair
+		err := r.Scan(&p.match, &p.startOn)
+		return p, err
+	})
+	if err != nil {
+		return today, err
+	}
+	var best *time.Time
+	for _, p := range pairs {
+		if !fieldKeyRe.MatchString(p.match) || !fieldKeyRe.MatchString(p.startOn) {
+			continue
+		}
+		v, ok := src.fields[p.match]
+		if !ok || v == nil || v == "" {
+			continue
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return today, err
+		}
+		var day *time.Time
+		err = q.QueryRow(ctx, `SELECT max((e.occurred_at AT TIME ZONE w.timezone)::date)
+			FROM items i
+			JOIN events e ON e.workspace_id = i.workspace_id AND e.entity_type = 'item' AND e.entity_id = i.id
+			JOIN workspaces w ON w.id = i.workspace_id
+			WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.id <> $2
+			  AND i.fields @> jsonb_build_object($3::text, $4::jsonb)
+			  AND ((e.action = 'item.updated' AND e.payload->'changes'->('fields.' || $5)->'to' = 'true'::jsonb)
+			    OR (e.action = 'item.created' AND e.payload->'fields'->$5 = 'true'::jsonb))`,
+			wsID, src.id, p.match, string(raw), p.startOn).Scan(&day)
+		if err != nil {
+			return today, err
+		}
+		if day == nil {
+			continue
+		}
+		d := recur.Date(*day)
+		if d.After(today) || addMonths(d, *t.ValidMonths).Before(today) {
+			continue
+		}
+		if best == nil || d.After(*best) {
+			best = &d
+		}
+	}
+	if best == nil {
+		return today, nil
+	}
+	return *best, nil
+}
+
 // triggerAsHolder resolves a holders "trigger" action: the trigger must be a
 // live, not cancelled holder subtask whose parent is a top-level item of the
 // template's source project. nil holder: nothing to issue.
