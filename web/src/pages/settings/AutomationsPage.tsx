@@ -121,12 +121,14 @@ interface ActRow {
   from: string;
   /** issue_document (ADR-0097). */
   template_id: string; holders: "source" | "all" | "trigger"; approve: boolean; start_on: string;
+  /** issue_document: follow the payment schedule from "due_date" or a date field (ADR-0106). */
+  start_from: string;
 }
 
 const emptyAction = (): ActRow => ({
   type: "set_assignee", status_id: "", user_id: "", key: "", text: "", to: "assignee", subject: "[{{item.key}}] {{item.title}}", body: "{{item.key}}: {{item.status}}",
   project: "", match: "", fields: [], create: false, from: "", direct: false,
-  template_id: "", holders: "source", approve: false, start_on: "",
+  template_id: "", holders: "source", approve: false, start_on: "", start_from: "",
 });
 
 function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
@@ -152,6 +154,7 @@ function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
       template_id: a.template_id ?? "",
       holders: a.holders ?? "source",
       start_on: a.start_on ?? "",
+      start_from: a.start_from ?? "",
       approve: a.approve ?? false,
     })),
   };
@@ -193,7 +196,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         case "create_linked":
           return { type: "create_linked", project: a.project, key: a.key, value: fieldValue(fieldByKey.get(a.key), a.text), fields: a.fields.filter((k) => k !== a.key) };
         case "issue_document":
-          return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}), ...(a.start_on ? { start_on: a.start_on } : {}) };
+          return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}), ...(a.start_on ? { start_on: a.start_on } : {}), ...(a.start_from ? { start_from: a.start_from } : {}) };
       }
     }),
   });
@@ -478,6 +481,14 @@ function IssueDocumentEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; on
           <Select value={row.start_on} className="w-56" onChange={(e) => { onChange({ start_on: e.target.value }); }}>
             <option value="">{ta.issueStartToday}</option>
             {ctx.fields.filter((f) => f.type === "boolean").map((f) => <option key={f.key} value={f.key}>{ta.issueStartOnField(f.name)}</option>)}
+          </Select>
+        </label>
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.issueStartFrom}
+          <Select value={row.start_from} className="w-56" onChange={(e) => { onChange({ start_from: e.target.value }); }}>
+            <option value="">{ta.issueStartFromNone}</option>
+            <option value="due_date">{ta.issueStartFromDue}</option>
+            {ctx.fields.filter((f) => f.type === "date").map((f) => <option key={f.key} value={f.key}>{ta.issueStartFromField(f.name)}</option>)}
           </Select>
         </label>
       </div>

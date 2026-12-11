@@ -102,6 +102,12 @@ type Action struct {
 	// e.g. "paid": valid from the payment day. "" starts today or continues
 	// the series.
 	StartOn string `json:"start_on,omitempty"`
+	// StartFrom (issue_document, ADR-0106): the document follows the
+	// payment schedule: it starts on the trigger item's "due_date" or on a
+	// date field of it (e.g. "loan_date"), moved forward by whole months to
+	// the period that has not ended yet, and runs valid_months from there.
+	// Paying early or late does not move it. Wins over StartOn.
+	StartFrom string `json:"start_from,omitempty"`
 }
 
 // Rule is an automation rule.

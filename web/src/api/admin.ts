@@ -160,6 +160,8 @@ export interface RuleAction {
   approved_by?: string;
   /** A yes/no field of the trigger item: the document starts on the day it was switched on. */
   start_on?: string;
+  /** The document follows the payment schedule from "due_date" or a date field (ADR-0106). */
+  start_from?: string;
 }
 
 export interface Rule {
