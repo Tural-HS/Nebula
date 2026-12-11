@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -109,6 +110,26 @@ func validateIssueDocument(ctx context.Context, q querier, wsID uuid.UUID, path,
 			return invalid(path+".start_on", "must be a yes/no field")
 		}
 	}
+	if a.StartFrom != "" && a.StartFrom != StartFromDueDate {
+		if !fieldKeyRe.MatchString(a.StartFrom) {
+			return invalid(path+".start_from", "must be due_date or a field key")
+		}
+		var typ string
+		err := q.QueryRow(ctx, `SELECT field_type FROM field_definitions WHERE workspace_id = $1 AND key = $2 AND archived_at IS NULL`,
+			wsID, a.StartFrom).Scan(&typ)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid(path+".start_from", "unknown field")
+		}
+		if err != nil {
+			return err
+		}
+		if typ != FieldDate {
+			return invalid(path+".start_from", "must be due_date or a date field")
+		}
+	}
+	if a.StartFrom != "" && t.ValidMonths == nil {
+		return invalid(path+".start_from", "the template has no validity period")
+	}
 	if a.Approve {
 		if t.Signatures == 0 || len(t.SignedStatusIDs) == 0 {
 			return invalid(path+".approve", "the template has no signature or no signed status")
@@ -194,7 +215,12 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 			return err
 		}
 		var startOn *time.Time
-		if p.Action.StartOn != "" {
+		if p.Action.StartFrom != "" && t.ValidMonths != nil {
+			if d, ok := anchorOf(p.Trigger.DueDate, p.Trigger.Fields, p.Action.StartFrom); ok {
+				s := scheduleStart(d, *t.ValidMonths, today)
+				startOn = &s
+			}
+		} else if p.Action.StartOn != "" {
 			if startOn, err = switchedOnDay(ctx, tx, p.WorkspaceID, p.Trigger.ID, p.Action.StartOn); err != nil {
 				return err
 			}
@@ -585,70 +611,161 @@ func switchedOnDay(ctx context.Context, q querier, wsID, itemID uuid.UUID, key s
 	return &day, nil
 }
 
-// ruleStartDay is where a document issued by hand starts. When an enabled
-// issue_document rule of the template dates its documents from a yes/no
-// field of the trigger (start_on, the payment's "Ödədi") and finds the
-// source by a shared field (match, the car's number), the hand-issued one
-// starts on the same day the rule would use: the last day that field was
-// switched on in an item sharing the source's value (ADR-0104). That day
-// counts only while its document would still be in force today, so an old
-// payment does not issue an already expired document; otherwise today.
+// StartFromDueDate is the issue_document start_from value for the trigger
+// item's own due date (ADR-0106).
+const StartFromDueDate = "due_date"
+
+// anchorOf reads a start_from anchor: the due date or a date field.
+func anchorOf(due *string, fields map[string]any, from string) (time.Time, bool) {
+	var raw string
+	if from == StartFromDueDate {
+		if due == nil {
+			return time.Time{}, false
+		}
+		raw = *due
+	} else {
+		v, ok := fields[from].(string)
+		if !ok {
+			return time.Time{}, false
+		}
+		raw = v
+	}
+	d, err := time.Parse(time.DateOnly, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return d, true
+}
+
+// scheduleStart is where a schedule-anchored document starts (ADR-0106):
+// the anchor itself (an installment's due date, paid early or late), or,
+// when that period already ended before today, the latest monthly
+// repetition of it whose period still covers today. Months are counted from
+// the anchor, so a 31st stays the month's last day without drifting.
+func scheduleStart(anchor time.Time, months int, today time.Time) time.Time {
+	n := 0
+	for n < 1200 && addMonths(anchor, n+months).Before(today) {
+		n += months
+	}
+	return addMonths(anchor, n)
+}
+
+// ruleStartDay is where a document issued by hand starts, so that it matches
+// what the template's enabled issue_document rules would issue:
+//
+//   - a rule with start_from (ADR-0106) dates it from the payment schedule:
+//     with match, the latest due date (or date field) among the items
+//     sharing the source's value whose start_on field, if any, is ticked
+//     (the last paid installment); without match, the source's own anchor
+//     (a new contract's loan date);
+//   - a rule with only start_on and match (ADR-0104) starts it on the last
+//     day that field was switched on, while that document is still in force.
+//
+// The latest candidate wins; none: today.
 func ruleStartDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) (time.Time, error) {
 	if t.ValidMonths == nil {
 		return today, nil
 	}
-	rows, err := q.Query(ctx, `SELECT DISTINCT a->>'match', a->>'start_on'
+	months := *t.ValidMonths
+	rows, err := q.Query(ctx, `SELECT DISTINCT coalesce(a->>'match', ''), coalesce(a->>'start_on', ''), coalesce(a->>'start_from', '')
 		FROM automation_rules r, jsonb_array_elements(r.actions) a
 		WHERE r.workspace_id = $1 AND r.is_enabled AND a->>'type' = $2 AND a->>'template_id' = $3
-		  AND coalesce(a->>'match', '') <> '' AND coalesce(a->>'start_on', '') <> ''`,
-		wsID, string(ActionIssueDocument), t.ID.String())
+		  AND (coalesce(a->>'start_from', '') <> '' OR (coalesce(a->>'match', '') <> '' AND coalesce(a->>'start_on', '') <> ''))`,
+		wsID, ActionIssueDocument, t.ID.String())
 	if err != nil {
 		return today, err
 	}
-	type pair struct{ match, startOn string }
-	pairs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (pair, error) {
-		var p pair
-		err := r.Scan(&p.match, &p.startOn)
-		return p, err
+	type rule struct{ match, startOn, startFrom string }
+	rules, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rule, error) {
+		var x rule
+		err := r.Scan(&x.match, &x.startOn, &x.startFrom)
+		return x, err
 	})
 	if err != nil {
 		return today, err
 	}
 	var best *time.Time
-	for _, p := range pairs {
-		if !fieldKeyRe.MatchString(p.match) || !fieldKeyRe.MatchString(p.startOn) {
-			continue
-		}
-		v, ok := src.fields[p.match]
-		if !ok || v == nil || v == "" {
-			continue
-		}
-		raw, err := json.Marshal(v)
-		if err != nil {
-			return today, err
-		}
-		var day *time.Time
-		err = q.QueryRow(ctx, `SELECT max((e.occurred_at AT TIME ZONE w.timezone)::date)
-			FROM items i
-			JOIN events e ON e.workspace_id = i.workspace_id AND e.entity_type = 'item' AND e.entity_id = i.id
-			JOIN workspaces w ON w.id = i.workspace_id
-			WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.id <> $2
-			  AND i.fields @> jsonb_build_object($3::text, $4::jsonb)
-			  AND ((e.action = 'item.updated' AND e.payload->'changes'->('fields.' || $5)->'to' = 'true'::jsonb)
-			    OR (e.action = 'item.created' AND e.payload->'fields'->$5 = 'true'::jsonb))`,
-			wsID, src.id, p.match, string(raw), p.startOn).Scan(&day)
-		if err != nil {
-			return today, err
-		}
-		if day == nil {
-			continue
-		}
-		d := recur.Date(*day)
-		if d.After(today) || addMonths(d, *t.ValidMonths).Before(today) {
-			continue
-		}
+	consider := func(d time.Time) {
 		if best == nil || d.After(*best) {
 			best = &d
+		}
+	}
+	for _, r := range rules {
+		// Saved rules were validated; skip anything that is not a field key
+		// rather than build SQL from it.
+		if (r.match != "" && !fieldKeyRe.MatchString(r.match)) || (r.startOn != "" && !fieldKeyRe.MatchString(r.startOn)) ||
+			(r.startFrom != "" && r.startFrom != StartFromDueDate && !fieldKeyRe.MatchString(r.startFrom)) {
+			continue
+		}
+		switch {
+		case r.startFrom != "" && r.match == "":
+			// The source itself is the trigger (a new contract).
+			if d, ok := anchorOf(nil, src.fields, r.startFrom); ok && r.startFrom != StartFromDueDate {
+				consider(scheduleStart(d, months, today))
+			}
+		case r.startFrom != "":
+			v, ok := src.fields[r.match]
+			if !ok || v == nil || v == "" {
+				continue
+			}
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return today, err
+			}
+			args := []any{wsID, src.id, r.match, string(raw)}
+			anchor := "i.due_date"
+			if r.startFrom != StartFromDueDate {
+				args = append(args, r.startFrom)
+				n := strconv.Itoa(len(args))
+				anchor = "(CASE WHEN i.fields->>$" + n + " ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN (i.fields->>$" + n + ")::date END)"
+			}
+			paid := ""
+			if r.startOn != "" {
+				// Only paid installments count.
+				args = append(args, r.startOn)
+				paid = " AND i.fields->$" + strconv.Itoa(len(args)) + " = 'true'::jsonb"
+			}
+			var day *time.Time
+			err = q.QueryRow(ctx, `SELECT max(`+anchor+`) FROM items i
+				WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.id <> $2
+				  AND i.fields @> jsonb_build_object($3::text, $4::jsonb)`+paid, args...).Scan(&day)
+			if err != nil {
+				return today, err
+			}
+			if day != nil {
+				consider(scheduleStart(recur.Date(*day), months, today))
+			}
+		default:
+			// start_on alone (ADR-0104): the day the field was last ticked.
+			v, ok := src.fields[r.match]
+			if !ok || v == nil || v == "" {
+				continue
+			}
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return today, err
+			}
+			var day *time.Time
+			err = q.QueryRow(ctx, `SELECT max((e.occurred_at AT TIME ZONE w.timezone)::date)
+				FROM items i
+				JOIN events e ON e.workspace_id = i.workspace_id AND e.entity_type = 'item' AND e.entity_id = i.id
+				JOIN workspaces w ON w.id = i.workspace_id
+				WHERE i.workspace_id = $1 AND i.deleted_at IS NULL AND i.id <> $2
+				  AND i.fields @> jsonb_build_object($3::text, $4::jsonb)
+				  AND ((e.action = 'item.updated' AND e.payload->'changes'->('fields.' || $5)->'to' = 'true'::jsonb)
+				    OR (e.action = 'item.created' AND e.payload->'fields'->$5 = 'true'::jsonb))`,
+				wsID, src.id, r.match, string(raw), r.startOn).Scan(&day)
+			if err != nil {
+				return today, err
+			}
+			if day == nil {
+				continue
+			}
+			d := recur.Date(*day)
+			if d.After(today) || addMonths(d, months).Before(today) {
+				continue
+			}
+			consider(d)
 		}
 	}
 	if best == nil {
