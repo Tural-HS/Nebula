@@ -43,7 +43,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 
 ## Tələblər
 
-- Go 1.27.4+ (`go.mod`-da sabitlənib)
+- Go 1.27.5+ (`go.mod`-da sabitlənib)
 - Docker və Compose v2
 - Node.js 26 LTS (`web/.nvmrc`); [fnm](https://github.com/Schniz/fnm) quraşdırılıbsa Makefile onu avtomatik istifadə edir
 
