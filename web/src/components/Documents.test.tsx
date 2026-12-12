@@ -30,11 +30,12 @@ const sourceInfo: DocumentInfo = {
   ],
   issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false, holder: 8, doc_number: "ETL-3" }],
   document: null,
+  sources: [],
   pdf_enabled: false,
 };
 
 const docInfo = (signed: boolean, pdf = false): DocumentInfo => ({
-  templates: [], holders: [], issued: [], pdf_enabled: pdf,
+  templates: [], holders: [], issued: [], sources: [], pdf_enabled: pdf,
   document: { template_id: "tpl", template: "Etibarnamə", archived: false, source: "REY-7", holder: "REY-8", renewed_from: null,
     renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval", doc_number: "ETL-5" },
 });
@@ -249,9 +250,29 @@ describe("DocumentsSection", () => {
   });
 
   it("an item with nothing to do with documents shows nothing", async () => {
-    info = { templates: [], holders: [], issued: [], document: null, pdf_enabled: true };
+    info = { templates: [], holders: [], issued: [], document: null, sources: [], pdf_enabled: true };
     setup(item({ key: "MAH-1", number: 1 }));
     await waitFor(() => { expect(calls.length).toBeGreaterThan(0); });
     expect(screen.queryByText(tdoc.section)).toBeNull();
+  });
+
+  it("a monthly report shows its lease's documents and issues from the lease (ADR-0109)", async () => {
+    const report: DocumentInfo = { templates: [], holders: [], issued: [], document: null, pdf_enabled: false,
+      sources: [{ key: "REY-7", project: "REY", number: 7, title: "Müştəri Bir" }] };
+    info = sourceInfo; // the lease's own panel
+    const base = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation((url, init) => {
+      const u = url as string;
+      if ((init?.method ?? "GET") === "GET" && u.endsWith("/projects/MAH/items/1/documents")) return Promise.resolve(json(report));
+      if ((init?.method ?? "GET") === "GET" && u.endsWith("/projects/REY/items/7")) return Promise.resolve(json(item()));
+      return base ? base(url, init) : Promise.resolve(json({}, 404));
+    });
+    setup(item({ key: "MAH-1", number: 1, title: "Müştəri Bir — dekabr" }));
+    expect(await screen.findByRole("link", { name: tdoc.sourceSection("REY-7") })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: tdoc.section })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: tdoc.issue("Etibarnamə") }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/projects/REY/items/7/documents"))).toBe(true);
+    });
   });
 });

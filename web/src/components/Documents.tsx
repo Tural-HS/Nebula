@@ -4,16 +4,16 @@
 // document: where it came from, the draft and signed .docx and .pdf, a PDF
 // preview (ADR-0095), the signed PDF upload and renewal.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { downloadAttachment } from "../api/attachments";
 import { ApiError } from "../api/client";
 import {
   documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
-  type DocumentFormat, type DocumentRef, type HolderOption, type IssuedResponse,
+  type DocumentFormat, type DocumentRef, type DocumentSource, type HolderOption, type IssuedResponse,
 } from "../api/documents";
-import { useFields, useItemTypes, useUpdateItem } from "../api/hooks";
+import { useFields, useItem, useItemTypes, useUpdateItem } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { missingText, paperDate } from "../lib/documents";
@@ -31,10 +31,42 @@ export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; p
   if (info.isPending) return null;
   if (info.isError) return <ErrorState error={info.error} onRetry={() => void info.refetch()} />;
   const d = info.data;
-  if (d.templates.length === 0 && d.issued.length === 0 && !d.document) return null;
   return (
-    <section aria-labelledby="documents-heading" className="space-y-3">
-      <h3 id="documents-heading" className="text-sm font-semibold">{tdoc.section}</h3>
+    <>
+      <OwnDocuments ws={ws} project={project} item={item} canEdit={canEdit} />
+      {/* A monthly report shows its lease's documents, to issue them from here (ADR-0109). */}
+      {d.sources.map((s) => <SourceDocuments key={s.key} ws={ws} source={s} canEdit={canEdit} />)}
+    </>
+  );
+}
+
+/** The documents of the lease a monthly report issues for, as on the lease itself. */
+function SourceDocuments({ ws, source, canEdit }: { ws: string; source: DocumentSource; canEdit: boolean }) {
+  const item = useItem(ws, source.project, source.number);
+  const headingId = useId();
+  if (!item.data) return null;
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <h3 id={headingId} className="flex min-w-0 items-baseline gap-2 text-sm font-semibold">
+        <Link to={itemKeyHref(ws, source.key) ?? "#"} className="shrink-0 hover:underline">{tdoc.sourceSection(source.key)}</Link>
+        <span className="min-w-0 truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">{source.title}</span>
+      </h3>
+      <OwnDocuments ws={ws} project={source.project} item={item.data} canEdit={canEdit} nested />
+    </section>
+  );
+}
+
+/** The item's own documents panel: what it issues and what it is. */
+function OwnDocuments({ ws, project, item, canEdit, nested = false }: {
+  ws: string; project: string; item: Item; canEdit: boolean; nested?: boolean;
+}) {
+  const info = useDocumentInfo(ws, project, item.number);
+  const headingId = useId();
+  if (!info.data) return null;
+  const d = info.data;
+  if (d.templates.length === 0 && d.issued.length === 0 && !d.document) return null;
+  const body = (
+    <>
       {d.document && <IssuedPanel ws={ws} project={project} item={item} canEdit={canEdit} />}
       {d.templates.length > 0 && !item.parent && <SourcePanel ws={ws} project={project} item={item} canEdit={canEdit} />}
       {d.issued.length > 0 || d.templates.length > 0 ? (
@@ -66,6 +98,13 @@ export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; p
           )}
         </div>
       ) : null}
+    </>
+  );
+  if (nested) return <div className="space-y-3">{body}</div>;
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <h3 id={headingId} className="text-sm font-semibold">{tdoc.section}</h3>
+      {body}
     </section>
   );
 }

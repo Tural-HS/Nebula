@@ -1,6 +1,7 @@
 // Azerbaijani strings for issued documents from Word templates (ADR-0092).
 export const tdoc = {
   section: "Sənədlər",
+  sourceSection: (key: string) => `Sənədlər — ${key}`,
   issue: (name: string) => `${name} yarat`,
   holderLabel: "Kimin adına",
   holderSelf: (title: string) => `Özü — ${title}`,
