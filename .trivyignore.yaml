@@ -26,3 +26,13 @@ vulnerabilities:
       without a shell. Remove when quay.io/keycloak/keycloak ships a rebuild with sqlite-libs >= 12.el9_9
       (repin the digest in deploy/production/keycloak/Dockerfile). Accepted 2026-12-01.
     expired_at: 2026-12-15
+  - id: CVE-2026-136270
+    statement: >-
+      glibc, glibc-common, glibc-langpack-en 2.34-290.el9_9 in the Keycloak 26.8.2 base image (UBI9-micro, no
+      package manager; the fix 2.34-290.el9_9.2 is not in any Keycloak image yet, latest 26.8.2-4 of 2026-12-07).
+      The flaw is a privilege escalation in AT_SECURE (setuid/setcap) programs. The keycloak container runs as
+      UID 1000 with no-new-privileges, cap_drop ALL and a read-only root (compose x-hardening), so no exec can
+      gain privileges. The same glibc runs in prod already (v0.4.76). Remove when quay.io/keycloak/keycloak ships
+      a rebuild with glibc >= 2.34-290.el9_9.2 (repin the digest in deploy/production/keycloak/Dockerfile).
+      Accepted 2026-12-12.
+    expired_at: 2026-12-19
