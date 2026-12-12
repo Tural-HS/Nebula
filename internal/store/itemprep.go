@@ -76,6 +76,11 @@ func prepareItem(ctx context.Context, q querier, c *itemCache, p CreateItemParam
 	if err != nil {
 		return preparedItem{}, err
 	}
+	if !p.noDefaults {
+		if p.Fields, err = withDefaultToday(ctx, q, c.wsID, typ.ID, p.Fields); err != nil {
+			return preparedItem{}, err
+		}
+	}
 	schema, err := c.schema(ctx, q, typ.ID, p.Fields)
 	if err != nil {
 		return preparedItem{}, err
@@ -218,4 +223,37 @@ func createdPayload(item Item) map[string]any {
 		payload["fields"] = item.Fields
 	}
 	return payload
+}
+
+// withDefaultToday returns raw with today's date (the workspace's local
+// date) in each date field of the type that defaults to today and was not
+// given (ADR-0112). A value or an explicit null from the caller is kept.
+func withDefaultToday(ctx context.Context, q querier, wsID, typeID uuid.UUID, raw map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	rows, err := q.Query(ctx, `SELECT f.key, to_char((now() AT TIME ZONE w.timezone)::date, 'YYYY-MM-DD')
+		FROM item_type_fields b
+		JOIN field_definitions f ON f.id = b.field_id
+		JOIN workspaces w ON w.id = f.workspace_id
+		WHERE b.item_type_id = $1 AND f.workspace_id = $2 AND f.field_type = 'date' AND f.archived_at IS NULL
+		  AND (f.options->>'default_today')::boolean`, typeID, wsID)
+	if err != nil {
+		return nil, err
+	}
+	type dflt struct{ key, today string }
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dflt, error) {
+		var d dflt
+		return d, r.Scan(&d.key, &d.today)
+	})
+	if err != nil || len(list) == 0 {
+		return raw, err
+	}
+	out := make(map[string]json.RawMessage, len(raw)+len(list))
+	for k, v := range raw {
+		out[k] = v
+	}
+	for _, d := range list {
+		if _, given := out[d.key]; !given {
+			out[d.key] = jsonString(d.today)
+		}
+	}
+	return out, nil
 }
