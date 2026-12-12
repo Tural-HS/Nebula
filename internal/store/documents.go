@@ -270,8 +270,10 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	if in.NumberPrefix, err = validateNumberPrefix(in.NumberPrefix); err != nil {
 		return c, err
 	}
-	if in.NumberPrefix == "" && usesDocNumber(placeholders, in.OutputName) {
+	if in.NumberPrefix == "" && in.Register == nil && usesDocNumber(placeholders, in.OutputName) {
 		// Otherwise the number would silently stay blank on every document.
+		// A register numbers its documents itself: without a prefix the
+		// number is the register's alone ("102", ADR-0109).
 		return c, invalid("number_prefix", "the template uses {{doc_number}}: set a number prefix")
 	}
 	if c.projectID, err = projectIDByKey(ctx, q, wsID, strings.TrimSpace(in.Project), "project"); err != nil {
@@ -1536,9 +1538,25 @@ type DocumentInfo struct {
 	Holders   []HolderOption     `json:"holders"`
 	Issued    []DocumentRef      `json:"issued"`
 	Document  *IssuedInfo        `json:"document"`
+	// Sources are the items of another project this item issues documents
+	// for through an issue_document rule with a match field (a monthly
+	// report's lease, ADR-0109), in projects the viewer sees.
+	Sources []DocumentSource `json:"sources"`
 	// PDFEnabled: the server converts documents to PDF (set by the handler).
 	PDFEnabled bool `json:"pdf_enabled"`
 }
+
+// DocumentSource is a source item another item issues documents for.
+type DocumentSource struct {
+	Key     string `json:"key"`
+	Project string `json:"project"`
+	Number  int64  `json:"number"`
+	Title   string `json:"title"`
+}
+
+// maxDocumentSources bounds the sources listed on one item (as many as one
+// rule issues for, maxAutoSources).
+const maxDocumentSources = maxAutoSources
 
 // HolderType is an item type whose sub-items hold documents of a template
 // issued from a project (a lease's drivers).
@@ -1587,9 +1605,73 @@ func (s *Store) DocumentHolderTypes(ctx context.Context, wsID, projectID uuid.UU
 	return out, rows.Err()
 }
 
+// documentSources lists the items an issue_document rule of this item's
+// project issues documents for by a match field (ADR-0109): the rule is
+// limited to the project by a "project eq" condition, and the source item
+// shares the match field's value. Only enabled rules and live templates
+// count, and only source projects the viewer sees.
+func documentSources(ctx context.Context, tx pgx.Tx, wsID, itemID uuid.UUID, projectKey string, fields json.RawMessage, v Viewer) ([]DocumentSource, error) {
+	admin := v.Role == RoleAdmin || v.Role == RoleOwner
+	rows, err := tx.Query(ctx, `SELECT DISTINCT a ->> 'match', t.source_project_id
+		FROM automation_rules r
+		CROSS JOIN LATERAL jsonb_array_elements(r.actions) a
+		JOIN document_templates t ON t.workspace_id = r.workspace_id AND t.id::text = a ->> 'template_id'
+		WHERE r.workspace_id = $1 AND r.is_enabled AND a ->> 'type' = 'issue_document'
+		  AND COALESCE(a ->> 'match', '') <> '' AND t.archived_at IS NULL AND t.source_project_id IS NOT NULL
+		  AND r.conditions @> jsonb_build_array(jsonb_build_object('field', 'project', 'op', 'eq', 'value', $2::text))`,
+		wsID, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	type pair struct {
+		match   string
+		project uuid.UUID
+	}
+	pairs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (pair, error) {
+		var p pair
+		return p, r.Scan(&p.match, &p.project)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(fields, &values); err != nil {
+		return nil, err
+	}
+	out := []DocumentSource{}
+	for _, p := range pairs {
+		raw, ok := values[p.match]
+		if !ok || string(raw) == "null" || string(raw) == `""` {
+			continue
+		}
+		rows, err := tx.Query(ctx, `SELECT p.key || '-' || i.number, p.key, i.number, i.title FROM items i JOIN projects p ON p.id = i.project_id
+			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL AND i.parent_id IS NULL AND i.id <> $3
+			  AND i.fields @> jsonb_build_object($4::text, $5::jsonb)
+			  AND (p.visibility = 'workspace' OR $7 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $6))
+			  AND ($8::uuid[] IS NULL OR p.id = ANY($8))
+			ORDER BY i.number LIMIT $9`, wsID, p.project, itemID, p.match, string(raw), v.UserID, admin, v.AllowedProjects, maxDocumentSources)
+		if err != nil {
+			return nil, err
+		}
+		found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentSource, error) {
+			var s DocumentSource
+			return s, r.Scan(&s.Key, &s.Project, &s.Number, &s.Title)
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range found {
+			if !slices.ContainsFunc(out, func(o DocumentSource) bool { return o.Key == s.Key }) && len(out) < maxDocumentSources {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, nil
+}
+
 // DocumentInfo returns the documents panel of an item for a viewer.
 func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, number int64, v Viewer) (DocumentInfo, error) {
-	info := DocumentInfo{Templates: []IssuableTemplate{}, Holders: []HolderOption{}, Issued: []DocumentRef{}}
+	info := DocumentInfo{Templates: []IssuableTemplate{}, Holders: []HolderOption{}, Issued: []DocumentRef{}, Sources: []DocumentSource{}}
 	admin := v.Role == RoleAdmin || v.Role == RoleOwner
 	// visible restricts an items i / projects p row to projects the viewer
 	// sees; $2 user, $3 admin, $4 allowed projects (a service token's).
@@ -1598,13 +1680,22 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		AND ($4::uuid[] IS NULL OR p.id = ANY($4))`
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var itemID, statusID uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id, status_id FROM items WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL`,
-			wsID, projectID, number).Scan(&itemID, &statusID)
+		var parentID *uuid.UUID
+		var projectKey string
+		var fields json.RawMessage
+		err := tx.QueryRow(ctx, `SELECT i.id, i.status_id, i.parent_id, p.key, i.fields FROM items i JOIN projects p ON p.id = i.project_id
+			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL`,
+			wsID, projectID, number).Scan(&itemID, &statusID, &parentID, &projectKey, &fields)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if parentID == nil {
+			if info.Sources, err = documentSources(ctx, tx, wsID, itemID, projectKey, fields, v); err != nil {
+				return err
+			}
 		}
 		// Templates issuing from this project into a project the viewer sees.
 		rows, err := tx.Query(ctx, `SELECT t.id, t.name, p.key, t.holder_type_key, COALESCE(ht.name, ''),

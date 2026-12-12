@@ -355,6 +355,32 @@ func TestDocumentRegister(t *testing.T) {
 		}
 	}
 
+	// Without a prefix the document number is the register's number alone
+	// ("№ 102" on paper, ADR-0109); a template without a register still
+	// needs a prefix to print {{doc_number}}.
+	plain := withRegister(nil)
+	plain["number_prefix"] = ""
+	e.must(200, "alice", "PATCH", docTemplates+"/"+templateID, plain)
+	doc := e.must(201, "carol", "POST", items+"/2/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)
+	var plainNo, plainReg string
+	if err := e.pool.QueryRow(context.Background(), `SELECT d.doc_number, s.fields->>'reg_no' FROM document_issues d
+		JOIN items di ON di.id = d.item_id JOIN projects dp ON dp.id = di.project_id
+		JOIN item_links l ON l.target_id = d.item_id JOIN items s ON s.id = l.source_id
+		WHERE dp.key || '-' || di.number = $1`, doc["key"]).Scan(&plainNo, &plainReg); err != nil {
+		t.Fatal(err)
+	}
+	if plainNo != plainReg || strings.Contains(plainNo, "ETL") {
+		t.Fatalf("plain number %q, register %q", plainNo, plainReg)
+	}
+	noRegister := map[string]any{}
+	for k, v := range cfg {
+		noRegister[k] = v
+	}
+	noRegister["number_prefix"] = ""
+	if r := e.call("alice", "PATCH", docTemplates+"/"+templateID, noRegister); r.Status != 422 || errField(r) != "number_prefix" {
+		t.Fatalf("no prefix, no register: %d %s", r.Status, r.Raw)
+	}
+
 	// A register that can no longer take entries stops the issue: no
 	// document goes out unregistered.
 	e.must(200, "alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": nil})

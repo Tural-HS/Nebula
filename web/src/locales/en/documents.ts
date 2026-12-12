@@ -3,6 +3,7 @@ import type { Messages } from "../../i18n/locale";
 
 export const tdoc = {
   section: "Documents",
+  sourceSection: (key: string) => `Documents — ${key}`,
   issue: (name: string) => `Create ${name}`,
   holderLabel: "Issued to",
   holderSelf: (title: string) => `Itself — ${title}`,
