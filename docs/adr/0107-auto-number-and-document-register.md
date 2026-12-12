@@ -1,6 +1,6 @@
 # ADR-0107: Avtomatik nömrəli sahələr və sənəd reyestri
 
-- Status: Qəbul edilib
+- Status: Qəbul edilib; sayğacın aşağı salınması [ADR-0108](0108-register-restart.md) ilə dəyişib
 - Tarix: 2026-12-11
 - Əsas: [ADR-0079](0079-create-linked-items.md), [ADR-0092](0092-document-templates.md), [ADR-0093](0093-rules-after-automation.md), [ADR-0097](0097-auto-issue-documents.md), [ADR-0101](0101-document-numbers.md)
 

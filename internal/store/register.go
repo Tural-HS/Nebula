@@ -220,6 +220,9 @@ type registerEntryParams struct {
 // to the document. It returns the document number: the given one, or the
 // template's prefix with the entry's number. The entry is created by the
 // system: whoever issues the document need not be in the register project.
+// maxSkippedNumbers bounds the search for a free document number.
+const maxSkippedNumbers = 1000
+
 func createRegisterEntry(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, p registerEntryParams) (Item, *string, error) {
 	r := p.t.Register
 	projectID, err := projectIDByKey(ctx, tx, wsID, r.Project, "register.project")
@@ -240,9 +243,32 @@ func createRegisterEntry(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, p regis
 		return Item{}, nil, err
 	}
 	docNo := p.docNo
+	var skipped []int64
 	if !p.existing {
-		s := p.t.NumberPrefix + strconv.FormatInt(n, 10)
-		docNo = &s
+		// After a restart (ADR-0108) a number may already belong to a
+		// cancelled document of this template: the document number is
+		// unique per template, so the register number goes on until it
+		// is free. The skipped numbers are kept in the entry's event.
+		for {
+			s := p.t.NumberPrefix + strconv.FormatInt(n, 10)
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_issues
+				WHERE template_id = $1 AND doc_number = $2)`, p.t.ID, s).Scan(&taken); err != nil {
+				return Item{}, nil, err
+			}
+			if !taken {
+				docNo = &s
+				break
+			}
+			if len(skipped) >= maxSkippedNumbers {
+				return Item{}, nil, invalid("register.number_field",
+					"more than %d document numbers in a row are already taken; set the counter past them", maxSkippedNumbers)
+			}
+			skipped = append(skipped, n)
+			if n, err = takeFieldNumber(ctx, tx, fieldID); err != nil {
+				return Item{}, nil, err
+			}
+		}
 	}
 
 	values := make(map[string]json.RawMessage, len(r.Values)+len(r.Fields)+2)
@@ -273,6 +299,9 @@ func createRegisterEntry(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, p regis
 	extra := map[string]any{"document_item_id": p.doc.ID, "document_template_id": p.t.ID, "document_number": docNo}
 	if p.issuedBy != uuid.Nil {
 		extra["issued_by"] = p.issuedBy
+	}
+	if len(skipped) > 0 {
+		extra["skipped_numbers"] = skipped
 	}
 	entry, err := createItemTx(ctx, tx, CreateItemParams{
 		WorkspaceID: wsID, ProjectID: projectID, Title: p.doc.Title, TypeKey: r.TypeKey, Fields: values,
