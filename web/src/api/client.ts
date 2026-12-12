@@ -99,15 +99,18 @@ function parseRetryAfter(v: string | null): number | undefined {
 }
 
 const RATE_LIMIT_RETRIES = 3;
-const RATE_LIMIT_MAX_WAIT_S = 30;
+/** Longest Retry-After waited out silently: the per-user burst limit answers 1 s. */
+const RATE_LIMIT_SHORT_WAIT_S = 2;
 
 /**
- * Runs a request again after 429, waiting as long as the server asked
- * (capped). For calls outside TanStack Query's own retry (file downloads, a
- * render before a download): the rate limiter rejects before any handler
- * runs (ADR-0004), so even a write is never applied twice. A page load
- * fires a dozen requests at once, so a quick reload or two can briefly
- * exceed the per-user burst; without this, a download just fails.
+ * Runs a request again after a short 429, waiting as long as the server
+ * asked. For calls outside TanStack Query's own retry (file downloads, a
+ * render before a download): a page load fires a dozen requests at once,
+ * so a quick reload or two can briefly exceed the per-user burst (ADR-0004)
+ * and a download would just fail. The limiter rejects before any handler
+ * runs, so even a write is never applied twice. A longer wait is a
+ * deliberate limit (exports, imports): that error goes to the caller,
+ * which tells the person and offers a retry.
  */
 export async function retryRateLimited<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -115,7 +118,8 @@ export async function retryRateLimited<T>(run: () => Promise<T>): Promise<T> {
       return await run();
     } catch (err) {
       if (!(err instanceof ApiError) || err.status !== 429 || attempt >= RATE_LIMIT_RETRIES) throw err;
-      const wait = Math.min(err.retryAfter ?? 1, RATE_LIMIT_MAX_WAIT_S);
+      const wait = err.retryAfter ?? 1;
+      if (wait > RATE_LIMIT_SHORT_WAIT_S) throw err;
       await new Promise((resolve) => setTimeout(resolve, wait * 1000));
     }
   }

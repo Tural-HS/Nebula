@@ -77,6 +77,10 @@ describe("retryRateLimited", () => {
     const always = vi.fn<typeof fetch>(() => Promise.resolve(limited()));
     await expect(apiBlob("/x", always)).rejects.toMatchObject({ status: 429 });
     expect(always).toHaveBeenCalledTimes(4);
+    // A long wait is a deliberate limit (exports): the caller explains it at once.
+    const exports = vi.fn(() => Promise.reject(new ApiError(429, "rate_limited", "x", undefined, 30)));
+    await expect(retryRateLimited(exports)).rejects.toMatchObject({ status: 429 });
+    expect(exports).toHaveBeenCalledTimes(1);
     const gone = vi.fn(() => Promise.reject(new ApiError(404, "not_found", "x")));
     await expect(retryRateLimited(gone)).rejects.toMatchObject({ status: 404 });
     expect(gone).toHaveBeenCalledTimes(1);
