@@ -36,6 +36,7 @@ import { tf } from "../i18n-formulas";
 import { emptyState, filtersOf, hasState, placeColumn, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
 import { AddRow } from "../components/AddRow";
 import { CreateItemDialog } from "./CreateItemDialog";
+import { NewLetterButton } from "../components/NewLetter";
 import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
 import { ItemTable, type ColumnAlias, type TableSelection } from "./ItemTable";
@@ -579,6 +580,7 @@ export function ItemsPage() {
               </Link>
             ))
           )}
+          {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
           {canEdit && !addRow && (
             <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreating(true); }}>
               {compact ? <span aria-hidden className="text-lg leading-none">+</span> : t.newItem}

@@ -58,4 +58,18 @@ export const tdoc = {
   answerRequired: "Выберите, будет ли дополнительный водитель",
   holdersFailed: (m: string) => `Запись создана, но водитель не добавлен: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  // Letters (ADR-0111).
+  newLetter: "Создать исходящий документ",
+  newLetterFrom: (name: string) => `Создать исходящий документ — ${name}`,
+  letterTitle: "Кому / тема",
+  letterTitleHint: "Станет названием записи. Текст письма пишется после открытия записи.",
+  letterCreate: "Создать",
+  letterCreated: (key: string, no: string) => `${key} создан: № ${no}`,
+  letterHeading: "Письмо",
+  letterHint: "Текст письма — поле «Описание» выше: жирный (**текст**), курсив (*текст*) и списки (- и 1.). Бланк, верхний и нижний колонтитулы добавляются при экспорте.",
+  letterBlank: (name: string) => `Бланк: ${name}`,
+  letterPreview: "Предпросмотр",
+  letterHidePreview: "Скрыть предпросмотр",
+  letterPreviewNote: "Без подписи: распечатайте и подпишите от руки",
+  letterDownload: (format: string) => `Скачать письмо как ${format}`,
 } satisfies Messages["documents"];

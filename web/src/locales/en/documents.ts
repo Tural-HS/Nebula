@@ -58,4 +58,18 @@ export const tdoc = {
   answerRequired: "Choose whether there will be an additional driver",
   holdersFailed: (m: string) => `The item was created, but a driver was not added: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  // Letters (ADR-0111).
+  newLetter: "New outgoing letter",
+  newLetterFrom: (name: string) => `New outgoing letter — ${name}`,
+  letterTitle: "To / subject",
+  letterTitleHint: "Becomes the item's title. You write the letter's text after opening the item.",
+  letterCreate: "Create",
+  letterCreated: (key: string, no: string) => `${key} created: № ${no}`,
+  letterHeading: "Letter",
+  letterHint: "The letter's text is the Description field above: bold (**text**), italic (*text*) and lists (- and 1.) work. The letterhead, header and footer are added on export.",
+  letterBlank: (name: string) => `Letterhead: ${name}`,
+  letterPreview: "Preview",
+  letterHidePreview: "Hide preview",
+  letterPreviewNote: "Unsigned: print it and sign by hand",
+  letterDownload: (format: string) => `Download the letter as ${format}`,
 } satisfies Messages["documents"];

@@ -72,6 +72,40 @@ export interface DocumentInfo {
   sources?: DocumentSource[];
   /** The server converts documents to PDF (ADR-0095). */
   pdf_enabled: boolean;
+  /** The item is a letter of this letterhead (ADR-0111); absent from servers before v0.4.81. */
+  letter?: LetterBlank | null;
+}
+
+/** A project's letterhead: its letters are items of its type (ADR-0111). */
+export interface LetterBlank {
+  template_id: string;
+  name: string;
+  type_key: string;
+  /** The auto-numbered field that numbers its letters (G№). */
+  number_field: string;
+}
+
+export const letterBlanksKey = (ws: string, project: string) => ["ws", ws, "project", project, "letter-blanks"] as const;
+
+/** The project's letterheads, for the "new outgoing letter" button. */
+export const useLetterBlanks = (ws: string, project: string, enabled = true) =>
+  useQuery({
+    queryKey: letterBlanksKey(ws, project),
+    queryFn: () => api<{ blanks: LetterBlank[]; pdf_enabled: boolean }>("GET", path`/workspaces/${ws}/projects/${project}/letter-blanks`),
+    staleTime: 5 * 60_000,
+    enabled,
+  });
+
+/** Creates an empty letter with the next register number. */
+export function useCreateLetter(ws: string, project: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { template_id: string; title: string }) =>
+      api<Item>("POST", path`/workspaces/${ws}/projects/${project}/letters`, body),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: keys.items(ws, project) });
+    },
+  });
 }
 
 export interface RenderError {
