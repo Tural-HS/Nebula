@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { terr } from "../i18n-errors";
-import { api, ApiError, describeError, path, setTokenProvider, setUnauthorizedHandler } from "./client";
+import { api, apiBlob, ApiError, describeError, path, retryRateLimited, setTokenProvider, setUnauthorizedHandler } from "./client";
 import { itemsQueryString } from "./hooks";
 
 function fakeFetch(status: number, body?: unknown) {
@@ -58,6 +58,28 @@ describe("api", () => {
 
   it("rejects relative paths", async () => {
     await expect(api("GET", "me", undefined, fakeFetch(200, {}))).rejects.toThrow();
+  });
+});
+
+describe("retryRateLimited", () => {
+  const limited = () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), { status: 429, headers: { "Retry-After": "0" } });
+
+  it("downloads a file after a 429 instead of failing (ADR-0004)", async () => {
+    const f = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(new Response("PDF", { status: 200 }));
+    const blob = await apiBlob("/x/content", f);
+    expect(await blob.text()).toBe("PDF");
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after three retries and never retries other errors", async () => {
+    const always = vi.fn<typeof fetch>(() => Promise.resolve(limited()));
+    await expect(apiBlob("/x", always)).rejects.toMatchObject({ status: 429 });
+    expect(always).toHaveBeenCalledTimes(4);
+    const gone = vi.fn(() => Promise.reject(new ApiError(404, "not_found", "x")));
+    await expect(retryRateLimited(gone)).rejects.toMatchObject({ status: 404 });
+    expect(gone).toHaveBeenCalledTimes(1);
   });
 });
 

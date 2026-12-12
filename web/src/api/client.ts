@@ -98,6 +98,29 @@ function parseRetryAfter(v: string | null): number | undefined {
   return Number(v.trim());
 }
 
+const RATE_LIMIT_RETRIES = 3;
+const RATE_LIMIT_MAX_WAIT_S = 30;
+
+/**
+ * Runs a request again after 429, waiting as long as the server asked
+ * (capped). For calls outside TanStack Query's own retry (file downloads, a
+ * render before a download): the rate limiter rejects before any handler
+ * runs (ADR-0004), so even a write is never applied twice. A page load
+ * fires a dozen requests at once, so a quick reload or two can briefly
+ * exceed the per-user burst; without this, a download just fails.
+ */
+export async function retryRateLimited<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 429 || attempt >= RATE_LIMIT_RETRIES) throw err;
+      const wait = Math.min(err.retryAfter ?? 1, RATE_LIMIT_MAX_WAIT_S);
+      await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    }
+  }
+}
+
 export async function api<T>(method: string, path: string, body?: unknown, fetchImpl: typeof fetch = fetch): Promise<T> {
   if (!path.startsWith("/")) throw new Error("api path must start with /");
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -151,13 +174,15 @@ export async function apiUpload(
  */
 export async function apiBlob(path: string, fetchImpl: typeof fetch = fetch): Promise<Blob> {
   if (!path.startsWith("/")) throw new Error("api path must start with /");
-  const headers: Record<string, string> = {};
-  const token = await tokenProvider();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await send(fetchImpl, "/api/v1" + path, { headers, credentials: "omit" });
-  if (res.status === 401) onUnauthorized();
-  if (!res.ok) throw await parseError(res);
-  return res.blob();
+  return retryRateLimited(async () => {
+    const headers: Record<string, string> = {};
+    const token = await tokenProvider();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await send(fetchImpl, "/api/v1" + path, { headers, credentials: "omit" });
+    if (res.status === 401) onUnauthorized();
+    if (!res.ok) throw await parseError(res);
+    return res.blob();
+  });
 }
 
 /**
@@ -166,13 +191,15 @@ export async function apiBlob(path: string, fetchImpl: typeof fetch = fetch): Pr
  */
 export async function apiGetFile(path: string, fetchImpl: typeof fetch = fetch): Promise<{ blob: Blob; disposition: string | null }> {
   if (!path.startsWith("/")) throw new Error("api path must start with /");
-  const headers: Record<string, string> = {};
-  const token = await tokenProvider();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await send(fetchImpl, "/api/v1" + path, { headers, credentials: "omit" });
-  if (res.status === 401) onUnauthorized();
-  if (!res.ok) throw await parseError(res);
-  return { blob: await res.blob(), disposition: res.headers.get("Content-Disposition") };
+  return retryRateLimited(async () => {
+    const headers: Record<string, string> = {};
+    const token = await tokenProvider();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await send(fetchImpl, "/api/v1" + path, { headers, credentials: "omit" });
+    if (res.status === 401) onUnauthorized();
+    if (!res.ok) throw await parseError(res);
+    return { blob: await res.blob(), disposition: res.headers.get("Content-Disposition") };
+  });
 }
 
 /**

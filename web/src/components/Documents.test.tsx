@@ -134,6 +134,16 @@ describe("DocumentsSection", () => {
     expect(screen.getAllByRole("button", { name: tdoc.remove }).length).toBe(1); // not for the cancelled driver
   });
 
+  it("a driver added in the new lease form: the block waits for the document the automation issues (ADR-0099)", async () => {
+    // The card opens before the automation has issued the driver's document.
+    info = { ...sourceInfo, issued: [] };
+    setup(item());
+    const block = await screen.findByTestId("drivers-block");
+    expect(within(block).queryByText("ETB-1")).toBeNull();
+    info = sourceInfo;
+    await waitFor(() => { expect(within(block).getByText("ETB-1")).toBeTruthy(); }, { timeout: 5000 });
+  });
+
   it("adding a driver asks only what the document prints: no phone (ADR-0101)", async () => {
     info = sourceInfo;
     setup(item());
