@@ -87,6 +87,9 @@ type FieldOptions struct {
 	// CardBadge shows the field as a green badge on calendar cards while it
 	// is ticked, dated from the audit log (ADR-0105); boolean fields only.
 	CardBadge bool `json:"card_badge,omitempty"`
+	// DefaultToday fills a new item's empty value with the workspace's
+	// local date (ADR-0112); date fields only.
+	DefaultToday bool `json:"default_today,omitempty"`
 }
 
 const maxFieldUnit = 8
@@ -169,6 +172,8 @@ type CreateFieldParams struct {
 	MemberChoices *bool
 	// CardBadge: boolean fields only (ADR-0105).
 	CardBadge *bool
+	// DefaultToday: date fields only (ADR-0112).
+	DefaultToday *bool
 	// NextNumber: number fields only; set = auto-numbered from this value (ADR-0107).
 	NextNumber *int64
 }
@@ -218,6 +223,12 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 		opts.CardBadge = *p.CardBadge
 	}
+	if p.DefaultToday != nil {
+		if p.Type != FieldDate {
+			return FieldDefinition{}, invalid("options.default_today", "only date fields can default to today")
+		}
+		opts.DefaultToday = *p.DefaultToday
+	}
 	switch {
 	case p.Type == FieldFormula && p.Formula == nil:
 		return FieldDefinition{}, invalid("options.formula", "is required for formula fields")
@@ -264,6 +275,9 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 		if opts.CardBadge {
 			payload["card_badge"] = true
+		}
+		if opts.DefaultToday {
+			payload["default_today"] = true
 		}
 		if p.NextNumber != nil {
 			payload["next_number"] = *p.NextNumber
@@ -401,7 +415,9 @@ type UpdateFieldParams struct {
 	MemberChoices *bool
 	// CardBadge: nil unchanged; boolean fields only (ADR-0105).
 	CardBadge *bool
-	Archived  opt.Field[bool]
+	// DefaultToday: nil unchanged; date fields only (ADR-0112).
+	DefaultToday *bool
+	Archived     opt.Field[bool]
 	// NextNumber: unset unchanged; null stops numbering; a value starts or
 	// moves the counter, above every number in use (ADR-0107).
 	NextNumber opt.Field[int64]
@@ -462,6 +478,15 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 			next.Options.CardBadge = *p.CardBadge
 			if next.Options.CardBadge != cur.Options.CardBadge {
 				changes["options.card_badge"] = diff(cur.Options.CardBadge, next.Options.CardBadge)
+			}
+		}
+		if p.DefaultToday != nil {
+			if cur.Type != FieldDate {
+				return invalid("options.default_today", "only date fields can default to today")
+			}
+			next.Options.DefaultToday = *p.DefaultToday
+			if next.Options.DefaultToday != cur.Options.DefaultToday {
+				changes["options.default_today"] = diff(cur.Options.DefaultToday, next.Options.DefaultToday)
 			}
 		}
 		if p.Money != nil {

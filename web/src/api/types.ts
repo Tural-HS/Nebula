@@ -114,7 +114,7 @@ export interface FieldDefinition {
   name: string;
   type: FieldType;
   /** unit: number fields only, a display suffix such as "₼". */
-  options: { choices?: Choice[]; formula?: FormulaOptions; money?: MoneyOptions; unit?: string; /** Members may add choices while editing (ADR-0090). */ member_choices?: boolean; /** Yes/no fields: a green badge on calendar cards while ticked (ADR-0105). */ card_badge?: boolean };
+  options: { choices?: Choice[]; formula?: FormulaOptions; money?: MoneyOptions; unit?: string; /** Members may add choices while editing (ADR-0090). */ member_choices?: boolean; /** Yes/no fields: a green badge on calendar cards while ticked (ADR-0105). */ card_badge?: boolean; /** Date fields: a new item gets today unless a date is given (ADR-0112). */ default_today?: boolean };
   archived: boolean;
   /** Auto-numbered number fields only (ADR-0107): the value the next new item gets; the field is read-only. */
   next_number?: number;
