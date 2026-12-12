@@ -521,15 +521,19 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 					return err
 				}
 				// The counter never hands out a number given before, also
-				// one of a deleted item.
+				// one of a deleted item. Numbers of cancelled items may be
+				// given again: a register restarts after a mass
+				// cancellation (ADR-0108).
 				var top *float64
-				if err := tx.QueryRow(ctx, `SELECT max((fields->>$2)::numeric)::float8 FROM items
-					WHERE workspace_id = $1 AND jsonb_typeof(fields->$2) = 'number'`,
+				if err := tx.QueryRow(ctx, `SELECT max((i.fields->>$2)::numeric)::float8 FROM items i
+					JOIN statuses s ON s.id = i.status_id
+					WHERE i.workspace_id = $1 AND jsonb_typeof(i.fields->$2) = 'number'
+					AND s.category <> 'canceled'`,
 					p.WorkspaceID, cur.Key).Scan(&top); err != nil {
 					return err
 				}
 				if top != nil && float64(n) <= *top {
-					return invalid("next_number", "must be greater than the highest number in use (%d)", int64(*top))
+					return invalid("next_number", "must be greater than the highest number in use by an item that is not cancelled (%d)", int64(*top))
 				}
 				next.NextNumber = &n
 			}

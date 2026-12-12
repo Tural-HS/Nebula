@@ -97,7 +97,7 @@ func TestAutoNumberFields(t *testing.T) {
 		"fields": map[string]any{"reg_no": 1}}).Body
 	version = kept["version"]
 	// The counter moves only above every number in use.
-	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 1}); r.Status != 422 || !strings.Contains(r.Raw, "highest number in use (2)") {
+	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 1}); r.Status != 422 || !strings.Contains(r.Raw, "not cancelled (2)") {
 		t.Fatalf("counter below the numbers in use: %d %s", r.Status, r.Raw)
 	}
 	if r := e.call("carol", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 50}); r.Status != 403 {
@@ -281,6 +281,78 @@ func TestDocumentRegister(t *testing.T) {
 	e.must(201, "carol", "POST", docItems+"/2/documents/renew", map[string]any{})
 	if got := e.regNumbers(); got[len(got)-1] != 109 {
 		t.Fatalf("renewal entry: %v", got)
+	}
+
+	// Restart (ADR-0108): the counter cannot go back while the entries
+	// holding the numbers are live; once they are cancelled it can.
+	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 102}); r.Status != 422 {
+		t.Fatalf("restart over live entries: %d %s", r.Status, r.Raw)
+	}
+	e.must(201, "alice", "POST", wfBase+"/"+wf["id"].(string)+"/statuses", map[string]any{"name": "Ləğv edildi", "category": "canceled"})
+	var canceled string
+	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM statuses WHERE workflow_id = $1 AND category = 'canceled'`,
+		wf["id"]).Scan(&canceled); err != nil {
+		t.Fatal(err)
+	}
+	var live []int
+	if err := e.pool.QueryRow(context.Background(), `SELECT array_agg(i.number ORDER BY i.number) FROM items i
+		JOIN projects p ON p.id = i.project_id AND p.key = 'REG' WHERE (i.fields->>'reg_no')::int >= 102`).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range live {
+		path := fmt.Sprintf("%s/%d", regItems, n)
+		v := e.must(200, "alice", "GET", path, nil).Body["version"]
+		e.must(200, "alice", "PATCH", path, map[string]any{"version": v, "status_id": canceled})
+	}
+	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 2}); r.Status != 422 {
+		t.Fatalf("restart over the live letter 2: %d %s", r.Status, r.Raw)
+	}
+	e.must(200, "alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 102})
+
+	// ETL-102 is free: the next document takes it. The numbers after it
+	// that belong to cancelled documents are skipped, so the document
+	// number stays the entry's number.
+	taken := map[int]bool{}
+	rows, err := e.pool.Query(context.Background(), `SELECT substr(doc_number, 5)::int FROM document_issues WHERE doc_number LIKE 'ETL-1__'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		taken[n] = true
+	}
+	rows.Close()
+	if taken[102] || !taken[103] {
+		t.Fatalf("test assumes ETL-102 free and ETL-103 taken: %v", taken)
+	}
+	wantNext := 103
+	for taken[wantNext] {
+		wantNext++
+	}
+	for i, want := range []int{102, wantNext} {
+		doc := e.must(201, "carol", "POST", items+"/2/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)
+		key := doc["key"].(string)
+		if got := e.docNumberOf(key); got != fmt.Sprintf("ETL-%d", want) {
+			t.Fatalf("restart document %d: %s, want ETL-%d", i, got, want)
+		}
+		var regNo int
+		var skipped []byte
+		if err := e.pool.QueryRow(context.Background(), `SELECT (s.fields->>'reg_no')::int, ev.payload->'skipped_numbers'
+			FROM document_issues d JOIN items di ON di.id = d.item_id
+			JOIN item_links l ON l.target_id = d.item_id JOIN items s ON s.id = l.source_id
+			JOIN events ev ON ev.entity_id = s.id AND ev.action = 'item.created'
+			WHERE d.doc_number = $1`, fmt.Sprintf("ETL-%d", want)).Scan(&regNo, &skipped); err != nil {
+			t.Fatal(err)
+		}
+		if regNo != want {
+			t.Fatalf("entry of ETL-%d has number %d", want, regNo)
+		}
+		if i == 1 && !strings.HasPrefix(string(skipped), "[103") {
+			t.Fatalf("skipped numbers not recorded: %s", skipped)
+		}
 	}
 
 	// A register that can no longer take entries stops the issue: no
