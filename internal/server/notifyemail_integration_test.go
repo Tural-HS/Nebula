@@ -36,7 +36,8 @@ func TestNotifyEmailAndBirthdays(t *testing.T) {
 	// Birthdays join the same day's mail.
 	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "bday", "name": "Ad günü", "type": "date"})
 	e.must(200, "alice", "PUT", bindPath("task", "bday"), map[string]any{"required": false})
-	e.must(200, "alice", "PATCH", ws, map[string]any{"overdue_digest_hour": 0, "overdue_digest_minute": 0})
+	// Every day: on a weekend the digest is skipped otherwise (ADR-0068).
+	e.must(200, "alice", "PATCH", ws, map[string]any{"overdue_digest_hour": 0, "overdue_digest_minute": 0, "overdue_digest_days_off": true})
 	today := e.wsToday("acme")
 	born := today.AddDate(-40, 0, 0).Format("2006-01-02")
 	v := e.must(200, "alice", "GET", items+"/1", nil).Body["version"]
