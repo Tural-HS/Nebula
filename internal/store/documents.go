@@ -1752,6 +1752,7 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			JOIN projects p ON p.id = i.project_id
 			JOIN statuses s ON s.id = i.status_id
 			WHERE d.source_item_id = $1`+visible+`
+			  AND ($3 OR NOT (p.strict_cancel AND s.category = 'canceled'))
 			ORDER BY i.created_at DESC LIMIT 100`, itemID, v.UserID, admin, v.AllowedProjects)
 		if err != nil {
 			return err

@@ -20,7 +20,9 @@ import { parseDraft } from "../lib/inline";
 
 const BULK_FIELD_TYPES = new Set<FieldDefinition["type"]>(["select", "user", "number", "text", "date", "url", "email", "boolean"]);
 
-export function BulkBar({ ws, project, projectKey, selected, statuses, assignable, fields, isAdmin, onClear }: {
+export function BulkBar({ ws, project, projectKey, selected, statuses, assignable, fields, isAdmin, strict = false, onClear }: {
+  /** A strict project never deletes (ADR-0110). */
+  strict?: boolean;
   ws: string;
   project: string;
   projectKey: string;
@@ -156,7 +158,7 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
           {def && <Button type="submit" disabled={busy}>{tc.apply}</Button>}
         </form>
       )}
-      {isAdmin && (
+      {isAdmin && !strict && (
         <Button variant="danger" disabled={busy} onClick={() => { setConfirmDelete(true); }}>{tc.bulkDelete}</Button>
       )}
       <Button className="ml-auto" onClick={onClear} disabled={busy}>{tc.clearSelection}</Button>

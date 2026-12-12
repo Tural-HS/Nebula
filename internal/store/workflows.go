@@ -419,7 +419,11 @@ func (s *Store) AllowedStatuses(ctx context.Context, wsID, projectID uuid.UUID, 
 		JOIN workflows w ON w.id = it.workflow_id
 		JOIN statuses st ON st.workflow_id = w.id AND st.id <> i.status_id
 		JOIN statuses cur ON cur.id = i.status_id
+		JOIN projects pr ON pr.id = i.project_id
+		JOIN workspaces ws ON ws.id = i.workspace_id
 		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL
+		  AND (NOT pr.strict_cancel OR (cur.category <> 'canceled' AND (st.category <> 'canceled'
+			OR (i.created_at AT TIME ZONE ws.timezone)::date = (now() AT TIME ZONE ws.timezone)::date))) -- ADR-0110
 		  AND ($4 OR NOT w.reopen_admin_only OR cur.category NOT IN ('done', 'canceled')
 			OR st.category NOT IN ('todo', 'in_progress'))
 		  AND (NOT w.enforce_transitions OR EXISTS (

@@ -62,8 +62,9 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
   // The type new items get (ADR-0087): "" is automatic (the most common one).
   const types = useItemTypes(ws);
   const [defaultType, setDefaultType] = useState(project.default_type_id ?? "");
+  const [strict, setStrict] = useState(project.strict_cancel ?? false);
   const update = useMutation({
-    mutationFn: (body: { name: string; visibility: Project["visibility"]; default_type_id?: string | null }) =>
+    mutationFn: (body: { name: string; visibility: Project["visibility"]; default_type_id?: string | null; strict_cancel?: boolean }) =>
       api<Project>("PATCH", path`/workspaces/${ws}/projects/${project.key}`, body),
     onSuccess: () => {
       toast("success", ta.saved);
@@ -72,7 +73,11 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
   });
 
   // Sent only when changed, so an archived default never blocks a rename.
-  const body = () => (defaultType === (project.default_type_id ?? "") ? { name, visibility } : { name, visibility, default_type_id: defaultType || null });
+  const body = () => ({
+    name, visibility,
+    ...(defaultType === (project.default_type_id ?? "") ? {} : { default_type_id: defaultType || null }),
+    ...(strict === (project.strict_cancel ?? false) ? {} : { strict_cancel: strict }),
+  });
 
   return (
     <>
@@ -104,6 +109,14 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
             <option value="">{tp.defaultTypeAuto}</option>
             {(types.data ?? []).map((ty) => <option key={ty.id} value={ty.id}>{ty.name}</option>)}
           </Select>
+        </div>
+        <div className="flex items-start gap-2">
+          <input id="ps-strict" type="checkbox" className="mt-1" checked={strict} onChange={(e) => { setStrict(e.target.checked); }}
+            aria-describedby="ps-strict-help" />
+          <div>
+            <Label htmlFor="ps-strict">{tp.strictCancel}</Label>
+            <p id="ps-strict-help" className="text-xs text-zinc-500 dark:text-zinc-400">{tp.strictCancelHelp}</p>
+          </div>
         </div>
         {visibility === "private" && (
           <p role="note" className="rounded-md bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900">

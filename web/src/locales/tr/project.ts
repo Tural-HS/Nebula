@@ -61,6 +61,8 @@ export const tp = {
   privateHint: "Yalnızca proje üyeleri ve çalışma alanı yöneticileri görür.",
   defaultType: "Yeni işlerin türü",
   defaultTypeAuto: "En çok kullanılan tür (otomatik)",
+  strictCancel: "Katı iptal",
+  strictCancelHelp: "Kayıt yalnızca oluşturulduğu gün iptal edilebilir; silinmez ve yeniden açılmaz. İptal edilenleri yalnızca yöneticiler görür, numaraları yeniden verilir.",
   visibility: "Görünürlük",
   visibilityOptions: { workspace: "Tüm çalışma alanı üyeleri", private: "Yalnızca proje üyeleri (gizli)" },
   members: "Proje üyeleri",

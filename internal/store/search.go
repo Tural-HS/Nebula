@@ -211,7 +211,7 @@ func (s *Store) Search(ctx context.Context, p SearchParams) (SearchResult, error
 
 		var exact *searchCandidate
 		if p.Cursor == nil {
-			if exact, err = exactKeyHit(ctx, tx, p.WorkspaceID, visible, q); err != nil {
+			if exact, err = exactKeyHit(ctx, tx, p.WorkspaceID, visible, q, RoleAtLeast(p.Viewer.Role, RoleAdmin)); err != nil {
 				return err
 			}
 		}
@@ -245,7 +245,7 @@ func (s *Store) Search(ctx context.Context, p SearchParams) (SearchResult, error
 				res.Counts.Items++ // excluded from the text matches above
 			}
 		}
-		hits, err := hydrateHits(ctx, tx, p.WorkspaceID, visible, ordered, terms)
+		hits, err := hydrateHits(ctx, tx, p.WorkspaceID, visible, ordered, terms, RoleAtLeast(p.Viewer.Role, RoleAdmin))
 		if err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func visibleProjectIDs(ctx context.Context, q querier, wsID uuid.UUID, v Viewer)
 }
 
 // exactKeyHit finds the item QA-12 when the whole query is an item key.
-func exactKeyHit(ctx context.Context, q querier, wsID uuid.UUID, visible []uuid.UUID, query string) (*searchCandidate, error) {
+func exactKeyHit(ctx context.Context, q querier, wsID uuid.UUID, visible []uuid.UUID, query string, admin bool) (*searchCandidate, error) {
 	m := itemKeyRe.FindStringSubmatch(query)
 	if m == nil {
 		return nil, nil
@@ -285,8 +285,9 @@ func exactKeyHit(ctx context.Context, q querier, wsID uuid.UUID, visible []uuid.
 	}
 	var id uuid.UUID
 	err = q.QueryRow(ctx, `SELECT i.id FROM items i JOIN projects p ON p.id = i.project_id
-		WHERE i.workspace_id = $1 AND p.workspace_id = $1 AND p.id = ANY($2) AND p.key = $3 AND i.number = $4 AND i.deleted_at IS NULL`,
-		wsID, visible, strings.ToUpper(m[1]), n).Scan(&id)
+		WHERE i.workspace_id = $1 AND p.workspace_id = $1 AND p.id = ANY($2) AND p.key = $3 AND i.number = $4 AND i.deleted_at IS NULL
+		  AND ($5 OR NOT (p.strict_cancel AND EXISTS (SELECT 1 FROM statuses s WHERE s.id = i.status_id AND s.category = 'canceled')))`,
+		wsID, visible, strings.ToUpper(m[1]), n, admin).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -377,7 +378,7 @@ func fuzzyPage(ctx context.Context, q querier, p SearchParams, visible []uuid.UU
 // hydrateHits loads what the page shows. It re-checks, from the items
 // table itself, that each item is live and in a visible project, so a stale
 // search document can never reveal anything.
-func hydrateHits(ctx context.Context, q querier, wsID uuid.UUID, visible []uuid.UUID, cands []searchCandidate, terms []string) ([]SearchHit, error) {
+func hydrateHits(ctx context.Context, q querier, wsID uuid.UUID, visible []uuid.UUID, cands []searchCandidate, terms []string, admin bool) ([]SearchHit, error) {
 	hits := []SearchHit{}
 	if len(cands) == 0 {
 		return hits, nil
@@ -395,8 +396,9 @@ func hydrateHits(ctx context.Context, q querier, wsID uuid.UUID, visible []uuid.
 		JOIN statuses s ON s.id = i.status_id
 		LEFT JOIN comments c ON c.id = d.comment_id AND c.item_id = i.id AND c.deleted_at IS NULL
 		LEFT JOIN users u ON u.id = c.author_id
-		WHERE d.kind = 'item' OR c.id IS NOT NULL
-		ORDER BY x.ord`, wsID, visible, ids)
+		WHERE (d.kind = 'item' OR c.id IS NOT NULL)
+		  AND ($4 OR NOT (p.strict_cancel AND s.category = 'canceled')) -- ADR-0110
+		ORDER BY x.ord`, wsID, visible, ids, admin)
 	if err != nil {
 		return nil, err
 	}

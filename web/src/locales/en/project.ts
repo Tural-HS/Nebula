@@ -61,6 +61,8 @@ export const tp = {
   privateHint: "Only project members and workspace admins can see it.",
   defaultType: "Type of new items",
   defaultTypeAuto: "Most used type (automatic)",
+  strictCancel: "Strict cancel",
+  strictCancelHelp: "An item can be cancelled only on the day it was created; it is never deleted or reopened. Only admins see cancelled items; their numbers are given again.",
   visibility: "Visibility",
   visibilityOptions: { workspace: "All workspace members", private: "Project members only (private)" },
   members: "Project members",

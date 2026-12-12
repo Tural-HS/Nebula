@@ -681,6 +681,7 @@ export function ItemsPage() {
             assignable={assignable}
             fields={fields}
             isAdmin={isAdmin}
+            strict={projectData?.strict_cancel ?? false}
             onClear={() => { setSelected(new Set()); }}
           />
         )}

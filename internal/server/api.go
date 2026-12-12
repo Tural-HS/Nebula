@@ -556,6 +556,8 @@ func parseItemFilters(w http.ResponseWriter, r *http.Request) (store.ListItemsPa
 		ProjectID:   projectFrom(r).ID,
 		Query:       q.Get("q"),
 		Limit:       defaultPageSize,
+		// Cancelled items of a strict project: admins only (ADR-0110).
+		HideCanceled: hideCanceled(r),
 	}
 	if len(p.Query) > 500 {
 		writeError(w, http.StatusBadRequest, "bad_request", "q must be at most 500 characters")
@@ -719,7 +721,17 @@ func (a *api) getItem(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if hideCanceled(r) && item.Status.Category == "canceled" {
+		a.fail(w, r, store.ErrNotFound) // as if it did not exist (ADR-0110)
+		return
+	}
 	writeJSON(w, http.StatusOK, item)
+}
+
+// hideCanceled: the viewer is not an admin and the project shows cancelled
+// items to admins only (ADR-0110).
+func hideCanceled(r *http.Request) bool {
+	return projectFrom(r).StrictCancel && !store.RoleAtLeast(viewer(r).Role, store.RoleAdmin)
 }
 
 func (a *api) updateItem(w http.ResponseWriter, r *http.Request) {

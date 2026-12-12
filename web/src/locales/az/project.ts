@@ -59,6 +59,8 @@ export const tp = {
   privateHint: "Yalnız layihə üzvləri və workspace adminləri görür.",
   defaultType: "Yeni işin növü",
   defaultTypeAuto: "Ən çox istifadə olunan növ (avtomatik)",
+  strictCancel: "Ciddi ləğv",
+  strictCancelHelp: "Qeyd yalnız yaradıldığı gün ləğv edilə bilər, silinmir və geri açılmır. Ləğv edilənləri yalnız adminlər görür, nömrəsi yenidən verilir.",
   visibility: "Görünürlük",
   visibilityOptions: { workspace: "Bütün workspace üzvləri", private: "Yalnız layihə üzvləri (gizli)" },
   members: "Layihə üzvləri",

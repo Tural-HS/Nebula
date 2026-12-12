@@ -28,6 +28,8 @@ func (a *api) updateProject(w http.ResponseWriter, r *http.Request) {
 		Visibility  opt.Field[string]    `json:"visibility"`
 		DefaultView opt.Field[uuid.UUID] `json:"default_view_id"`
 		DefaultType opt.Field[uuid.UUID] `json:"default_type_id"`
+		// StrictCancel: ADR-0110.
+		StrictCancel opt.Field[bool] `json:"strict_cancel"`
 	}
 	if !a.decode(w, r, &body) {
 		return
@@ -35,6 +37,7 @@ func (a *api) updateProject(w http.ResponseWriter, r *http.Request) {
 	p := projectFrom(r)
 	if err := a.store.UpdateProject(r.Context(), workspaceFrom(r).ID, p.ID, principal(r).UserID, store.UpdateProjectParams{
 		Name: body.Name, Description: body.Description, Visibility: body.Visibility, DefaultView: body.DefaultView, DefaultType: body.DefaultType,
+		StrictCancel: body.StrictCancel,
 	}); err != nil {
 		a.fail(w, r, err)
 		return
