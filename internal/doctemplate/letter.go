@@ -62,17 +62,17 @@ func (t *Template) checkBody(part, paraText, match string, filter string) error 
 }
 
 // RenderLetter fills a letterhead: body goes where {{body}} is, every other
-// placeholder must have a value as in Render. A letter has no signature
-// images to keep (the store refuses them on a letterhead), so it renders as
-// a draft would.
-func (t *Template) RenderLetter(value Value, body []Block) ([]byte, error) {
+// placeholder must have a value as in Render. signed keeps the signature and
+// seal images (a letterhead with direct signing, ADR-0113); otherwise they
+// are dropped as in a draft.
+func (t *Template) RenderLetter(value Value, body []Block, signed bool) ([]byte, error) {
 	if !t.HasBody() {
 		return nil, bad("the template has no {{body}} placeholder")
 	}
 	if body == nil {
 		body = []Block{}
 	}
-	return t.render(value, false, body)
+	return t.render(value, signed, body)
 }
 
 // cutBody replaces the body paragraph with bodyMarker and returns the part

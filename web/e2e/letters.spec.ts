@@ -2,7 +2,7 @@ import type { APIResponse } from "@playwright/test";
 
 import { apiAs, authFile, expect, seedWorkspace, test, zip, type Seed } from "./fixtures";
 
-// Outgoing letters (ADR-0111): "Gedən sənəd yarat" in the register creates a
+// Outgoing letters (ADR-0111): "Yeni gedən sənəd" in the register creates a
 // letter with the next register number; its text is the description; it is
 // exported on the letterhead as .docx and .pdf. Synthetic names only.
 
@@ -58,8 +58,8 @@ test.beforeAll(async () => {
 test("a new outgoing letter takes the next number, is written in the app and exported", async ({ page }) => {
   // (A project without a letterhead shows no button: NewLetter.test.tsx.)
   await page.goto(`/w/${seed.ws}/p/RST`);
-  await page.getByRole("button", { name: "Gedən sənəd yarat" }).click();
-  const dialog = page.getByRole("dialog", { name: "Gedən sənəd yarat" });
+  await page.getByRole("button", { name: "Yeni gedən sənəd" }).click();
+  const dialog = page.getByRole("dialog", { name: "Yeni gedən sənəd" });
   await dialog.getByLabel("Kimə / mövzu").fill("Bank MMC — arayış");
   await dialog.getByRole("button", { name: "Yarat" }).click();
   await expect(dialog).toBeHidden();
@@ -87,7 +87,7 @@ test("a new outgoing letter takes the next number, is written in the app and exp
 
   // The next letter takes the next number.
   await page.goto(`/w/${seed.ws}/p/RST`);
-  await page.getByRole("button", { name: "Gedən sənəd yarat" }).click();
+  await page.getByRole("button", { name: "Yeni gedən sənəd" }).click();
   await dialog.getByLabel("Kimə / mövzu").fill("Vergi xidməti");
   await dialog.getByRole("button", { name: "Yarat" }).click();
   await expect(page.getByText("RST-2 yaradıldı: № 102")).toBeVisible();

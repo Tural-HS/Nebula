@@ -59,7 +59,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Kayıt oluşturuldu, ama sürücü eklenmedi: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   // Letters (ADR-0111).
-  newLetter: "Giden belge oluştur",
+  newLetter: "Yeni giden belge",
   newLetterFrom: (name: string) => `Giden belge oluştur — ${name}`,
   letterTitle: "Kime / konu",
   letterTitleHint: "Kaydın adı olur. Mektubun metnini kaydı açtıktan sonra yazarsınız.",

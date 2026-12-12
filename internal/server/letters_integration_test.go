@@ -210,6 +210,32 @@ func TestLetterBlank(t *testing.T) {
 		t.Fatalf("signed letter: %d %s", r.Status, r.Raw)
 	}
 
+	// Direct signing (ADR-0113): an admin turns it on, then the blank may
+	// hold the signature and seal, and every letter carries them.
+	if r := e.call("carol", "PATCH", docTemplates+"/"+blankID, letterCfg(func(c map[string]any) { c["direct_sign"] = true })); r.Status != 403 {
+		t.Fatalf("member turns on direct signing: %d %s", r.Status, r.Raw)
+	}
+	if r := e.sendTemplate("alice", "PUT", docTemplates+"/"+blankID+"/file", nil, "signed.docx", letterhead(t, letterBody, true)); r.Status != 422 {
+		t.Fatalf("signature image without direct signing: %d %s", r.Status, r.Raw)
+	}
+	if b := e.must(200, "alice", "PATCH", docTemplates+"/"+blankID, letterCfg(func(c map[string]any) { c["direct_sign"] = true })).Body; b["direct_sign"] != true {
+		t.Fatalf("direct_sign not stored: %v", b)
+	}
+	if r := e.sendTemplate("alice", "PUT", docTemplates+"/"+blankID+"/file", nil, "signed.docx", letterhead(t, letterBody, true)); r.Status != 200 {
+		t.Fatalf("signed blank with direct signing: %d %s", r.Status, r.Raw)
+	}
+	signedAtt := e.must(201, "carol", "POST", letterPath+"/documents/render", map[string]any{"format": "docx"}).Body
+	if doc, _ := docxText(t, e.download("carol", letterPath+"/attachments/"+signedAtt["id"].(string)+"/content").Body.Bytes()); !strings.Contains(doc, `descr="nebula:signature"`) || !strings.Contains(doc, "vacib") {
+		t.Fatalf("signed letter lacks the signature:\n%s", doc)
+	}
+	if r := e.call("carol", "POST", letterPath+"/documents/render", map[string]any{"signed": true}); r.Status != 201 {
+		t.Fatalf("signed letter with direct signing: %d %s", r.Status, r.Raw)
+	}
+	// Turning it off with the signed file still in place is refused.
+	if r := e.call("alice", "PATCH", docTemplates+"/"+blankID, letterCfg(nil)); r.Status != 422 {
+		t.Fatalf("direct signing off with a signed blank: %d %s", r.Status, r.Raw)
+	}
+
 	// Cancelling a letter on its day gives its number back (ADR-0110): the
 	// next etibarnamə takes it.
 	e.must(200, "alice", "PATCH", projectsPath+"/REG", map[string]any{"strict_cancel": true})
