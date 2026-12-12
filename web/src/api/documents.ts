@@ -68,8 +68,8 @@ export interface DocumentInfo {
   holders: HolderOption[];
   issued: DocumentRef[];
   document: IssuedInfo | null;
-  /** Leases this item issues documents for (a monthly report's lease, ADR-0109). */
-  sources: DocumentSource[];
+  /** Leases this item issues documents for (a monthly report's lease, ADR-0109); absent from servers before v0.4.79. */
+  sources?: DocumentSource[];
   /** The server converts documents to PDF (ADR-0095). */
   pdf_enabled: boolean;
 }

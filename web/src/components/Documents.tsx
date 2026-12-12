@@ -35,7 +35,7 @@ export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; p
     <>
       <OwnDocuments ws={ws} project={project} item={item} canEdit={canEdit} />
       {/* A monthly report shows its lease's documents, to issue them from here (ADR-0109). */}
-      {d.sources.map((s) => <SourceDocuments key={s.key} ws={ws} source={s} canEdit={canEdit} />)}
+      {(d.sources ?? []).map((s) => <SourceDocuments key={s.key} ws={ws} source={s} canEdit={canEdit} />)}
     </>
   );
 }
