@@ -10,13 +10,19 @@ test.use({ storageState: authFile("alice") });
 
 let seed: Seed;
 
+// A minimal but valid .docx: the PDF is made by the real converter
+// (LibreOffice), which refuses packages without the OOXML namespace,
+// content types and package relationships.
 const blank = zip({
-  "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`,
-  "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>` +
+  "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+    `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
+    `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+  "_rels/.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+  "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>` +
     `<w:p><w:r><w:t>№ {{doc_number}} — {{issued}}</w:t></w:r></w:p>` +
     `<w:p><w:r><w:t>{{body}}</w:t></w:r></w:p>` +
     `<w:p><w:r><w:t>Direktor</w:t></w:r></w:p></w:body></w:document>`,
-  "word/header1.xml": `<w:hdr xmlns:w="w"><w:p><w:r><w:t>Test blank</w:t></w:r></w:p></w:hdr>`,
 });
 
 test.beforeAll(async () => {
@@ -50,10 +56,7 @@ test.beforeAll(async () => {
 });
 
 test("a new outgoing letter takes the next number, is written in the app and exported", async ({ page }) => {
-  // A project without a letterhead has no such button.
-  await page.goto(seed.url);
-  await expect(page.getByRole("button", { name: "Gedən sənəd yarat" })).toHaveCount(0);
-
+  // (A project without a letterhead shows no button: NewLetter.test.tsx.)
   await page.goto(`/w/${seed.ws}/p/RST`);
   await page.getByRole("button", { name: "Gedən sənəd yarat" }).click();
   const dialog = page.getByRole("dialog", { name: "Gedən sənəd yarat" });
