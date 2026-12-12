@@ -57,8 +57,8 @@ export const tdoc = {
   holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   // Letters (ADR-0111).
-  newLetter: "Gedən sənəd yarat",
-  newLetterFrom: (name: string) => `Gedən sənəd yarat — ${name}`,
+  newLetter: "Yeni gedən sənəd",
+  newLetterFrom: (name: string) => `Yeni gedən sənəd — ${name}`,
   letterTitle: "Kimə / mövzu",
   letterTitleHint: "Qeydin adı olur. Məktubun mətnini qeydi açandan sonra yazırsınız.",
   letterCreate: "Yarat",
