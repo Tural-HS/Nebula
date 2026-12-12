@@ -104,6 +104,8 @@ export const ta = {
   memberChoicesHint: "Adminlər həmişə əlavə edə bilər. Silmək, adı və rəngi dəyişmək yalnız buradan olur.",
   cardBadge: "Kartda yaşıl nişan kimi göstər",
   cardBadgeHint: "İşarələnəndə təqvim kartında yaşıl nişan görünür; üzərinə gələndə işarələnmə tarixi və son tarixə nisbətən nə qədər tez və ya gec olduğu. Görünüşün «Kartda göstər» siyahısında seçilməlidir.",
+  defaultToday: "Yeni qeyddə bu günün tarixi",
+  defaultTodayHint: "Yeni qeyd yaradılanda sahə boşdursa, bu günün tarixi yazılır. Tarixi sonradan dəyişmək olar.",
   unit: "Vahid",
   unitHint: "rəqəmin yanında görünür, məsələn ₼, AZN, %; 8 simvola qədər",
   saveUnit: "Vahidi saxla",

@@ -106,6 +106,8 @@ export const ta = {
   memberChoicesHint: "Admins can always add them. Archiving, renaming and colours stay here.",
   cardBadge: "Show as a green badge on cards",
   cardBadgeHint: "When ticked, calendar cards show a green badge; hover shows when it was ticked and how early or late that was against the due date. Pick it under “Show on cards” in the view.",
+  defaultToday: "Today by default on new items",
+  defaultTodayHint: "When a new item is created with this field empty, it gets today’s date. It can be changed later.",
   unit: "Unit",
   unitHint: "shown next to the number, e.g. ₼, AZN, %; up to 8 characters",
   saveUnit: "Save unit",

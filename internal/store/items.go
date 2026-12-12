@@ -136,6 +136,9 @@ type CreateItemParams struct {
 	ParentNumber *int64
 	// presetNumbers: auto numbers already taken for this item (ADR-0107).
 	presetNumbers map[string]int64
+	// noDefaults: leave empty date fields empty even when they default to
+	// today (ADR-0112); an import keeps the file's values as they are.
+	noDefaults bool
 }
 
 // CreateItem allocates the next project number and inserts the item atomically.

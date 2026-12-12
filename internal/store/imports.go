@@ -91,6 +91,7 @@ func (s *Store) ImportItems(ctx context.Context, p ImportParams) (ImportResult, 
 			}
 			in := row.Item
 			in.WorkspaceID, in.ProjectID, in.ActorID = p.WorkspaceID, p.ProjectID, p.ActorID
+			in.noDefaults = true
 			prep, err := prepareItem(ctx, tx, cache, in)
 			var ve *ValidationError
 			if errors.As(err, &ve) {
