@@ -91,6 +91,8 @@ type Template struct {
 	signatures   int
 	// signatureMedia are the image files the signature drawings show.
 	signatureMedia map[string]bool
+	// bodies counts {{body}} placeholders (a letterhead has one, ADR-0111).
+	bodies int
 }
 
 // Placeholders are the distinct placeholders, in first-seen order.
@@ -225,7 +227,11 @@ func (t *Template) scan(zr *zip.Reader) error {
 				if len(m[0]) > maxPlaceholderLen {
 					return bad("placeholder %q is too long", m[0])
 				}
-				if p.Filter != "" && filters[p.Filter] == nil {
+				if p.Name == BodyPlaceholder {
+					if err := t.checkBody(name, text, m[0], p.Filter); err != nil {
+						return err
+					}
+				} else if p.Filter != "" && filters[p.Filter] == nil {
 					return bad("unknown filter %q in %s (known: upper, phone_local)", p.Filter, p)
 				}
 				if !seen[p] {
@@ -318,9 +324,19 @@ type Value func(name string) (string, bool)
 // Render fills the template. signed keeps the signature images; a draft
 // removes them. Every placeholder must have a non-empty value.
 func (t *Template) Render(value Value, signed bool) ([]byte, error) {
+	return t.render(value, signed, nil)
+}
+
+// render fills the template; a non-nil body is a letter's text for the
+// {{body}} paragraph (RenderLetter).
+func (t *Template) render(value Value, signed bool, letterText []Block) ([]byte, error) {
+	letter := letterText != nil
 	vals := map[Placeholder]string{}
 	var missing []string
 	for _, p := range t.placeholders {
+		if letter && p.Name == BodyPlaceholder {
+			continue
+		}
 		v, ok := value(p.Name)
 		v = strings.TrimSpace(strings.Join(strings.Fields(v), " "))
 		if !ok || v == "" {
@@ -366,7 +382,19 @@ func (t *Template) Render(value Value, signed bool) ([]byte, error) {
 				return nil, err
 			}
 		case textPart(f.Name):
-			body := fill(t.parts[f.Name], vals)
+			part := t.parts[f.Name]
+			var pPr, rPr string
+			cut := false
+			if letter && f.Name == "word/document.xml" {
+				part, pPr, rPr, cut = cutBody(part)
+				if !cut {
+					return nil, bad("the {{body}} paragraph was not found")
+				}
+			}
+			body := fill(part, vals)
+			if cut {
+				body = bytes.Replace(body, []byte(bodyMarker), bodyXML(letterText, pPr, rPr), 1)
+			}
 			if err := wellFormed(body); err != nil {
 				return nil, fmt.Errorf("doctemplate: %s: %w", f.Name, err)
 			}

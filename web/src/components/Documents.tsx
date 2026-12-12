@@ -64,9 +64,10 @@ function OwnDocuments({ ws, project, item, canEdit, nested = false }: {
   const headingId = useId();
   if (!info.data) return null;
   const d = info.data;
-  if (d.templates.length === 0 && d.issued.length === 0 && !d.document) return null;
+  if (d.templates.length === 0 && d.issued.length === 0 && !d.document && !d.letter) return null;
   const body = (
     <>
+      {d.letter && <LetterPanel ws={ws} project={project} item={item} canEdit={canEdit} blank={d.letter.name} pdf={d.pdf_enabled} />}
       {d.document && <IssuedPanel ws={ws} project={project} item={item} canEdit={canEdit} />}
       {d.templates.length > 0 && !item.parent && <SourcePanel ws={ws} project={project} item={item} canEdit={canEdit} />}
       {d.issued.length > 0 || d.templates.length > 0 ? (
@@ -154,7 +155,7 @@ function SignedExport({ ws, doc, pdf }: { ws: string; doc: DocumentRef; pdf: boo
 }
 
 /** The document as it stands, shown as a PDF in the item (ADR-0095). */
-function DocumentPreview({ ws, project, item, signed }: { ws: string; project: string; item: Item; signed: boolean }) {
+function DocumentPreview({ ws, project, item, signed, note }: { ws: string; project: string; item: Item; signed: boolean; note?: string }) {
   const fields = useFields(ws);
   const q = useQuery({
     queryKey: [...documentKeys.info(ws, project, item.number), "preview", item.version, signed],
@@ -184,9 +185,50 @@ function DocumentPreview({ ws, project, item, signed }: { ws: string; project: s
     <div className="space-y-1">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <h4 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{tdoc.previewHeading}</h4>
-        <span className="text-xs text-zinc-500 dark:text-zinc-400">{signed ? tdoc.previewSigned : tdoc.previewDraft}</span>
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">{note ?? (signed ? tdoc.previewSigned : tdoc.previewDraft)}</span>
       </div>
       {body}
+    </div>
+  );
+}
+
+/**
+ * A letter (ADR-0111): its text is the item's description; the letterhead
+ * is added on export. Preview on demand: every edit would convert again.
+ */
+function LetterPanel({ ws, project, item, canEdit, blank, pdf }: {
+  ws: string; project: string; item: Item; canEdit: boolean; blank: string; pdf: boolean;
+}) {
+  const download = useDownloadDocument(ws);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const run = (format: DocumentFormat) => {
+    setBusy(true);
+    void download(project, item.number, false, format).finally(() => { setBusy(false); });
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h4 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{tdoc.letterHeading}</h4>
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.letterBlank(blank)}</span>
+      </div>
+      <p className="text-sm text-zinc-600 dark:text-zinc-300">{tdoc.letterHint}</p>
+      <div className="flex flex-wrap gap-2">
+        {pdf && canEdit && (
+          <Button aria-expanded={preview} onClick={() => { setPreview((v) => !v); }}>
+            {preview ? tdoc.letterHidePreview : tdoc.letterPreview}
+          </Button>
+        )}
+        {canEdit && (
+          <>
+            <Button disabled={busy} title={tdoc.letterDownload("DOCX")} aria-label={tdoc.letterDownload("DOCX")} onClick={() => { run("docx"); }}>DOCX</Button>
+            {pdf && (
+              <Button disabled={busy} title={tdoc.letterDownload("PDF")} aria-label={tdoc.letterDownload("PDF")} onClick={() => { run("pdf"); }}>PDF</Button>
+            )}
+          </>
+        )}
+      </div>
+      {pdf && canEdit && preview && <DocumentPreview ws={ws} project={project} item={item} signed={false} note={tdoc.letterPreviewNote} />}
     </div>
   );
 }

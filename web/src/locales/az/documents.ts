@@ -56,4 +56,18 @@ export const tdoc = {
   answerRequired: "Seçin: əlavə sürücü olacaq, ya yox",
   holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  // Letters (ADR-0111).
+  newLetter: "Gedən sənəd yarat",
+  newLetterFrom: (name: string) => `Gedən sənəd yarat — ${name}`,
+  letterTitle: "Kimə / mövzu",
+  letterTitleHint: "Qeydin adı olur. Məktubun mətnini qeydi açandan sonra yazırsınız.",
+  letterCreate: "Yarat",
+  letterCreated: (key: string, no: string) => `${key} yaradıldı: № ${no}`,
+  letterHeading: "Məktub",
+  letterHint: "Məktubun mətni yuxarıdakı «Təsvir» sahəsidir: qalın (**mətn**), kursiv (*mətn*) və siyahılar (- və 1.) olur. Blank, başlıq və altlıq ixracda əlavə olunur.",
+  letterBlank: (name: string) => `Blank: ${name}`,
+  letterPreview: "Önizləmə",
+  letterHidePreview: "Önizləməni gizlət",
+  letterPreviewNote: "İmzasız: çap edib əl ilə imzalayın",
+  letterDownload: (format: string) => `Məktubu ${format} kimi yüklə`,
 };

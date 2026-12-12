@@ -58,4 +58,18 @@ export const tdoc = {
   answerRequired: "Ek sürücü olup olmayacağını seçin",
   holdersFailed: (m: string) => `Kayıt oluşturuldu, ama sürücü eklenmedi: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  // Letters (ADR-0111).
+  newLetter: "Giden belge oluştur",
+  newLetterFrom: (name: string) => `Giden belge oluştur — ${name}`,
+  letterTitle: "Kime / konu",
+  letterTitleHint: "Kaydın adı olur. Mektubun metnini kaydı açtıktan sonra yazarsınız.",
+  letterCreate: "Oluştur",
+  letterCreated: (key: string, no: string) => `${key} oluşturuldu: № ${no}`,
+  letterHeading: "Mektup",
+  letterHint: "Mektubun metni yukarıdaki «Açıklama» alanıdır: kalın (**metin**), italik (*metin*) ve listeler (- ve 1.) kullanılabilir. Antet, üst ve alt bilgi dışa aktarımda eklenir.",
+  letterBlank: (name: string) => `Antet: ${name}`,
+  letterPreview: "Önizleme",
+  letterHidePreview: "Önizlemeyi gizle",
+  letterPreviewNote: "İmzasız: yazdırıp elle imzalayın",
+  letterDownload: (format: string) => `Mektubu ${format} olarak indir`,
 } satisfies Messages["documents"];

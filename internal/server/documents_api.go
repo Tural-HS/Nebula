@@ -50,6 +50,42 @@ func (a *api) documentRoutes(r chi.Router) {
 	member.Post("/items/{number}/documents/render", a.renderDocument)
 	member.Get("/items/{number}/documents/preview", a.previewDocument)
 	member.Post("/items/{number}/documents/renew", a.renewDocument)
+	// Letters (ADR-0111).
+	r.Get("/letter-blanks", a.letterBlanks)
+	member.Post("/letters", a.createLetter)
+}
+
+// letterBlanks lists the project's letterheads, for its "create" button.
+func (a *api) letterBlanks(w http.ResponseWriter, r *http.Request) {
+	blanks, err := a.store.LetterBlanks(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"blanks": blanks, "pdf_enabled": a.pdf != nil})
+}
+
+// createLetter creates an empty letter from the project's letterhead: an
+// item with the next register number. Its text is written in its
+// description and exported through the documents routes.
+func (a *api) createLetter(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		TemplateID uuid.UUID `json:"template_id"`
+		Title      string    `json:"title"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	ws, proj := workspaceFrom(r), projectFrom(r)
+	item, err := a.store.CreateLetter(r.Context(), store.CreateLetterParams{
+		WorkspaceID: ws.ID, ProjectID: proj.ID, ActorID: principal(r).UserID, TemplateID: body.TemplateID, Title: body.Title,
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", fmt.Sprintf("/api/v1/workspaces/%s/projects/%s/items/%d", ws.Slug, proj.Key, item.Number))
+	writeJSON(w, http.StatusCreated, item)
 }
 
 func isDocumentTransfer(r *http.Request) bool {
@@ -536,7 +572,12 @@ func (a *api) fillDocument(ctx context.Context, wsID, projectID uuid.UUID, numbe
 	if err != nil {
 		return job, nil, nil, fmt.Errorf("stored template %s: %w", job.Template.ID, err)
 	}
-	out, err := tpl.Render(job.Value, signed)
+	var out []byte
+	if job.Letter {
+		out, err = tpl.RenderLetter(job.Value, job.Body)
+	} else {
+		out, err = tpl.Render(job.Value, signed)
+	}
 	var missing *doctemplate.MissingError
 	if errors.As(err, &missing) {
 		return job, nil, &renderError{Code: "missing_values", Missing: missing.Names,

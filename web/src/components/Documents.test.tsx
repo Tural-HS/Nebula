@@ -276,3 +276,40 @@ describe("DocumentsSection", () => {
     });
   });
 });
+
+describe("letters (ADR-0111)", () => {
+  const letterInfo = (pdf: boolean): DocumentInfo => ({
+    templates: [], holders: [], issued: [], sources: [], document: null, pdf_enabled: pdf,
+    letter: { template_id: "blank", name: "Məktub blankı", type_key: "geden", number_field: "reg_out_no" },
+  });
+  const letter = item({ key: "RST-12", number: 12, type: { id: "g", key: "geden", name: "Gedən" }, fields: { reg_out_no: 105 } });
+
+  it("shows where the text is written and exports the letter unsigned", async () => {
+    info = letterInfo(true);
+    setup(letter);
+    expect(await screen.findByText(tdoc.letterHint)).toBeTruthy();
+    expect(screen.getByText(tdoc.letterBlank("Məktub blankı"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tdoc.letterDownload("PDF") }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/RST/items/12/documents/render"))).toBe(true); });
+    const render = calls.find((c) => c.url.endsWith("/documents/render"));
+    expect(JSON.parse(String(render?.body))).toEqual({ signed: false, format: "pdf" });
+    // The preview is on demand, and says the letter is signed by hand.
+    expect(calls.some((c) => c.url.endsWith("/documents/preview"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: tdoc.letterPreview }));
+    expect(await screen.findByTitle(tdoc.previewHeading)).toBeTruthy();
+    expect(screen.getByText(tdoc.letterPreviewNote)).toBeTruthy();
+  });
+
+  it("offers no PDF without a converter, and no export to readers", async () => {
+    info = letterInfo(false);
+    setup(letter);
+    expect(await screen.findByRole("button", { name: tdoc.letterDownload("DOCX") })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tdoc.letterDownload("PDF") })).toBeNull();
+    expect(screen.queryByRole("button", { name: tdoc.letterPreview })).toBeNull();
+    cleanup();
+    info = letterInfo(true);
+    setup(letter, false);
+    expect(await screen.findByText(tdoc.letterHint)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tdoc.letterDownload("DOCX") })).toBeNull();
+  });
+});

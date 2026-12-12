@@ -1,0 +1,91 @@
+import type { APIResponse } from "@playwright/test";
+
+import { apiAs, authFile, expect, seedWorkspace, test, zip, type Seed } from "./fixtures";
+
+// Outgoing letters (ADR-0111): "Gedən sənəd yarat" in the register creates a
+// letter with the next register number; its text is the description; it is
+// exported on the letterhead as .docx and .pdf. Synthetic names only.
+
+test.use({ storageState: authFile("alice") });
+
+let seed: Seed;
+
+const blank = zip({
+  "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`,
+  "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>` +
+    `<w:p><w:r><w:t>№ {{doc_number}} — {{issued}}</w:t></w:r></w:p>` +
+    `<w:p><w:r><w:t>{{body}}</w:t></w:r></w:p>` +
+    `<w:p><w:r><w:t>Direktor</w:t></w:r></w:p></w:body></w:document>`,
+  "word/header1.xml": `<w:hdr xmlns:w="w"><w:p><w:r><w:t>Test blank</w:t></w:r></w:p></w:hdr>`,
+});
+
+test.beforeAll(async () => {
+  seed = await seedWorkspace("member");
+  const alice = await apiAs("alice");
+  const ws = `workspaces/${seed.ws}`;
+  const ok = async (p: Promise<APIResponse>, want: number) => {
+    const r = await p;
+    expect(r.status(), await r.text()).toBe(want);
+    return r;
+  };
+  await ok(alice.post(`${ws}/fields`, { data: { key: "reg_out_no", name: "G№", type: "number", next_number: 101 } }), 201);
+  await ok(alice.post(`${ws}/fields`, { data: { key: "reg_date", name: "Tarix", type: "date" } }), 201);
+  const kind = (await (await ok(alice.post(`${ws}/fields`, { data: { key: "reg_kind", name: "Növ", type: "select",
+    options: { choices: [{ label: "Etibarnamə" }, { label: "Məktub" }] } } }), 201)).json()) as
+    { options: { choices: { id: string; label: string }[] } };
+  const letterKind = kind.options.choices.find((c) => c.label === "Məktub")?.id;
+  const types = (await (await alice.get(`${ws}/item-types`)).json()) as { item_types: { key: string; workflow_id: string }[] };
+  const wf = types.item_types.find((x) => x.key === "task")?.workflow_id;
+  await ok(alice.post(`${ws}/item-types`, { data: { key: "geden", name: "Gedən", workflow_id: wf } }), 201);
+  for (const [k, required] of [["reg_out_no", true], ["reg_kind", true], ["reg_date", false]] as const) {
+    await ok(alice.put(`${ws}/item-types/geden/fields/${k}`, { data: { required } }), 200);
+  }
+  await ok(alice.post(`${ws}/projects`, { data: { key: "RST", name: "Məktubların qeydiyyatı" } }), 201);
+  const config = { name: "Məktub blankı", project: "RST", type_key: "geden",
+    letter: { number_field: "reg_out_no", date_field: "reg_date", values: { reg_kind: letterKind } } };
+  await ok(alice.post(`${ws}/document-templates`, {
+    multipart: { config: JSON.stringify(config), file: { name: "blank.docx", mimeType: "application/octet-stream", buffer: blank } },
+  }), 201);
+  await alice.dispose();
+});
+
+test("a new outgoing letter takes the next number, is written in the app and exported", async ({ page }) => {
+  // A project without a letterhead has no such button.
+  await page.goto(seed.url);
+  await expect(page.getByRole("button", { name: "Gedən sənəd yarat" })).toHaveCount(0);
+
+  await page.goto(`/w/${seed.ws}/p/RST`);
+  await page.getByRole("button", { name: "Gedən sənəd yarat" }).click();
+  const dialog = page.getByRole("dialog", { name: "Gedən sənəd yarat" });
+  await dialog.getByLabel("Kimə / mövzu").fill("Bank MMC — arayış");
+  await dialog.getByRole("button", { name: "Yarat" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("RST-1 yaradıldı: № 101")).toBeVisible();
+
+  // The letter opens; its text is the description.
+  const panel = page.getByRole("dialog", { name: "RST-1" });
+  await expect(panel.getByText("Blank: Məktub blankı")).toBeVisible();
+  await panel.getByRole("button", { name: "+ Təsvir" }).click();
+  await panel.getByRole("button", { name: "Təsviri redaktə et" }).click();
+  await panel.getByLabel("Təsvir").fill("Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
+  await panel.getByRole("button", { name: "Yadda saxla" }).click();
+  await expect(panel.locator(".nebula-md").first().locator("strong")).toHaveText("vacib");
+
+  // Export: .docx and .pdf on the letterhead, named after the blank and key.
+  let download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Məktubu DOCX kimi yüklə" }).click();
+  expect((await download).suggestedFilename()).toBe("Məktub blankı RST-1.docx");
+  download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Məktubu PDF kimi yüklə" }).click();
+  expect((await download).suggestedFilename()).toBe("Məktub blankı RST-1.pdf");
+  // The preview shows the letter as a PDF.
+  await panel.getByRole("button", { name: "Önizləmə", exact: true }).click();
+  await expect(panel.locator('iframe[src^="blob:"]')).toBeVisible({ timeout: 20_000 });
+
+  // The next letter takes the next number.
+  await page.goto(`/w/${seed.ws}/p/RST`);
+  await page.getByRole("button", { name: "Gedən sənəd yarat" }).click();
+  await dialog.getByLabel("Kimə / mövzu").fill("Vergi xidməti");
+  await dialog.getByRole("button", { name: "Yarat" }).click();
+  await expect(page.getByText("RST-2 yaradıldı: № 102")).toBeVisible();
+});
