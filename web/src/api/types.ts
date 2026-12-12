@@ -61,6 +61,8 @@ export interface Project {
   archived_at?: string | null;
   /** Permanent deletion requested; the purge is running. */
   deleting?: boolean;
+  /** Cancel on the creation day only, never delete; cancelled items shown to admins only (ADR-0110). */
+  strict_cancel?: boolean;
 }
 
 export interface ProjectMember {

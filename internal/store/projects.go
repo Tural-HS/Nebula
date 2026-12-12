@@ -33,6 +33,10 @@ type Project struct {
 	ArchivedAt *time.Time `json:"archived_at"`
 	// Deleting: permanent deletion was requested; the purge is running.
 	Deleting bool `json:"deleting"`
+	// StrictCancel: items are cancelled only on their creation day, never
+	// reopened or deleted, and cancelled ones are shown to admins only
+	// (ADR-0110).
+	StrictCancel bool `json:"strict_cancel"`
 }
 
 // Viewer is who is asking: project reads always go through it, so a caller
@@ -50,7 +54,7 @@ type Viewer struct {
 var projectKeyRe = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
 
 const projectSelect = `SELECT id, key, name, description, created_at, updated_at, visibility, default_view_id, default_type_id,
-	archived_at, deletion_requested_at IS NOT NULL FROM projects`
+	archived_at, deletion_requested_at IS NOT NULL, strict_cancel FROM projects`
 
 // visibleToViewer is the access predicate for project rows (table projects):
 // $2 = viewer user id, $3 = viewer is admin+. Keep in sync with canSeeProject.
@@ -257,13 +261,15 @@ type UpdateProjectParams struct {
 	DefaultView opt.Field[uuid.UUID]
 	// DefaultType: a live item type of the workspace, or null (ADR-0087).
 	DefaultType opt.Field[uuid.UUID]
+	// StrictCancel: see Project.StrictCancel (ADR-0110).
+	StrictCancel opt.Field[bool]
 }
 
 // UpdateProject changes name, description or visibility (admin+, checked by
 // the caller) and records project.updated.
 func (s *Store) UpdateProject(ctx context.Context, wsID, projectID, actorID uuid.UUID, p UpdateProjectParams) error {
-	if (p.Name.Set && p.Name.Null) || (p.Visibility.Set && p.Visibility.Null) {
-		return invalid("body", "name and visibility cannot be null")
+	if (p.Name.Set && p.Name.Null) || (p.Visibility.Set && p.Visibility.Null) || (p.StrictCancel.Set && p.StrictCancel.Null) {
+		return invalid("body", "name, visibility and strict_cancel cannot be null")
 	}
 	if p.Visibility.Set && p.Visibility.Value != "workspace" && p.Visibility.Value != "private" {
 		return invalid("visibility", "must be workspace or private")
@@ -286,8 +292,9 @@ func (s *Store) UpdateProject(ctx context.Context, wsID, projectID, actorID uuid
 		var curName, curVis string
 		var curDesc *string
 		var curDefault, curType *uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT name, description, visibility, default_view_id, default_type_id FROM projects WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
-			wsID, projectID).Scan(&curName, &curDesc, &curVis, &curDefault, &curType); errors.Is(err, pgx.ErrNoRows) {
+		var curStrict bool
+		if err := tx.QueryRow(ctx, `SELECT name, description, visibility, default_view_id, default_type_id, strict_cancel FROM projects WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+			wsID, projectID).Scan(&curName, &curDesc, &curVis, &curDefault, &curType, &curStrict); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
@@ -327,11 +334,16 @@ func (s *Store) UpdateProject(ctx context.Context, wsID, projectID, actorID uuid
 				changes["default_type_id"] = diff(curType, newType)
 			}
 		}
+		newStrict := curStrict
+		if p.StrictCancel.Set && p.StrictCancel.Value != curStrict {
+			changes["strict_cancel"], newStrict = diff(curStrict, p.StrictCancel.Value), p.StrictCancel.Value
+		}
 		if len(changes) == 0 {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE projects SET name = $1, description = $2, visibility = $3, default_view_id = $4, default_type_id = $5 WHERE id = $6`,
-			newName, newDesc, newVis, newDefault, newType, projectID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET name = $1, description = $2, visibility = $3, default_view_id = $4, default_type_id = $5,
+			strict_cancel = $7 WHERE id = $6`,
+			newName, newDesc, newVis, newDefault, newType, projectID, newStrict); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project.updated", map[string]any{"changes": changes})

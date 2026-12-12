@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ApiError } from "../api/client";
-import { keys, useAddChoice, useAssignable, useDeleteItem, useMe, useFields, useItem, useItemTypes, useMembers, useTransitions, useUpdateItem, type ItemPatch } from "../api/hooks";
+import { keys, useAddChoice, useAssignable, useDeleteItem, useMe, useFields, useItem, useItemTypes, useMembers, useProjects, useTransitions, useUpdateItem, type ItemPatch } from "../api/hooks";
 import type { FieldValue, Item } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ApprovalBadge, ApprovalPanel, RequestApprovalDialog } from "../components/Approvals";
@@ -192,6 +192,8 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const toast = useToast();
   const update = useUpdateItem(ws, project);
   const del = useDeleteItem(ws, project);
+  // A strict project never deletes: items are cancelled instead (ADR-0110).
+  const strict = useProjects(ws).data?.find((p) => p.key === project)?.strict_cancel ?? false;
   const members = useMembers(ws);
   const assignable = useAssignable(ws, project);
   const types = useItemTypes(ws);
@@ -310,7 +312,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
           <WatchControl ws={ws} project={project} n={item.number} isAdmin={isAdmin} />
           {isAdmin && <ItemEvidenceButton ws={ws} project={project} n={item.number} />}
           {/* Destructive, so not the most visible button (ADR-0050): in the "…" menu. */}
-          {canEditContent && (
+          {canEditContent && !strict && (
             <Popover align="right" summaryLabel={tm.moreActions} label={<span aria-hidden>⋯</span>}>
               <Button variant="dangerGhost" className="w-full justify-start" onClick={() => { setConfirmDelete(true); }}>
                 {t.delete}

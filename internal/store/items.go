@@ -294,6 +294,9 @@ type ListItemsParams struct {
 	Viewer  *Viewer
 	Blocked bool   // only items with an open, visible blocker
 	SLA     string // "", "breached" or "at_risk" (ADR-0045)
+	// HideCanceled: leave out items in a cancelled status (a strict
+	// project's non-admin viewer, ADR-0110).
+	HideCanceled bool
 	// Category: only items whose status has this category ("todo",
 	// "in_progress", "done", "canceled"; ADR-0065).
 	Category string
@@ -461,6 +464,9 @@ func (s *Store) itemFilter(ctx context.Context, p ListItemsParams, withStatus bo
 	}
 	if p.TopLevel {
 		where = append(where, "i.parent_id IS NULL")
+	}
+	if p.HideCanceled {
+		where = append(where, "NOT EXISTS (SELECT 1 FROM statuses hc WHERE hc.id = i.status_id AND hc.category = 'canceled')")
 	}
 	switch p.Approval {
 	case "":
@@ -677,6 +683,7 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 		if err != nil {
 			return err
 		}
+		strictCancel := false // the move cancels an item of a strict project (ADR-0110)
 		applying := pending != nil && *pending == p.approvalApply
 
 		changes := map[string]any{}
@@ -724,6 +731,9 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 				return err
 			}
 			if err := checkReopen(ctx, tx, p.WorkspaceID, workflowID, curStatus, p.StatusID.Value, p.ActorID); err != nil {
+				return err
+			}
+			if strictCancel, err = checkStrictStatus(ctx, tx, p.WorkspaceID, p.ProjectID, id, curStatus, p.StatusID.Value); err != nil {
 				return err
 			}
 			if pending == nil {
@@ -840,6 +850,11 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 		if err := appendEvent(ctx, tx, p.WorkspaceID, p.ActorID, "item", id, "item.updated", payload); err != nil {
 			return err
 		}
+		if strictCancel {
+			if err := strictCancelled(ctx, tx, p.WorkspaceID, p.ActorID, id); err != nil {
+				return err
+			}
+		}
 		if reopenEvents != nil {
 			return reopenEvents()
 		}
@@ -907,6 +922,11 @@ func deleteItemTx(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, num
 	if version != nil && *version != cur {
 		return &ConflictError{Code: "version_conflict",
 			Message: fmt.Sprintf("item was modified by someone else (current version %d); reload and retry", cur)}
+	}
+	if strict, err := projectStrictCancel(ctx, tx, projectID); err != nil {
+		return err
+	} else if strict {
+		return &ConflictError{Code: "strict_cancel_no_delete", Message: "items of this project are not deleted: cancel it instead"}
 	}
 	if pending, err := pendingApprovalID(ctx, tx, id); err != nil {
 		return err

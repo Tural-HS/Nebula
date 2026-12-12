@@ -129,7 +129,9 @@ func (s *Store) ListItemLinks(ctx context.Context, wsID, projectID uuid.UUID, nu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, linkSelect+linkVisibleFor("op", "$3", "$4", "$5")+` ORDER BY l.created_at, l.id`,
+	rows, err := s.pool.Query(ctx, linkSelect+linkVisibleFor("op", "$3", "$4", "$5")+`
+		AND ($4 OR NOT (op.strict_cancel AND os.category = 'canceled')) -- ADR-0110
+		ORDER BY l.created_at, l.id`,
 		wsID, item.id, v.UserID, RoleAtLeast(v.Role, RoleAdmin), v.AllowedProjects)
 	if err != nil {
 		return nil, err
