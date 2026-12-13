@@ -11,6 +11,7 @@ import { Attachments } from "../components/Attachments";
 import { Comments } from "../components/Comments";
 import { DescriptionField } from "../components/DescriptionField";
 import { DocumentsSection } from "../components/Documents";
+import { useDocumentInfo } from "../api/documents";
 import { ItemEvidenceButton } from "../components/Evidence";
 import { FieldEditor } from "../components/FieldEditor";
 import { LinksSection } from "../components/Links";
@@ -225,8 +226,11 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
     links: (links.data?.length ?? 0) > 0,
     files: (files.data?.attachments.length ?? 0) > 0,
   };
-  const show = (x: Extra) => filled[x] || opened.has(x);
-  const collapsed = (["description", "subtasks", "links", "files"] as const).filter((x) => !show(x) && !(x === "subtasks" && item.parent));
+  // A letter's text is written on its sheet, not in the description field (ADR-0115).
+  const isLetter = Boolean(useDocumentInfo(ws, project, item.number).data?.letter);
+  const show = (x: Extra) => (filled[x] || opened.has(x)) && !(x === "description" && isLetter);
+  const collapsed = (["description", "subtasks", "links", "files"] as const)
+    .filter((x) => !show(x) && !(x === "subtasks" && item.parent) && !(x === "description" && isLetter));
 
   const memberName = (id: string | null) => (id ? (members.data?.find((m) => m.user_id === id)?.display_name ?? "…") : null);
 
@@ -257,17 +261,23 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
     }
   };
 
-  const save = (patch: Omit<ItemPatch, "version">) => {
-    queue.current = queue.current.then(async () => {
+  // Resolves whether the edit was saved (a letter's sheet shows it, ADR-0115).
+  const saveAwaited = (patch: Omit<ItemPatch, "version">): Promise<boolean> => {
+    const done = queue.current.then(async () => {
       try {
         const saved = await update.mutateAsync({ n: item.number, patch: { ...patch, version: version.current } });
         version.current = saved.version;
         void qc.invalidateQueries({ queryKey: keys.transitions(ws, project, item.number) });
+        return true;
       } catch (err) {
         onSaveError(err);
+        return false;
       }
     });
+    queue.current = done;
+    return done;
   };
+  const save = (patch: Omit<ItemPatch, "version">) => { void saveAwaited(patch); };
 
   const type = types.data?.find((x) => x.id === item.type.id);
   const boundFields = [...(type?.fields ?? [])].sort((a, b) => a.position - b.position);
@@ -541,7 +551,8 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
           {/* One level only: a subtask has no subtasks of its own (ADR-0021). */}
           {!item.parent && show("subtasks") && <SubtaskSection ws={ws} project={project} item={item} canEdit={canEdit} />}
 
-          <DocumentsSection ws={ws} project={project} item={item} canEdit={canEdit} />
+          <DocumentsSection ws={ws} project={project} item={item} canEdit={canEditContent}
+            onSaveDescription={(v) => saveAwaited({ description: v })} />
 
           {show("links") && <LinksSection ws={ws} project={project} item={item} canEdit={canEdit} />}
 

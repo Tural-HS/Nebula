@@ -11,7 +11,8 @@ import (
 // letter needs little of Markdown: paragraphs, bold, italic and lists. The
 // rest is shown as its text (a link's label, an image's alt text) or as
 // typed. A single line break stays a line break: a letter's address block
-// and salutation are typed line by line.
+// and salutation are typed line by line. A line of a lone backslash is an
+// empty paragraph.
 
 // BlockKind is the kind of a body paragraph.
 type BlockKind int
@@ -64,6 +65,11 @@ func ParseMarkdown(src string) []Block {
 			// A blank line ends a paragraph; a rule or a code fence is not
 			// letter text.
 			open = false
+		case strings.TrimSpace(line) == `\`:
+			// A lone backslash is an empty paragraph: the editor keeps the
+			// blank lines a letter is spaced with (ADR-0115).
+			blocks = append(blocks, raw{kind: Paragraph})
+			open, next = false, 0
 		case bulletRe.MatchString(line):
 			blocks = append(blocks, raw{kind: Bullet, lines: []string{bulletRe.FindStringSubmatch(line)[1]}})
 			open, next = true, 0
@@ -100,16 +106,39 @@ func ParseMarkdown(src string) []Block {
 	return out
 }
 
+// escapable are the characters a backslash makes text. While a span is
+// parsed, an escaped one is a rune of a private use plane, which no letter
+// contains.
+const escapable = "\\*_`[]()#+-.!>~"
+
+// escapedAs maps an escapable character to its stand-in, escapedFrom back.
+var escapedAs, escapedFrom = func() (map[rune]rune, map[rune]rune) {
+	as, from := map[rune]rune{}, map[rune]rune{}
+	stand := rune(0xF0000)
+	for _, c := range escapable {
+		as[c], from[stand] = stand, c
+		stand++
+	}
+	return as, from
+}()
+
 var (
-	imageRe = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
-	linkRe  = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	codeRe  = regexp.MustCompile("`+([^`]*)`+")
+	escapedRe = regexp.MustCompile(`\\[\\*_` + "`" + `\[\]()#+\-.!>~]`)
+	imageRe   = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	linkRe    = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	codeRe    = regexp.MustCompile("`+([^`]*)`+")
 )
 
 // inline splits text into spans by its emphasis: **bold** / __bold__,
 // *italic* / _italic_, ***both***. A delimiter without a partner is text.
 // An underscore inside a word (snake_case) is not emphasis.
 func inline(s string) []Span {
+	// An escaped character is text: it is set aside before the link and
+	// code rules, so "\[a\](b)" and "\`" stay as typed (the editor writes
+	// them, ADR-0115).
+	s = escapedRe.ReplaceAllStringFunc(s, func(m string) string {
+		return string(escapedAs[rune(m[1])])
+	})
 	s = imageRe.ReplaceAllString(s, "$1")
 	s = linkRe.ReplaceAllString(s, "$1")
 	s = codeRe.ReplaceAllString(s, "$1")
@@ -124,9 +153,8 @@ func inline(s string) []Span {
 	var marks []delim // positions in text
 	for i := 0; i < len(r); i++ {
 		c := r[i]
-		if c == '\\' && i+1 < len(r) && strings.ContainsRune("\\*_`[]()#+-.!>", r[i+1]) {
-			text = append(text, r[i+1])
-			i++
+		if orig, ok := escapedFrom[c]; ok {
+			text = append(text, orig)
 			continue
 		}
 		if c != '*' && c != '_' {

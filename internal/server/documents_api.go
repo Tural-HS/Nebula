@@ -49,6 +49,7 @@ func (a *api) documentRoutes(r chi.Router) {
 	member.Post("/items/{number}/documents", a.issueDocument)
 	member.Post("/items/{number}/documents/render", a.renderDocument)
 	member.Get("/items/{number}/documents/preview", a.previewDocument)
+	member.Get("/items/{number}/letter/sheet", a.letterSheet)
 	member.Post("/items/{number}/documents/renew", a.renewDocument)
 	// Letters (ADR-0111).
 	r.Get("/letter-blanks", a.letterBlanks)
@@ -685,4 +686,88 @@ func (a *api) previewDocument(w http.ResponseWriter, r *http.Request) {
 	// A PDF, never a page: application/pdf, nosniff, sandbox CSP; the SPA
 	// reads it as a blob.
 	_, _ = io.Copy(w, bytes.NewReader(pdf))
+}
+
+// letterSheet is the page a letter is written on (ADR-0115): the letter as a
+// PDF with marker paragraphs where its text goes, and what the letterhead
+// says about the text's font, alignment and right edge. It is signed when
+// the letter is (ADR-0113), and then audited like a signed preview.
+func (a *api) letterSheet(w http.ResponseWriter, r *http.Request) {
+	if !a.attachmentsEnabled(w) {
+		return
+	}
+	if a.pdf == nil {
+		writeError(w, http.StatusConflict, "pdf_disabled", "PDF preview is not set up on this server")
+		return
+	}
+	if ok, wait := a.previewLimiter.Allow(principal(r).UserID.String()); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(wait.Seconds()+0.999))))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many previews; try again shortly")
+		return
+	}
+	n, ok := itemNumber(r)
+	if !ok {
+		a.fail(w, r, store.ErrNotFound)
+		return
+	}
+	ctx, wsID, projectID := r.Context(), workspaceFrom(r).ID, projectFrom(r).ID
+	// A letter is signed exactly when its letterhead signs directly; asking
+	// for the draft never refuses one.
+	job, err := a.store.PrepareRender(ctx, wsID, projectID, n, false)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !job.Letter {
+		writeError(w, http.StatusConflict, "not_a_letter", "the item is not a letter")
+		return
+	}
+	raw, err := a.readBlob(ctx, job.Template.StorageKey())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	tpl, err := doctemplate.Parse(raw)
+	if err != nil {
+		a.fail(w, r, fmt.Errorf("stored template %s: %w", job.Template.ID, err))
+		return
+	}
+	out, err := tpl.RenderLetter(job.Value, doctemplate.SheetBody(), job.Signed)
+	var missing *doctemplate.MissingError
+	if errors.As(err, &missing) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": &renderError{Code: "missing_values", Missing: missing.Names,
+			Message: "fill in these values first: " + strings.Join(missing.Names, ", ")}})
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	pdf, rerr, err := a.toPDF(ctx, out)
+	if rerr == nil && err == nil && job.Signed {
+		sum := sha256.Sum256(pdf)
+		err = a.store.RecordLetterSheet(ctx, wsID, principal(r).UserID, job, hex.EncodeToString(sum[:]))
+	}
+	if rerr != nil {
+		writeJSON(w, rerr.status(), map[string]any{"error": rerr})
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, letterSheetResponse{
+		PDF: pdf, Layout: tpl.BodyLayout(), Signed: job.Signed,
+		Markers: [3]string{doctemplate.SheetMarkerA, doctemplate.SheetMarkerB, doctemplate.SheetMarkerC},
+	})
+}
+
+type letterSheetResponse struct {
+	PDF    []byte             `json:"pdf"` // base64 in JSON
+	Layout doctemplate.Layout `json:"layout"`
+	Signed bool               `json:"signed"`
+	// Markers are the texts that stand where the letter's text goes: the
+	// first paragraph's two lines, then the second paragraph.
+	Markers [3]string `json:"markers"`
 }

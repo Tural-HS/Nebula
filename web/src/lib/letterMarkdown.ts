@@ -1,0 +1,444 @@
+// A letter's text (ADR-0111, ADR-0115): the item's description in a small
+// Markdown subset — paragraphs, line breaks, **bold**, *italic*, bullet and
+// numbered lists, and a lone "\" for an empty paragraph. parseLetterMarkdown
+// is the TypeScript twin of the server's doctemplate.ParseMarkdown (the cases
+// in web/src/lib/letter-markdown-cases.json hold both to the same
+// result), so the sheet shows what the export prints. The editor's DOM is
+// built with createElement/textContent only and read back through a
+// whitelist: no HTML is ever parsed or stored.
+
+export type BlockKind = "p" | "bullet" | "numbered";
+
+export interface Span {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+export interface Block {
+  kind: BlockKind;
+  /** numbered: the item's number. */
+  number?: number;
+  spans: Span[];
+}
+
+const bulletRe = /^ {0,3}[-*+][ \t]+(.*)$/;
+const numberedRe = /^ {0,3}(\d{1,9})[.)][ \t]+(.*)$/;
+const headingRe = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const ruleRe = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const fenceRe = /^ {0,3}(?:```|~~~)/;
+
+/** Go's strings.TrimSpace: Unicode white space. */
+const isBlank = (s: string) => /^[\s\u0085]*$/u.test(s);
+
+/** Turns letter Markdown into paragraphs, as the server does. */
+export function parseLetterMarkdown(src: string): Block[] {
+  src = src.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  interface Raw { kind: BlockKind; number: number; heading: boolean; lines: string[] }
+  const blocks: Raw[] = [];
+  let open = false; // the last block takes continuation lines
+  let next = 0; // the number the next item of a numbered list gets
+  for (const line of src.split("\n")) {
+    let m: RegExpExecArray | null;
+    if (isBlank(line) || ruleRe.test(line) || fenceRe.test(line)) {
+      open = false;
+    } else if (line.trim() === "\\") {
+      blocks.push({ kind: "p", number: 0, heading: false, lines: [] });
+      open = false;
+      next = 0;
+    } else if ((m = bulletRe.exec(line))) {
+      blocks.push({ kind: "bullet", number: 0, heading: false, lines: [m[1] ?? ""] });
+      open = true;
+      next = 0;
+    } else if ((m = numberedRe.exec(line))) {
+      const n = next === 0 ? Number(m[1]) : next;
+      blocks.push({ kind: "numbered", number: n, heading: false, lines: [m[2] ?? ""] });
+      open = true;
+      next = n + 1;
+    } else if ((m = headingRe.exec(line))) {
+      blocks.push({ kind: "p", number: 0, heading: true, lines: [m[1] ?? ""] });
+      open = false;
+      next = 0;
+    } else if (open) {
+      blocks[blocks.length - 1]?.lines.push(unquote(line));
+    } else {
+      blocks.push({ kind: "p", number: 0, heading: false, lines: [unquote(line)] });
+      open = true;
+      next = 0;
+    }
+  }
+  return blocks.map((b) => {
+    const spans = inline(b.lines.join("\n"));
+    if (b.heading) for (const s of spans) s.bold = true;
+    const out: Block = { kind: b.kind, spans };
+    if (b.kind === "numbered") out.number = b.number;
+    return out;
+  });
+}
+
+function unquote(line: string): string {
+  line = line.replace(/^[ \t]+/, "");
+  if (line.startsWith(">")) line = line.slice(1).replace(/^[ \t]+/, "");
+  return line;
+}
+
+const ESCAPABLE = "\\*_`[]()#+-.!>~";
+const ESCAPE_BASE = 0xf0000;
+const escapedRe = /\\([\\*_`[\]()#+\-.!>~])/g;
+const imageRe = /!\[([^\]]*)\]\([^)]*\)/g;
+const linkRe = /\[([^\]]*)\]\([^)]*\)/g;
+const codeRe = /`+([^`]*)`+/g;
+const wordRe = /[\p{L}\p{N}_]/u;
+
+/** Splits text into spans by its emphasis, as the server's inline. */
+function inline(s: string): Span[] {
+  s = s.replace(escapedRe, (_, c: string) => String.fromCodePoint(ESCAPE_BASE + ESCAPABLE.indexOf(c)));
+  s = s.replace(imageRe, "$1").replace(linkRe, "$1").replace(codeRe, "$1");
+  const r = Array.from(s);
+  interface Delim { pos: number; ch: string; size: number }
+  const text: string[] = [];
+  const marks: Delim[] = [];
+  for (let i = 0; i < r.length; i++) {
+    const c = r[i] ?? "";
+    const cp = c.codePointAt(0) ?? 0;
+    if (cp >= ESCAPE_BASE && cp < ESCAPE_BASE + ESCAPABLE.length) {
+      text.push(ESCAPABLE[cp - ESCAPE_BASE] ?? "");
+      continue;
+    }
+    if (c !== "*" && c !== "_") {
+      text.push(c);
+      continue;
+    }
+    let j = i;
+    while (j < r.length && r[j] === c) j++;
+    let n = j - i;
+    if (c === "_" && i > 0 && j < r.length && wordRe.test(r[i - 1] ?? "") && wordRe.test(r[j] ?? "")) {
+      text.push(...r.slice(i, j)); // snake_case
+      i = j - 1;
+      continue;
+    }
+    while (n > 0) {
+      const size = n === 3 ? 1 : Math.min(n, 2); // *** = italic + bold, italic outside
+      marks.push({ pos: text.length, ch: c, size });
+      text.push("\0"); // the marker's place, dropped below
+      n -= size;
+    }
+    i = j - 1;
+  }
+  // Pair openers with closers of the same character and size; an unpaired
+  // one is shown as typed.
+  const toggle = new Set<number>();
+  for (let a = 0; a < marks.length; a++) {
+    if (toggle.has(a)) continue;
+    const ma = marks[a];
+    if (!ma) continue;
+    for (let b = a + 1; b < marks.length; b++) {
+      const mb = marks[b];
+      if (!mb || toggle.has(b) || mb.ch !== ma.ch || mb.size !== ma.size || mb.pos === ma.pos + 1) continue;
+      toggle.add(a).add(b);
+      break;
+    }
+  }
+  const out: Span[] = [];
+  let bold = false;
+  let italic = false;
+  let buf = "";
+  const flush = () => {
+    if (buf === "") return;
+    const span: Span = { text: buf };
+    if (bold) span.bold = true;
+    if (italic) span.italic = true;
+    out.push(span);
+    buf = "";
+  };
+  let m = 0;
+  text.forEach((c, i) => {
+    const d = marks[m];
+    if (d && d.pos === i) {
+      if (toggle.has(m)) {
+        flush();
+        if (d.size === 2) bold = !bold;
+        else italic = !italic;
+      } else {
+        buf += d.ch.repeat(d.size);
+      }
+      m++;
+      return;
+    }
+    buf += c;
+  });
+  flush();
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Blocks → Markdown
+// ---------------------------------------------------------------------------
+
+/** Characters that are Markdown anywhere in a line. */
+const escapeInline = (s: string) => s.replace(/[\\*_`[\]]/g, "\\$&");
+
+/** Escapes what would make a line a list item, heading, quote or fence. */
+function escapeLineStart(line: string): string {
+  const m = /^(\d{1,9})([.)])/.exec(line);
+  if (m) return `${m[1] ?? ""}\\${line.slice((m[1] ?? "").length)}`;
+  return /^[-+#>~]/.test(line) ? `\\${line}` : line;
+}
+
+/** Normalizes spans: drops empty ones, merges neighbours alike, keeps
+ * emphasis off white space only (it would read as a rule: "** **"). */
+export function normalizeSpans(spans: Span[]): Span[] {
+  const out: Span[] = [];
+  for (const s of spans) {
+    if (s.text === "") continue;
+    const plain = s.text.trim() === "";
+    const span: Span = { text: s.text };
+    if (s.bold && !plain) span.bold = true;
+    if (s.italic && !plain) span.italic = true;
+    const last = out[out.length - 1];
+    if (last && Boolean(last.bold) === Boolean(span.bold) && Boolean(last.italic) === Boolean(span.italic)) {
+      last.text += span.text;
+    } else {
+      out.push(span);
+    }
+  }
+  return out;
+}
+
+/** One block's text: emphasis as toggles (** for bold, * for italic), so
+ * the server pairs each mark with the next of its kind. A line's leading
+ * white space is dropped (the server would drop it too). */
+function blockText(spans: Span[]): string {
+  let out = "";
+  let bold = false;
+  let italic = false;
+  let lineStart = true;
+  const toggles = (b: boolean, i: boolean) => {
+    let t = "";
+    if (bold !== b) t += "**";
+    if (italic !== i) t += "*";
+    bold = b;
+    italic = i;
+    return t;
+  };
+  for (const s of normalizeSpans(spans)) {
+    const lines = s.text.replace(/\u00a0/g, " ").split("\n");
+    lines.forEach((raw, li) => {
+      if (li > 0) {
+        out += toggles(false, false) + "\n";
+        lineStart = true;
+      }
+      let line = raw;
+      if (lineStart) line = line.replace(/^[ \t]+/, "");
+      if (line === "") return;
+      const body = escapeInline(line);
+      out += toggles(Boolean(s.bold), Boolean(s.italic)) + (lineStart ? escapeLineStart(body) : body);
+      lineStart = false;
+    });
+  }
+  return out + toggles(false, false);
+}
+
+/** Writes paragraphs as letter Markdown; parseLetterMarkdown reads them back. */
+export function blocksToMarkdown(blocks: Block[]): string {
+  const parts: string[] = [];
+  let prev: BlockKind | null = null;
+  let number = 0;
+  const content = blocks.some((b) => b.spans.some((s) => s.text.trim() !== ""));
+  if (!content) return "";
+  for (const b of blocks) {
+    const text = blockText(b.spans);
+    let md: string;
+    if (b.kind === "p") {
+      md = text === "" ? "\\" : text;
+    } else if (b.kind === "bullet") {
+      md = `- ${text}`;
+    } else {
+      number = prev === "numbered" ? number + 1 : (b.number ?? 1);
+      md = `${number}. ${text}`;
+    }
+    // List items of one list on consecutive lines; a blank line otherwise.
+    if (parts.length > 0) parts.push(prev === b.kind && b.kind !== "p" ? "\n" : "\n\n");
+    parts.push(md);
+    prev = b.kind;
+  }
+  return parts.join("");
+}
+
+// ---------------------------------------------------------------------------
+// Blocks ↔ the editor's DOM
+// ---------------------------------------------------------------------------
+
+/** Fills root with the blocks: p, ul/ol of li; strong, em, br. */
+export function renderBlocks(root: HTMLElement, blocks: Block[]): void {
+  const doc = root.ownerDocument;
+  root.replaceChildren();
+  if (blocks.length === 0) blocks = [{ kind: "p", spans: [] }];
+  let list = null as HTMLElement | null;
+  for (const b of blocks) {
+    let target: HTMLElement;
+    if (b.kind === "p") {
+      list = null;
+      target = doc.createElement("p");
+      root.append(target);
+    } else {
+      const tag = b.kind === "bullet" ? "UL" : "OL";
+      if (list?.tagName !== tag) {
+        list = doc.createElement(tag.toLowerCase());
+        if (b.kind === "numbered" && b.number !== undefined && b.number !== 1) list.setAttribute("start", String(b.number));
+        root.append(list);
+      }
+      target = doc.createElement("li");
+      list.append(target);
+    }
+    for (const s of b.spans) {
+      let parent: HTMLElement = target;
+      if (s.bold) {
+        const el = doc.createElement("strong");
+        parent.append(el);
+        parent = el;
+      }
+      if (s.italic) {
+        const el = doc.createElement("em");
+        parent.append(el);
+        parent = el;
+      }
+      s.text.split("\n").forEach((piece, i) => {
+        if (i > 0) parent.append(doc.createElement("br"));
+        if (piece !== "") parent.append(doc.createTextNode(piece));
+      });
+    }
+    // An empty paragraph needs a line box to be seen and typed in.
+    if (target.childNodes.length === 0 || target.lastChild?.nodeName === "BR") target.append(doc.createElement("br"));
+  }
+}
+
+const BLOCK_TAGS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "TABLE", "TR"]);
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "IFRAME", "OBJECT", "SVG", "IMG", "VIDEO", "AUDIO", "CANVAS", "INPUT", "TEXTAREA", "SELECT", "BUTTON"]);
+
+interface Style { bold: boolean; italic: boolean }
+
+function styleOf(el: Element, inherited: Style): Style {
+  let { bold, italic } = inherited;
+  const tag = el.tagName;
+  if (tag === "B" || tag === "STRONG") bold = true;
+  if (tag === "I" || tag === "EM") italic = true;
+  const style = (el as Partial<HTMLElement>).style;
+  if (style) {
+    const w = style.fontWeight;
+    if (w === "bold" || w === "bolder" || Number(w) >= 600) bold = true;
+    else if (w === "normal" || w === "lighter" || (w !== "" && Number(w) < 600)) bold = false;
+    const st = style.fontStyle;
+    if (st === "italic" || st === "oblique") italic = true;
+    else if (st === "normal") italic = false;
+  }
+  return { bold, italic };
+}
+
+/** Reads the editor's DOM back as blocks, through a whitelist: anything not
+ * a paragraph, list, line break, bold or italic contributes only its text. */
+export function blocksFromDOM(root: HTMLElement): Block[] {
+  const blocks: Block[] = [];
+  let cur = null as Block | null;
+  const begin = (kind: BlockKind, number?: number) => {
+    cur = { kind, spans: [] };
+    if (number !== undefined) cur.number = number;
+    blocks.push(cur);
+    return cur;
+  };
+  const end = () => { cur = null; };
+  const add = (text: string, st: Style) => {
+    const b: Block = cur ?? begin("p");
+    b.spans.push({ text, bold: st.bold, italic: st.italic });
+  };
+
+  const walkInline = (node: Node, st: Style, inItem: boolean) => {
+    if (node.nodeType === 3) {
+      // A text node in a pre-wrap editor may hold its own line breaks.
+      add((node.nodeValue ?? "").replace(/\u00a0/g, " ").replace(/\r\n?/g, "\n"), st);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const el = node as Element;
+    const tag = el.tagName;
+    if (SKIP_TAGS.has(tag)) return;
+    if (tag === "BR") {
+      add("\n", st);
+      return;
+    }
+    if (tag === "UL" || tag === "OL") {
+      walkList(el);
+      return;
+    }
+    if (BLOCK_TAGS.has(tag) || tag === "LI") {
+      // A block inside a paragraph or a list item: a new paragraph, or a
+      // line of the same item.
+      if (inItem && cur) {
+        const b: Block = cur;
+        if (b.spans.length > 0) add("\n", st);
+        el.childNodes.forEach((c) => { walkInline(c, styleOf(el, st), true); });
+        return;
+      }
+      end();
+      walkBlockChildren(el, styleOf(el, st));
+      end();
+      return;
+    }
+    const inner = styleOf(el, st);
+    el.childNodes.forEach((c) => { walkInline(c, inner, inItem); });
+  };
+
+  const walkList = (list: Element) => {
+    end();
+    const numbered = list.tagName === "OL";
+    let n = numbered ? Number(list.getAttribute("start") ?? "1") || 1 : 0;
+    for (const child of Array.from(list.children)) {
+      if (child.tagName === "UL" || child.tagName === "OL") {
+        walkList(child);
+        continue;
+      }
+      begin(numbered ? "numbered" : "bullet", numbered ? n++ : undefined);
+      child.childNodes.forEach((c) => { walkInline(c, styleOf(child, { bold: false, italic: false }), true); });
+      end();
+    }
+    end();
+  };
+
+  const walkBlockChildren = (el: Element, st: Style) => {
+    el.childNodes.forEach((c) => {
+      if (c.nodeType === 1) {
+        const tag = (c as Element).tagName;
+        if (tag === "UL" || tag === "OL") {
+          walkList(c as Element);
+          return;
+        }
+        if (BLOCK_TAGS.has(tag)) {
+          end();
+          walkBlockChildren(c as Element, styleOf(c as Element, st));
+          end();
+          return;
+        }
+      }
+      walkInline(c, st, false);
+    });
+    // An empty paragraph still counts.
+    if (!cur && (el.tagName === "P" || el.tagName === "DIV") && el !== root && el.childNodes.length > 0 && !el.textContent) begin("p");
+  };
+
+  walkBlockChildren(root, { bold: false, italic: false });
+  // A trailing break is the browser's placeholder for the caret, not text.
+  return blocks.map((b) => {
+    const spans = normalizeSpans(b.spans);
+    const last = spans[spans.length - 1];
+    if (last?.text.endsWith("\n")) {
+      last.text = last.text.slice(0, -1);
+      if (last.text === "") spans.pop();
+    }
+    const out: Block = { kind: b.kind, spans: normalizeSpans(spans) };
+    if (b.number !== undefined) out.number = b.number;
+    return out;
+  });
+}
+
+/** The editor's text as letter Markdown. */
+export const domToMarkdown = (root: HTMLElement) => blocksToMarkdown(blocksFromDOM(root));

@@ -1,0 +1,39 @@
+{
+  "_comment": "Letter Markdown (ADR-0111, ADR-0115): what ParseMarkdown (Go) and parseLetterMarkdown (web/src/lib/letterMarkdown.ts) must both make of each input. Kinds: p, bullet, numbered.",
+  "cases": [
+    { "md": "", "blocks": [] },
+    { "md": "  \n\n", "blocks": [] },
+    { "md": "Hörmətli cənab,\r\nŞirkət MMC", "blocks": [{ "kind": "p", "spans": [{ "text": "Hörmətli cənab,\nŞirkət MMC" }] }] },
+    { "md": "Bu **vacib** və *təcili*, ***hər ikisi***.", "blocks": [{ "kind": "p", "spans": [
+      { "text": "Bu " }, { "text": "vacib", "bold": true }, { "text": " və " }, { "text": "təcili", "italic": true },
+      { "text": ", " }, { "text": "hər ikisi", "bold": true, "italic": true }, { "text": "." }] }] },
+    { "md": "- birinci\n- ikinci\n  davamı\n\n3. üç\n4) dörd", "blocks": [
+      { "kind": "bullet", "spans": [{ "text": "birinci" }] },
+      { "kind": "bullet", "spans": [{ "text": "ikinci\ndavamı" }] },
+      { "kind": "numbered", "number": 3, "spans": [{ "text": "üç" }] },
+      { "kind": "numbered", "number": 4, "spans": [{ "text": "dörd" }] }] },
+    { "md": "1. a\n\n2. b\n\nmətn\n\n1. c", "blocks": [
+      { "kind": "numbered", "number": 1, "spans": [{ "text": "a" }] },
+      { "kind": "numbered", "number": 2, "spans": [{ "text": "b" }] },
+      { "kind": "p", "spans": [{ "text": "mətn" }] },
+      { "kind": "numbered", "number": 1, "spans": [{ "text": "c" }] }] },
+    { "md": "## Başlıq", "blocks": [{ "kind": "p", "spans": [{ "text": "Başlıq", "bold": true }] }] },
+    { "md": "snake_case_name və 2*3*4 [keçid](https://x.test) ![şəkil](a.png) `kod`", "blocks": [{ "kind": "p", "spans": [
+      { "text": "snake_case_name və 2" }, { "text": "3", "italic": true }, { "text": "4 keçid şəkil kod" }] }] },
+    { "md": "---\n\n**yarım\n> sitat", "blocks": [{ "kind": "p", "spans": [{ "text": "**yarım\nsitat" }] }] },
+    { "md": "__qalın__ və _kursiv_", "blocks": [{ "kind": "p", "spans": [
+      { "text": "qalın", "bold": true }, { "text": " və " }, { "text": "kursiv", "italic": true }] }] },
+    { "md": "\\*literal\\* and \\_x\\_", "blocks": [{ "kind": "p", "spans": [{ "text": "*literal* and _x_" }] }] },
+    { "md": "\\- tire\n1\\. nöqtə\n\\# yox\n\\> yox\n\\~~~ yox", "blocks": [{ "kind": "p", "spans": [{ "text": "- tire\n1. nöqtə\n# yox\n> yox\n~~~ yox" }] }] },
+    { "md": "\\[a\\](b) \\`x\\` \\\\ son", "blocks": [{ "kind": "p", "spans": [{ "text": "[a](b) `x` \\ son" }] }] },
+    { "md": "**a** *b*\n- x **y**", "blocks": [
+      { "kind": "p", "spans": [{ "text": "a", "bold": true }, { "text": " " }, { "text": "b", "italic": true }] },
+      { "kind": "bullet", "spans": [{ "text": "x " }, { "text": "y", "bold": true }] }] },
+    { "md": "a\tb <b>c</b> &amp;", "blocks": [{ "kind": "p", "spans": [{ "text": "a\tb <b>c</b> &amp;" }] }] },
+    { "md": "```\nkod\n```", "blocks": [{ "kind": "p", "spans": [{ "text": "kod" }] }] },
+    { "md": "\\\n\na\n\n\\\n\n\\\n\n1. b", "blocks": [
+      { "kind": "p", "spans": [] }, { "kind": "p", "spans": [{ "text": "a" }] }, { "kind": "p", "spans": [] }, { "kind": "p", "spans": [] },
+      { "kind": "numbered", "number": 1, "spans": [{ "text": "b" }] }] },
+    { "md": "a\n\\\nb", "blocks": [{ "kind": "p", "spans": [{ "text": "a" }] }, { "kind": "p", "spans": [] }, { "kind": "p", "spans": [{ "text": "b" }] }] }
+  ]
+}

@@ -40,6 +40,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Kumulyativ risk: ödəniş gecikmə tarixçəsini silmir (`@link_late_total`, dövr üzrə gecikmə günlərinin cəmi): [ADR-0102](docs/adr/0102-cumulative-link-lateness.md)
 - Sənədin təsdiqsiz imzalanması (şablonda `direct_sign`) və dialoqların fona kliklə bağlanması: [ADR-0103](docs/adr/0103-document-direct-sign.md)
 - Təqvim kartında "bəli/xeyr" sahəsi yaşıl nişan kimi (`card_badge`) və işarələnmə tarixi audit hadisələrindən (`ticked_on`): [ADR-0105](docs/adr/0105-card-badges.md)
+- Gedən məktub blankın üzərində yazılır (pdf.js ilə çəkilmiş vərəq, Markdown `description`-da qalır): [ADR-0115](docs/adr/0115-letter-on-the-sheet.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

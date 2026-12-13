@@ -4,7 +4,7 @@
 // document: where it came from, the draft and signed .docx and .pdf, a PDF
 // preview (ADR-0095), the signed PDF upload and renewal.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { downloadAttachment } from "../api/attachments";
@@ -22,18 +22,28 @@ import { Button, ErrorState, Select, StatusBadge } from "./ui";
 import { useConfirm } from "./confirm-context";
 import { useToast } from "./toast-context";
 
+// The letter's sheet brings pdf.js: loaded only when a letter is opened (ADR-0115).
+const LetterSheet = lazy(() => import("./LetterSheet"));
+
+/** Saves the item's description; resolves false when it was refused. */
+export type SaveDescription = (description: string | null) => Promise<boolean>;
+
 function errorText(err: unknown): string {
   return err instanceof ApiError ? err.message : String(err);
 }
 
-export function DocumentsSection({ ws, project, item, canEdit }: { ws: string; project: string; item: Item; canEdit: boolean }) {
+export function DocumentsSection({ ws, project, item, canEdit, onSaveDescription }: {
+  ws: string; project: string; item: Item; canEdit: boolean;
+  /** Writing a letter on its sheet saves its description through this (ADR-0115). */
+  onSaveDescription?: SaveDescription;
+}) {
   const info = useDocumentInfo(ws, project, item.number);
   if (info.isPending) return null;
   if (info.isError) return <ErrorState error={info.error} onRetry={() => void info.refetch()} />;
   const d = info.data;
   return (
     <>
-      <OwnDocuments ws={ws} project={project} item={item} canEdit={canEdit} />
+      <OwnDocuments ws={ws} project={project} item={item} canEdit={canEdit} onSaveDescription={onSaveDescription} />
       {/* A monthly report shows its lease's documents, to issue them from here (ADR-0109). */}
       {(d.sources ?? []).map((s) => <SourceDocuments key={s.key} ws={ws} source={s} canEdit={canEdit} />)}
     </>
@@ -57,8 +67,8 @@ function SourceDocuments({ ws, source, canEdit }: { ws: string; source: Document
 }
 
 /** The item's own documents panel: what it issues and what it is. */
-function OwnDocuments({ ws, project, item, canEdit, nested = false }: {
-  ws: string; project: string; item: Item; canEdit: boolean; nested?: boolean;
+function OwnDocuments({ ws, project, item, canEdit, nested = false, onSaveDescription }: {
+  ws: string; project: string; item: Item; canEdit: boolean; nested?: boolean; onSaveDescription?: SaveDescription;
 }) {
   const info = useDocumentInfo(ws, project, item.number);
   const headingId = useId();
@@ -67,7 +77,10 @@ function OwnDocuments({ ws, project, item, canEdit, nested = false }: {
   if (d.templates.length === 0 && d.issued.length === 0 && !d.document && !d.letter) return null;
   const body = (
     <>
-      {d.letter && <LetterPanel ws={ws} project={project} item={item} canEdit={canEdit} blank={d.letter.name} pdf={d.pdf_enabled} />}
+      {d.letter && (
+        <LetterPanel ws={ws} project={project} item={item} canEdit={canEdit} blank={d.letter.name} pdf={d.pdf_enabled}
+          onSaveDescription={onSaveDescription} />
+      )}
       {d.document && <IssuedPanel ws={ws} project={project} item={item} canEdit={canEdit} />}
       {d.templates.length > 0 && !item.parent && <SourcePanel ws={ws} project={project} item={item} canEdit={canEdit} />}
       {d.issued.length > 0 || d.templates.length > 0 ? (
@@ -193,11 +206,12 @@ function DocumentPreview({ ws, project, item, signed, note }: { ws: string; proj
 }
 
 /**
- * A letter (ADR-0111): its text is the item's description; the letterhead
- * is added on export. Preview on demand: every edit would convert again.
+ * A letter (ADR-0111): its text is the item's description, written on the
+ * sheet (ADR-0115); the letterhead is added on export. Preview on demand:
+ * every edit would convert again.
  */
-function LetterPanel({ ws, project, item, canEdit, blank, pdf }: {
-  ws: string; project: string; item: Item; canEdit: boolean; blank: string; pdf: boolean;
+function LetterPanel({ ws, project, item, canEdit, blank, pdf, onSaveDescription }: {
+  ws: string; project: string; item: Item; canEdit: boolean; blank: string; pdf: boolean; onSaveDescription?: SaveDescription;
 }) {
   const download = useDownloadDocument(ws);
   const [busy, setBusy] = useState(false);
@@ -212,7 +226,7 @@ function LetterPanel({ ws, project, item, canEdit, blank, pdf }: {
         <h4 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{tdoc.letterHeading}</h4>
         <span className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.letterBlank(blank)}</span>
       </div>
-      <p className="text-sm text-zinc-600 dark:text-zinc-300">{tdoc.letterHint}</p>
+      {canEdit && onSaveDescription && <p className="text-sm text-zinc-600 dark:text-zinc-300">{tdoc.letterHint}</p>}
       <div className="flex flex-wrap gap-2">
         {pdf && canEdit && (
           <Button aria-expanded={preview} onClick={() => { setPreview((v) => !v); }}>
@@ -229,6 +243,10 @@ function LetterPanel({ ws, project, item, canEdit, blank, pdf }: {
         )}
       </div>
       {pdf && canEdit && preview && <DocumentPreview ws={ws} project={project} item={item} signed={false} note={tdoc.letterPreviewNote} />}
+      <Suspense fallback={<p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.sheetLoading}</p>}>
+        <LetterSheet ws={ws} project={project} item={item} canEdit={canEdit && Boolean(onSaveDescription)} pdf={pdf}
+          onSave={onSaveDescription ?? (() => Promise.resolve(false))} />
+      </Suspense>
     </div>
   );
 }

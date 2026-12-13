@@ -284,3 +284,40 @@
     transform: translateY(0);
   }
 }
+
+/* A letter's text on its sheet (ADR-0115): paragraphs and list items as the
+   export prints them. Spacing and indents come from the letterhead, set as
+   variables on the editor by LetterSheet. */
+.letter-sheet-text p,
+.letter-sheet-text ol,
+.letter-sheet-text ul,
+.letter-sheet-text li,
+.letter-sheet-text div {
+  margin: 0;
+}
+.letter-sheet-text > :not(:first-child),
+.letter-sheet-text li:not(:first-child) {
+  margin-top: var(--sheet-gap);
+}
+.letter-sheet-text > p,
+.letter-sheet-text > div {
+  text-indent: var(--sheet-indent);
+}
+.letter-sheet-text ol,
+.letter-sheet-text ul {
+  padding-left: var(--sheet-list);
+}
+.letter-sheet-text ol {
+  list-style: decimal;
+}
+.letter-sheet-text ul {
+  list-style: disc;
+}
+.letter-sheet-text b,
+.letter-sheet-text strong {
+  font-weight: 700;
+}
+.letter-sheet-text i,
+.letter-sheet-text em {
+  font-style: italic;
+}

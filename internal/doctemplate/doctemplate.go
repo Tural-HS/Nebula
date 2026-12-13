@@ -93,6 +93,8 @@ type Template struct {
 	signatureMedia map[string]bool
 	// bodies counts {{body}} placeholders (a letterhead has one, ADR-0111).
 	bodies int
+	// styles and theme are read only for a letter's layout (ADR-0115).
+	styles, theme []byte
 }
 
 // Placeholders are the distinct placeholders, in first-seen order.
@@ -162,6 +164,17 @@ func Parse(b []byte) (*Template, error) {
 		if name == "[Content_Types].xml" {
 			if contentTypes, err = readEntry(f); err != nil {
 				return nil, err
+			}
+		}
+		if name == "word/styles.xml" || name == "word/theme/theme1.xml" {
+			body, err := readEntry(f)
+			if err != nil {
+				return nil, err
+			}
+			if name == "word/styles.xml" {
+				t.styles = body
+			} else {
+				t.theme = body
 			}
 		}
 		if textPart(name) || strings.HasPrefix(name, "word/_rels/") {
