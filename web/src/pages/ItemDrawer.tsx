@@ -283,10 +283,9 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const boundFields = [...(type?.fields ?? [])].sort((a, b) => a.position - b.position);
   const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
   const memberMap = new Map((members.data ?? []).map((m) => [m.user_id, m]));
-  // A strict project removes an item only with the red "Sil" button, which
-  // moves it to the hidden cancelled status on its first day (ADR-0114); the
-  // status menu never offers that status.
-  const strictRemove = strict ? transitions.data?.find((s) => s.category === "canceled") : undefined;
+  // A strict project removes an item only with the red "Sil" on its table
+  // row, which moves it to the hidden cancelled status on its first day
+  // (ADR-0114, ADR-0116); the status menu never offers that status.
   const statusOptions = [item.status, ...(transitions.data ?? []).filter((s) => !strict || s.category !== "canceled")];
   // While approval is pending the content approvers sign off on is frozen.
   const locked = isLocked(item);
@@ -326,11 +325,6 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
           <WatchControl ws={ws} project={project} n={item.number} isAdmin={isAdmin} />
           {isAdmin && <ItemEvidenceButton ws={ws} project={project} n={item.number} />}
           {/* Destructive, so not the most visible button (ADR-0050): in the "…" menu. */}
-          {canEditContent && strictRemove && (
-            <Button variant="danger" onClick={() => { setConfirmDelete(true); }}>
-              {t.delete}
-            </Button>
-          )}
           {canEditContent && !strict && (
             <Popover align="right" summaryLabel={tm.moreActions} label={<span aria-hidden>⋯</span>}>
               <Button variant="dangerGhost" className="w-full justify-start" onClick={() => { setConfirmDelete(true); }}>
@@ -343,25 +337,13 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
       </div>
       <PeriodTabs ws={ws} project={project} n={item.number} />
       <Dialog open={confirmDelete} onClose={() => { setConfirmDelete(false); }} title={t.deleteItemTitle(item.key)}>
-        <p className="text-sm text-zinc-600 dark:text-zinc-300">{strict ? t.deleteStrictBody : t.deleteItemBody}</p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t.deleteItemBody}</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button onClick={() => { setConfirmDelete(false); }}>{t.cancel}</Button>
           <Button
             variant="danger"
-            disabled={del.isPending || update.isPending}
+            disabled={del.isPending}
             onClick={() => {
-              if (strict) {
-                if (!strictRemove) return;
-                update.mutate({ n: item.number, patch: { version: version.current, status_id: strictRemove.id } }, {
-                  onSuccess: () => {
-                    setConfirmDelete(false);
-                    toast("success", t.deleted);
-                    onClose();
-                  },
-                  onError: (e) => { toast("error", errorText(e)); },
-                });
-                return;
-              }
               del.mutate(item.number, {
                 onSuccess: () => {
                   setConfirmDelete(false);
