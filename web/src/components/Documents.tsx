@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { downloadAttachment } from "../api/attachments";
-import { ApiError } from "../api/client";
+import { ApiError, retryRateLimited } from "../api/client";
 import {
   documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
   type DocumentFormat, type DocumentRef, type DocumentSource, type HolderOption, type IssuedResponse,
@@ -116,7 +116,7 @@ function useDownloadDocument(ws: string) {
   const fields = useFields(ws);
   return async (project: string, n: number, signed: boolean, format: DocumentFormat) => {
     try {
-      const att = await renderDocument(ws, project, n, signed, format);
+      const att = await retryRateLimited(() => renderDocument(ws, project, n, signed, format));
       await downloadAttachment(ws, project, n, att);
     } catch (err) {
       if (err instanceof ApiError && err.code === "missing_values") {
@@ -308,8 +308,17 @@ function DriversBlock({ ws, project, item, canEdit, holderTypeKey, formFields }:
   ws: string; project: string; item: Item; canEdit: boolean; holderTypeKey: string; formFields: string[];
 }) {
   const [waiting, setWaiting] = useState<number | null>(null);
-  const info = useDocumentInfo(ws, project, item.number,
-    waiting === null ? undefined : (d) => !(d?.issued ?? []).some((x) => x.holder === waiting));
+  // Drivers added in the new lease form (ADR-0099) are created just before
+  // this card opens, and their document follows from the automation a moment
+  // later: poll for a while after opening too, until every current driver
+  // has one, not only after "+ add driver" here.
+  const [pollUntil, setPollUntil] = useState(() => Date.now() + ISSUE_WAIT_MS);
+  const info = useDocumentInfo(ws, project, item.number, (d) => {
+    if (!d || Date.now() > pollUntil) return false;
+    const has = (holder: number) => d.issued.some((x) => x.holder === holder);
+    if (waiting !== null) return !has(waiting);
+    return d.holders.some((h) => h.status.category !== "canceled" && !has(h.number));
+  });
   const types = useItemTypes(ws);
   const update = useUpdateItem(ws, project);
   const confirm = useConfirm();
@@ -393,6 +402,7 @@ function DriversBlock({ ws, project, item, canEdit, holderTypeKey, formFields }:
           onClose={() => { setAdding(false); }}
           onCreated={(created) => {
             setWaiting(created.number);
+            setPollUntil(Date.now() + ISSUE_WAIT_MS);
             // Stop polling if the automation issues nothing (no rule, or the
             // customer has no current document to follow).
             setTimeout(() => { setWaiting((w) => (w === created.number ? null : w)); }, ISSUE_WAIT_MS);

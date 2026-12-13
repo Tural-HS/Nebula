@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
 
+import { ApiError } from "../api/client";
 import { useProjects, useWorkspace } from "../api/hooks";
 import { useProjectState } from "../api/lifecycle";
 import { ArchivedProjectState } from "../components/Lifecycle";
 import { Layout } from "../components/Layout";
-import { Spinner } from "../components/ui";
+import { ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { projectGone } from "../lib/lifecycle";
 
@@ -34,10 +35,18 @@ export function ProjectGate({ children }: { children: ReactNode }) {
       <div className="h-full overflow-y-auto">
         {state.isPending ? (
           <Spinner />
+        ) : unanswered(state.error) ? (
+          // Rate limited or a server fault even after retries: say so, not "not found".
+          <ErrorState error={state.error} onRetry={() => void state.refetch()} />
         ) : (
           <ArchivedProjectState ws={ws} projectKey={project.toUpperCase()} gone={projectGone(state.error)} role={workspace.data?.role} />
         )}
       </div>
     </Layout>
   );
+}
+
+/** The API did not say whether the project exists (404) or why it is gone (410). */
+function unanswered(err: unknown): boolean {
+  return !(err instanceof ApiError && (err.status === 404 || err.status === 410 || err.status === 403));
 }

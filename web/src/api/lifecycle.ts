@@ -33,7 +33,8 @@ export const useProjectState = (ws: string, project: string, enabled: boolean) =
     queryKey: lifecycleKeys.projectState(ws, project),
     queryFn: () => api<Project>("GET", path`/workspaces/${ws}/projects/${project}`),
     enabled,
-    retry: false,
+    // The default retry (lib/retry): 404/410 are the answer and are not
+    // retried, but a 429 or 5xx must not read as "not found".
   });
 
 export interface DeleteResult {
