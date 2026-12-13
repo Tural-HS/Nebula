@@ -1,6 +1,8 @@
 package doctemplate
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,5 +121,56 @@ func TestParseRefusesMisplacedBody(t *testing.T) {
 	}
 	if _, err := tpl.RenderLetter(values(map[string]string{"title": "x"}), nil, false); err == nil {
 		t.Fatal("a template without {{body}} rendered as a letter")
+	}
+}
+
+// TestMarkdownCases: the cases the web editor's parser shares (ADR-0115),
+// so what the sheet shows is what the export prints. They live in web/ so the
+// web image, built from web/ alone, has them for its type check.
+func TestMarkdownCases(t *testing.T) {
+	raw, err := os.ReadFile("../../web/src/lib/letter-markdown-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type span struct {
+		Text   string `json:"text"`
+		Bold   bool   `json:"bold"`
+		Italic bool   `json:"italic"`
+	}
+	type block struct {
+		Kind   string `json:"kind"`
+		Number int    `json:"number"`
+		Spans  []span `json:"spans"`
+	}
+	var file struct {
+		Cases []struct {
+			MD     string  `json:"md"`
+			Blocks []block `json:"blocks"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]BlockKind{"p": Paragraph, "bullet": Bullet, "numbered": Numbered}
+	for _, c := range file.Cases {
+		want := []Block{}
+		for _, b := range c.Blocks {
+			k, ok := kinds[b.Kind]
+			if !ok {
+				t.Fatalf("%q: unknown kind %q", c.MD, b.Kind)
+			}
+			var spans []Span
+			for _, s := range b.Spans {
+				spans = append(spans, Span(s))
+			}
+			want = append(want, Block{Kind: k, Number: b.Number, Spans: spans})
+		}
+		got := ParseMarkdown(c.MD)
+		if len(got) == 0 && len(want) == 0 {
+			continue
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%q:\n got  %#v\n want %#v", c.MD, got, want)
+		}
 	}
 }

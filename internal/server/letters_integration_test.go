@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -210,6 +211,33 @@ func TestLetterBlank(t *testing.T) {
 		t.Fatalf("signed letter: %d %s", r.Status, r.Raw)
 	}
 
+	// The sheet the letter is written on (ADR-0115): the letterhead with
+	// markers in place of the text, and the text's layout from the blank.
+	sheet := e.must(200, "carol", "GET", letterPath+"/letter/sheet", nil).Body
+	if sheet["signed"] != false || len(sheet["markers"].([]any)) != 3 {
+		t.Fatalf("sheet: %v", sheet)
+	}
+	if l := sheet["layout"].(map[string]any); l["align"] != "justify" || l["size_pt"] != 12.0 {
+		t.Fatalf("sheet layout: %v", l)
+	}
+	sheetPDF, err := base64.StdEncoding.DecodeString(sheet["pdf"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, _ = docxText(t, bytes.TrimPrefix(sheetPDF, []byte("%PDF-1.7\n")))
+	if !strings.Contains(doc, "NEBULABODYA</w:t><w:br/>") || !strings.Contains(doc, "NEBULABODYC") || strings.Contains(doc, "vacib") || !strings.Contains(doc, "№ 2 / ") {
+		t.Fatalf("sheet document:\n%s", doc)
+	}
+	if r := e.call("eve", "GET", letterPath+"/letter/sheet", nil); r.Status != 404 && r.Status != 403 {
+		t.Fatalf("eve reads the sheet: %d", r.Status)
+	}
+	if r := e.call("carol", "GET", regItems+"/1/letter/sheet", nil); r.Status != 422 {
+		t.Fatalf("sheet of a register entry that is no letter: %d %s", r.Status, r.Raw)
+	}
+	if c := e.count(`SELECT count(*) FROM events WHERE action = 'document.previewed' AND payload->>'sheet' = 'true'`); c != 0 {
+		t.Fatalf("unsigned sheet audited: %d", c)
+	}
+
 	// Direct signing (ADR-0113): an admin turns it on, then the blank may
 	// hold the signature and seal, and every letter carries them.
 	if r := e.call("carol", "PATCH", docTemplates+"/"+blankID, letterCfg(func(c map[string]any) { c["direct_sign"] = true })); r.Status != 403 {
@@ -230,6 +258,13 @@ func TestLetterBlank(t *testing.T) {
 	}
 	if r := e.call("carol", "POST", letterPath+"/documents/render", map[string]any{"signed": true}); r.Status != 201 {
 		t.Fatalf("signed letter with direct signing: %d %s", r.Status, r.Raw)
+	}
+	// A signed letter's sheet is signed too, and every copy is audited.
+	if sheet := e.must(200, "carol", "GET", letterPath+"/letter/sheet", nil).Body; sheet["signed"] != true {
+		t.Fatalf("signed sheet: %v", sheet["signed"])
+	}
+	if c := e.count(`SELECT count(*) FROM events WHERE action = 'document.previewed' AND payload->>'sheet' = 'true' AND payload->>'signed' = 'true'`); c != 1 {
+		t.Fatalf("signed sheet audited: %d", c)
 	}
 	// Turning it off with the signed file still in place is refused.
 	if r := e.call("alice", "PATCH", docTemplates+"/"+blankID, letterCfg(nil)); r.Status != 422 {

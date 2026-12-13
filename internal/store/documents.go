@@ -1306,6 +1306,17 @@ func (s *Store) RecordDocumentPreview(ctx context.Context, wsID, actorID uuid.UU
 	})
 }
 
+// RecordLetterSheet audits a signed letter sheet (ADR-0115): the letterhead
+// the letter is written on carries the signature and the seal, so every copy
+// is accounted for like a signed preview.
+func (s *Store) RecordLetterSheet(ctx context.Context, wsID, actorID uuid.UUID, job RenderJob, sha256Hex string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		return appendEvent(ctx, tx, wsID, actorID, "item", job.ItemID, EventDocumentPreviewed, map[string]any{
+			"template_id": job.Template.ID, "signed": job.Signed, "version": job.Version, "sha256": sha256Hex, "sheet": true,
+		})
+	})
+}
+
 // AttachRenderedParams register a rendered document as an attachment.
 type AttachRenderedParams struct {
 	Attachment CreateAttachmentParams

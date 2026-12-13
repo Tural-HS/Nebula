@@ -2,7 +2,7 @@
 // issuing from a source item, rendering a draft or signed .docx, renewal.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, apiBlob, apiUpload, path } from "./client";
+import { api, apiBlob, apiUpload, path, retryRateLimited } from "./client";
 import { attachmentKeys, type Attachment } from "./attachments";
 import { collabKeys, keys } from "./hooks";
 import type { Item, Status } from "./types";
@@ -128,6 +128,29 @@ export const renderDocument = (ws: string, project: string, n: number, signed: b
 
 /** The document as it stands, as a PDF blob: signed once approved, else the draft. */
 export const previewDocument = (ws: string, project: string, n: number) => apiBlob(base(ws, project, n) + "/preview");
+
+/** What a letterhead says about its letter's text (ADR-0115); lengths in
+ * points from the page's left edge, 0 = unknown. */
+export interface LetterLayout {
+  font: string;
+  align: "left" | "center" | "right" | "justify";
+  size_pt: number;
+  page_width_pt: number;
+  margin_left_pt: number;
+  right_pt: number;
+}
+
+/** The page a letter is written on: the letter as a PDF (base64) with three
+ * markers where its text goes (two lines, then a second paragraph). */
+export interface LetterSheet {
+  pdf: string;
+  layout: LetterLayout;
+  signed: boolean;
+  markers: [string, string, string];
+}
+
+export const fetchLetterSheet = (ws: string, project: string, n: number) =>
+  retryRateLimited(() => api<LetterSheet>("GET", path`/workspaces/${ws}/projects/${project}/items/${n}/letter/sheet`));
 
 export const documentKeys = {
   info: (ws: string, project: string, n: number) => ["ws", ws, "p", project, "item", n, "documents"] as const,

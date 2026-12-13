@@ -65,14 +65,34 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   await expect(dialog).toBeHidden();
   await expect(page.getByText("RST-1 yaradıldı: № 101")).toBeVisible();
 
-  // The letter opens; its text is the description.
+  // The letter opens on its sheet (ADR-0115): the letterhead drawn from the
+  // real converter's PDF, the text typed in place; no separate description.
   const panel = page.getByRole("dialog", { name: "RST-1" });
   await expect(panel.getByText("Blank: Məktub blankı")).toBeVisible();
-  await panel.getByRole("button", { name: "+ Təsvir" }).click();
-  await panel.getByRole("button", { name: "Təsviri redaktə et" }).click();
-  await panel.getByLabel("Təsvir").fill("Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
-  await panel.getByRole("button", { name: "Yadda saxla" }).click();
-  await expect(panel.locator(".nebula-md").first().locator("strong")).toHaveText("vacib");
+  const sheet = panel.getByTestId("letter-sheet");
+  await expect(sheet.locator("canvas")).toHaveCount(3, { timeout: 20_000 });
+  await expect(panel.getByRole("button", { name: "+ Təsvir" })).toHaveCount(0);
+  const text = panel.getByRole("textbox", { name: "Məktubun mətni" });
+  await text.click();
+  await page.keyboard.type("Hörmətli cənab,");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Bu ");
+  await panel.getByRole("button", { name: "Qalın (Ctrl+B)" }).click();
+  await page.keyboard.type("vacib");
+  await panel.getByRole("button", { name: "Qalın (Ctrl+B)" }).click();
+  await page.keyboard.type(" məktubdur.");
+  await page.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "Nömrəli siyahı" }).click();
+  await page.keyboard.type("birinci");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("ikinci");
+  // Saved by itself once typing pauses, as letter Markdown.
+  await expect(panel.getByText("Yadda saxlanıldı")).toBeVisible({ timeout: 15_000 });
+  const alice = await apiAs("alice");
+  const stored = (await (await alice.get(`workspaces/${seed.ws}/projects/RST/items/1`)).json()) as { description: string };
+  await alice.dispose();
+  expect(stored.description).toBe("Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
+  await expect(text.locator("strong, b")).toHaveText("vacib");
 
   // Export: .docx and .pdf on the letterhead, named after the blank and key.
   let download = page.waitForEvent("download");

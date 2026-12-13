@@ -48,6 +48,8 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   calls = [];
+  // jsdom lays nothing out.
+  vi.stubGlobal("ResizeObserver", class { observe() { /* nothing to observe */ } disconnect() { /* nothing */ } });
   // jsdom has no object URLs.
   URL.createObjectURL = vi.fn(() => "blob:preview");
   URL.revokeObjectURL = vi.fn();
@@ -93,14 +95,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+let saved: (string | null)[] = [];
+const onSaveDescription = (d: string | null) => { saved.push(d); return Promise.resolve(true); };
+
 function setup(it: Item, canEdit = true) {
+  saved = [];
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MemoryRouter>
       <QueryClientProvider client={qc}>
         <ToastProvider>
           <ConfirmProvider>
-            <DocumentsSection ws="acme" project={it.key.split("-")[0] ?? ""} item={it} canEdit={canEdit} />
+            <DocumentsSection ws="acme" project={it.key.split("-")[0] ?? ""} item={it} canEdit={canEdit} onSaveDescription={onSaveDescription} />
           </ConfirmProvider>
         </ToastProvider>
       </QueryClientProvider>
@@ -318,8 +324,46 @@ describe("letters (ADR-0111)", () => {
     expect(screen.queryByRole("button", { name: tdoc.letterPreview })).toBeNull();
     cleanup();
     info = letterInfo(true);
-    setup(letter, false);
-    expect(await screen.findByText(tdoc.letterHint)).toBeTruthy();
+    setup({ ...letter, description: "Mətn" }, false);
+    // Readers see the text on the sheet, without editing or export.
+    const text = await screen.findByRole("textbox", { name: tdoc.sheetLabel });
+    expect(text.getAttribute("contenteditable")).toBe("false");
+    expect(text.textContent).toBe("Mətn");
+    expect(screen.queryByText(tdoc.letterHint)).toBeNull();
+    expect(screen.queryByRole("toolbar")).toBeNull();
     expect(screen.queryByRole("button", { name: tdoc.letterDownload("DOCX") })).toBeNull();
+  });
+
+  it("writes the letter on its sheet and saves it as Markdown (ADR-0115)", async () => {
+    info = letterInfo(true);
+    setup({ ...letter, description: "Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. bir\n2. iki" });
+    const text = await screen.findByRole("textbox", { name: tdoc.sheetLabel });
+    // The description shown as the export prints it.
+    expect(text.getAttribute("contenteditable")).toBe("true");
+    expect(text.querySelector("strong")?.textContent).toBe("vacib");
+    expect(Array.from(text.querySelectorAll("ol > li")).map((li) => li.textContent)).toEqual(["bir", "iki"]);
+    expect(screen.getByRole("toolbar", { name: tdoc.sheetToolbar })).toBeTruthy();
+    // The letterhead is fetched from the server; without it (here: 404) the
+    // text is still written on a plain page.
+    expect(await screen.findByText(tdoc.sheetFailed)).toBeTruthy();
+    expect(calls.some((c) => c.url.endsWith("/RST/items/12/letter/sheet"))).toBe(true);
+
+    // Typing, then leaving the text: saved once, as Markdown.
+    fireEvent.focus(text);
+    const p = document.createElement("p");
+    const em = document.createElement("em");
+    em.textContent = "əlavə";
+    p.append("- yeni ", em, " sətir");
+    text.append(p);
+    fireEvent.input(text);
+    expect(screen.getByText(tdoc.sheetUnsaved)).toBeTruthy();
+    fireEvent.blur(text);
+    await waitFor(() => { expect(saved).toEqual(["Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. bir\n2. iki\n\n\\- yeni *əlavə* sətir"]); });
+    expect(await screen.findByText(tdoc.sheetSaved)).toBeTruthy();
+    // Leaving again without a change saves nothing.
+    fireEvent.input(text);
+    fireEvent.blur(text);
+    await waitFor(() => { expect(screen.queryByText(tdoc.sheetUnsaved)).toBeNull(); });
+    expect(saved).toHaveLength(1);
   });
 });
