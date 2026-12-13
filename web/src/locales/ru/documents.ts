@@ -59,7 +59,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Запись создана, но водитель не добавлен: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   // Letters (ADR-0111).
-  newLetter: "Создать исходящий документ",
+  newLetter: "Новый исходящий документ",
   newLetterFrom: (name: string) => `Создать исходящий документ — ${name}`,
   letterTitle: "Кому / тема",
   letterTitleHint: "Станет названием записи. Текст письма пишется после открытия записи.",

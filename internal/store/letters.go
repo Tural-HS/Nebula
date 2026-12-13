@@ -73,7 +73,6 @@ func validateLetterTemplate(ctx context.Context, q querier, wsID uuid.UUID, c te
 		"signed_status_ids":  len(in.SignedStatusIDs) > 0,
 		"uploaded_status_id": in.UploadedStatusID != nil,
 		"auto_approve":       in.AutoApprove,
-		"direct_sign":        in.DirectSign,
 		"number_prefix":      strings.TrimSpace(in.NumberPrefix) != "",
 		"register":           in.Register != nil,
 	} {
@@ -84,9 +83,10 @@ func validateLetterTemplate(ctx context.Context, q querier, wsID uuid.UUID, c te
 	if !hasBody(placeholders) {
 		return c, invalid("file", "a letter blank needs a {{body}} paragraph where the letter's text goes")
 	}
-	if signatures > 0 {
-		// Letters are signed by hand (ADR-0111).
-		return c, invalid("file", "a letter blank cannot hold signature images (%s): letters are signed by hand", doctemplate.SignatureMarker)
+	if signatures > 0 && !in.DirectSign {
+		// Letters are signed by hand (ADR-0111) unless an admin turns on
+		// direct signing for the letterhead (ADR-0113).
+		return c, invalid("file", "a letter blank holds signature images (%s) only with direct signing turned on", doctemplate.SignatureMarker)
 	}
 	rest := slices.DeleteFunc(slices.Clone(placeholders), func(p doctemplate.Placeholder) bool { return p.Name == doctemplate.BodyPlaceholder })
 	if err := checkPlaceholders(ctx, q, wsID, rest); err != nil {

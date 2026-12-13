@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
-import { documentHoldersQuery } from "../api/documents";
+import { documentHoldersQuery, useLetterBlanks } from "../api/documents";
 import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
@@ -134,6 +134,16 @@ export function ItemsPage() {
     for (const it of used) for (const st of it.statuses) if (!seen.has(st.id)) seen.set(st.id, st);
     return [...seen.values()];
   }, [types.data, projectCounts.data]);
+  // A project with a letter blank (the letter register, ADR-0111) gets one
+  // create button per item type instead of "+ New": the blank's types make
+  // letters, the others open the form with their type chosen (ADR-0114).
+  const letterBlanks = useLetterBlanks(ws, project, canEdit);
+  const typeButtons = useMemo(() => {
+    const letterTypes = new Set((letterBlanks.data?.blanks ?? []).map((b) => b.type_key));
+    if (letterTypes.size === 0) return null;
+    return typesInUse(types.data ?? [], projectCounts.data?.by_status).filter((ty) => !letterTypes.has(ty.key));
+  }, [letterBlanks.data, types.data, projectCounts.data]);
+  const [createType, setCreateType] = useState<string | undefined>(undefined);
   const rules = useProjectRules(ws, project);
   // Year tabs (ADR-0075): ?year=N shows that year of the linked periods.
   const periodsConfig = rules.data?.periods ?? null;
@@ -581,8 +591,13 @@ export function ItemsPage() {
             ))
           )}
           {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
-          {canEdit && !addRow && (
-            <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreating(true); }}>
+          {canEdit && typeButtons?.map((ty) => (
+            <Button key={ty.key} variant="primary" onClick={() => { setCreateType(ty.key); setCreating(true); }}>
+              {t.newOfType(ty.name)}
+            </Button>
+          ))}
+          {canEdit && !addRow && !typeButtons && (
+            <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreateType(undefined); setCreating(true); }}>
               {compact ? <span aria-hidden className="text-lg leading-none">+</span> : t.newItem}
             </Button>
           )}
@@ -824,12 +839,13 @@ export function ItemsPage() {
         </Suspense>
       )}
       <CreateItemDialog
+        key={createType ?? ""}
         ws={ws}
         project={project}
         open={creating}
         onClose={() => { setCreating(false); }}
         onCreated={(it) => { setParam("item", String(it.number)); }}
-        defaultType={mainTypeKeyOf}
+        defaultType={createType ?? mainTypeKeyOf}
         withDue={usesDueDates(all)}
       />
     </Layout>

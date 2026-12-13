@@ -1246,7 +1246,8 @@ func (s *Store) PrepareRender(ctx context.Context, wsID, projectID uuid.UUID, nu
 		var templateID uuid.UUID
 		err = tx.QueryRow(ctx, `SELECT template_id FROM document_issues WHERE item_id = $1`, item.ID).Scan(&templateID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			// A letter of a letterhead (ADR-0111): never signed.
+			// A letter of a letterhead (ADR-0111): signed only, and always,
+			// when its letterhead signs directly (ADR-0113).
 			lt, err := letterTemplateFor(ctx, tx, wsID, item.ID)
 			if err != nil {
 				return err
@@ -1254,10 +1255,11 @@ func (s *Store) PrepareRender(ctx context.Context, wsID, projectID uuid.UUID, nu
 			if lt == nil {
 				return invalid("number", "the item is not an issued document")
 			}
-			if signed {
+			if signed && !lt.DirectSign {
 				return &ConflictError{Code: "signing_not_allowed", Message: "letters are signed by hand"}
 			}
 			job, err = letterJob(ctx, tx, wsID, *lt, item)
+			job.Signed = lt.DirectSign
 			return err
 		}
 		if err != nil {
@@ -1336,7 +1338,17 @@ func (s *Store) AttachRendered(ctx context.Context, p AttachRenderedParams) (Att
 		if version != p.Job.Version {
 			return &ConflictError{Code: "version_conflict", Message: "the item changed while the document was being made; try again"}
 		}
-		if p.Job.Signed {
+		if p.Job.Signed && p.Job.Letter {
+			// A signed letter (ADR-0113): its letterhead must still sign directly.
+			var direct bool
+			if err := tx.QueryRow(ctx, `SELECT direct_sign AND archived_at IS NULL FROM document_templates WHERE id = $1`,
+				p.Job.Template.ID).Scan(&direct); err != nil {
+				return err
+			}
+			if !direct {
+				return &ConflictError{Code: "signing_not_allowed", Message: "letters are signed by hand"}
+			}
+		} else if p.Job.Signed {
 			ok, why, err := signedAllowed(ctx, tx, p.Job.Template, itemID, statusID)
 			if err != nil {
 				return err

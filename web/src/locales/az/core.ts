@@ -91,6 +91,7 @@ export const t = {
   confirmDelete: "Bu tapşırığı silmək istədiyinizə əminsiniz?",
   deleteItemTitle: (key: string) => `${key} silinsin?`,
   deleteItemBody: "Tapşırıq, şərhləri və faylları silinəcək. Bunu geri qaytarmaq olmaz.",
+  deleteStrictBody: "Sənəd silinəcək və yalnız adminlər onu görəcək. Nömrəsi növbəti sənədə veriləcək. Silmək yalnız sənədin yaradıldığı gün mümkündür.",
   deleteItemAction: (key: string) => `${key} sil`,
 
   conflict: "Bu tapşırığı başqası dəyişdi. Ən son versiya yükləndi, yenidən cəhd edin.",

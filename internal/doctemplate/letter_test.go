@@ -44,7 +44,7 @@ func TestRenderLetter(t *testing.T) {
 		t.Fatal("HasBody = false")
 	}
 	val := values(map[string]string{"doc_number": "105", "title": "{{body}} <b>"})
-	out, err := tpl.RenderLetter(val, ParseMarkdown("Salam <&> {{field.x}}\nsətir\tvə\n\n- **bənd**"))
+	out, err := tpl.RenderLetter(val, ParseMarkdown("Salam <&> {{field.x}}\nsətir\tvə\n\n- **bənd**"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRenderLetter(t *testing.T) {
 	}
 
 	// An empty letter is one empty paragraph in the body's place.
-	out, err = tpl.RenderLetter(val, nil)
+	out, err = tpl.RenderLetter(val, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestRenderLetter(t *testing.T) {
 		t.Fatalf("empty letter:\n%s", doc)
 	}
 	// The other placeholders still need values.
-	if _, err := tpl.RenderLetter(values(map[string]string{"title": "x"}), nil); err == nil {
+	if _, err := tpl.RenderLetter(values(map[string]string{"title": "x"}), nil, false); err == nil {
 		t.Fatal("missing doc_number rendered")
 	}
 }
@@ -90,7 +90,7 @@ func TestRenderLetterSectionBreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := tpl.RenderLetter(values(nil), ParseMarkdown("a\n\nb"))
+	out, err := tpl.RenderLetter(values(nil), ParseMarkdown("a\n\nb"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestParseRefusesMisplacedBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tpl.RenderLetter(values(map[string]string{"title": "x"}), nil); err == nil {
+	if _, err := tpl.RenderLetter(values(map[string]string{"title": "x"}), nil, false); err == nil {
 		t.Fatal("a template without {{body}} rendered as a letter")
 	}
 }

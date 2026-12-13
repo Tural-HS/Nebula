@@ -574,7 +574,7 @@ func (a *api) fillDocument(ctx context.Context, wsID, projectID uuid.UUID, numbe
 	}
 	var out []byte
 	if job.Letter {
-		out, err = tpl.RenderLetter(job.Value, job.Body)
+		out, err = tpl.RenderLetter(job.Value, job.Body, job.Signed)
 	} else {
 		out, err = tpl.Render(job.Value, signed)
 	}
