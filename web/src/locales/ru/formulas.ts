@@ -5,7 +5,7 @@ import { plural } from "../../i18n/plural";
 export const tf = {
   expression: "Формула",
   expressionHint: "Ключи полей, числа и функции: amount - paid, round(amount * 0.18, 2), due - today()",
-  help: "Функции: if, round, min, max, abs, coalesce, today, days, workdays, date. Срок задачи: @due_date. Пустое значение даёт пустой результат; чтобы считать его нулём, используйте coalesce(paid, 0).",
+  help: "Функции: if, round, min, max, abs, coalesce, today, days, workdays, date. Срок задачи: @due_date. Число неотменённых подзадач, видимых только в карточке (например, водителей): @card_children. Пустое значение даёт пустой результат; чтобы считать его нулём, используйте coalesce(paid, 0).",
   helpTitle: "Функции",
   scale: "Знаков после запятой",
   sampleItem: "Пример задачи",
