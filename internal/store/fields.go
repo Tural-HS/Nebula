@@ -561,6 +561,21 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 					return invalid("next_number", "must be greater than the highest number in use by an item that is not cancelled (%d)", int64(*top))
 				}
 				next.NextNumber = &n
+				// A restarted counter hands out every number from n on in
+				// order, so freed numbers at or above n leave the pool:
+				// otherwise a freed 104 would come before 102 (ADR-0117).
+				var dropped []int64
+				rows, err := tx.Query(ctx, `DELETE FROM field_number_pool WHERE field_id = $1 AND number >= $2 RETURNING number`, cur.ID, n)
+				if err != nil {
+					return err
+				}
+				if dropped, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+					return err
+				}
+				if len(dropped) > 0 {
+					slices.Sort(dropped)
+					changes["number_pool_dropped"] = dropped
+				}
 			}
 			if !equalPtr(cur.NextNumber, next.NextNumber) {
 				changes["next_number"] = diff(cur.NextNumber, next.NextNumber)
