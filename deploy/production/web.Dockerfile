@@ -16,7 +16,7 @@ RUN npm run build && rm -f dist/config.json && find dist -name '*.map' -delete
 # (CVE-2026-116591, zstd DoS) and golang.org/x/net v0.60.0 (CVE-2026-78661, html DoS), and no Caddy
 # release has the fixes yet. Drop this stage, and the COPY of /caddy below, once a caddy image ships
 # compress >= 1.20.2 and x/net >= 0.62.0.
-FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS caddy
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS caddy
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7 \
