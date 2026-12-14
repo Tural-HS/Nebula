@@ -1,8 +1,9 @@
 import { createContext, use } from "react";
 
 /** success: a saved change; info: something that happened elsewhere (an
- * incoming notification, with a chime); error: a failure. */
-export type Kind = "success" | "info" | "error";
+ * incoming notification, with a chime); request: a colleague's request
+ * (ADR-0119, its own look and sound); error: a failure. */
+export type Kind = "success" | "info" | "request" | "error";
 
 /** An optional button in a success toast, e.g. "Geri qaytar" after a one-click edit. */
 export interface ToastAction {

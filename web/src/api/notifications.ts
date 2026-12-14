@@ -28,7 +28,12 @@ export type NotificationKind =
   // Dates announced ahead of time, e.g. KASKO end dates (ADR-0069)
   | "date_reminder"
   // A document approved automatically and ready to download (ADR-0097)
-  | "document_ready";
+  | "document_ready"
+  // Member requests (ADR-0119): a new one to its recipient; a reply or
+  // "done" to its sender. These have no item.
+  | "request"
+  | "request_replied"
+  | "request_done";
 
 /** One entry of GET /me/notifications; item key and title are current. */
 export interface AppNotification {
@@ -44,6 +49,9 @@ export interface AppNotification {
   item_title: string;
   actor_id: string | null;
   actor_name: string | null;
+  /** Member requests (ADR-0119): the request, and the start of its text; item fields are empty. */
+  request_id?: string | null;
+  request_excerpt?: string;
 }
 
 export interface NotificationPage {
