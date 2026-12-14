@@ -3,7 +3,7 @@
 export const tf = {
   expression: "Düstur",
   expressionHint: "Sahə açarları, rəqəmlər və funksiyalar: amount - paid, round(amount * 0.18, 2), due - today()",
-  help: "Funksiyalar: if, round, min, max, abs, coalesce, today, days, workdays, date. Tapşırığın son tarixi: @due_date. Boş dəyər boş nəticə verir; coalesce(paid, 0) ilə 0 kimi götürün.",
+  help: "Funksiyalar: if, round, min, max, abs, coalesce, today, days, workdays, date. Tapşırığın son tarixi: @due_date. Yalnız kartda görünən alt qeydlərin (məs. sürücülərin) ləğv olunmamışlarının sayı: @card_children. Boş dəyər boş nəticə verir; coalesce(paid, 0) ilə 0 kimi götürün.",
   helpTitle: "Funksiyalar",
   scale: "Onluq rəqəmlər",
   sampleItem: "Nümunə tapşırıq",

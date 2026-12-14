@@ -41,6 +41,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Sənədin təsdiqsiz imzalanması (şablonda `direct_sign`) və dialoqların fona kliklə bağlanması: [ADR-0103](docs/adr/0103-document-direct-sign.md)
 - Təqvim kartında "bəli/xeyr" sahəsi yaşıl nişan kimi (`card_badge`) və işarələnmə tarixi audit hadisələrindən (`ticked_on`): [ADR-0105](docs/adr/0105-card-badges.md)
 - Gedən məktub blankın üzərində yazılır (pdf.js ilə çəkilmiş vərəq, Markdown `description`-da qalır): [ADR-0115](docs/adr/0115-letter-on-the-sheet.md)
+- REY-də "Sürücülər" sütunu: müştərinin aktiv sürücülərinin sayı avtomatik (`@card_children`): [ADR-0118](docs/adr/0118-driver-count-column.md)
 - "Tələblərim"-dən iş yoldaşına tələb (iki nəfərlik, fərqli bildiriş və səs, alana dərhal mail): [ADR-0119](docs/adr/0119-member-requests.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 

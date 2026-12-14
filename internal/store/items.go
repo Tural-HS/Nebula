@@ -161,7 +161,8 @@ func createItemTx(ctx context.Context, tx pgx.Tx, p CreateItemParams, extra map[
 	if err != nil {
 		return Item{}, err
 	}
-	if prep.fields, err = cache.withFormulas(ctx, tx, prep.fields, prep.due); err != nil {
+	// A new item has no children yet; a new subtask has no count (ADR-0118).
+	if prep.fields, err = cache.withFormulas(ctx, tx, formulaItem{subtask: p.ParentNumber != nil}, prep.fields, prep.due); err != nil {
 		return Item{}, err
 	}
 	if err := takeAutoNumbers(ctx, tx, p.WorkspaceID, prep.typ.ID, prep.fields, p.presetNumbers); err != nil {
@@ -205,6 +206,10 @@ func createItemTx(ctx context.Context, tx pgx.Tx, p CreateItemParams, extra map[
 		if _, err := tx.Exec(ctx, `UPDATE items SET parent_id = $1 WHERE id = $2`, *parentID, id); err != nil {
 			return Item{}, parentError(err)
 		}
+	}
+	// The parent's count of card-only children (ADR-0118).
+	if err := refreshFormulaParents(ctx, tx, p.WorkspaceID, cache.formulas, parentID); err != nil {
+		return Item{}, err
 	}
 	// SLA clock (ADR-0045), when the project has a policy.
 	var hasPolicy bool
@@ -805,7 +810,7 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 		if err != nil {
 			return err
 		}
-		computed, err := formulas.apply(ctx, tx, newFields, newDue)
+		computed, err := formulas.apply(ctx, tx, formulaItem{id: id, subtask: newParent != nil}, newFields, newDue)
 		if err != nil {
 			return err
 		}
@@ -836,6 +841,14 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 				assignee_id = $4, fields = $5, due_date = $6::date, parent_id = $8, version = version + 1 WHERE id = $7`,
 				newTitle, newDesc, newStatus, newAssignee, newFields, newDue, id, newParent); err != nil {
 				return parentError(err)
+			}
+			// A subtask that is cancelled, restored or moved changes its
+			// parents' count of card-only children (ADR-0118).
+			_, moved := changes["parent"]
+			if _, status := changes["status_id"]; status || moved {
+				if err := refreshFormulaParents(ctx, tx, p.WorkspaceID, formulas, curParent, newParent); err != nil {
+					return err
+				}
 			}
 		}
 		item, err = scanItem(tx.QueryRow(ctx, itemSelect+` WHERE i.id = $1`, id))
@@ -912,10 +925,11 @@ func (s *Store) DeleteItem(ctx context.Context, wsID, projectID uuid.UUID, numbe
 // edits, so a stale selection never deletes something changed meanwhile).
 func deleteItemTx(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, number int64, version *int, actorID uuid.UUID, extra map[string]any) error {
 	var id uuid.UUID
+	var parent *uuid.UUID
 	var cur int
-	err := tx.QueryRow(ctx, `SELECT id, version FROM items
+	err := tx.QueryRow(ctx, `SELECT id, version, parent_id FROM items
 		WHERE workspace_id = $1 AND project_id = $2 AND number = $3 AND deleted_at IS NULL
-		FOR UPDATE`, wsID, projectID, number).Scan(&id, &cur)
+		FOR UPDATE`, wsID, projectID, number).Scan(&id, &cur, &parent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -937,6 +951,9 @@ func deleteItemTx(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, num
 		return &ConflictError{Code: "approval_pending", Message: "this item is waiting for approval; cancel the request before deleting it"}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE items SET deleted_at = now(), version = version + 1 WHERE id = $1`, id); err != nil {
+		return err
+	}
+	if err := refreshFormulaParents(ctx, tx, wsID, nil, parent); err != nil { // ADR-0118
 		return err
 	}
 	if err := appendEvent(ctx, tx, wsID, actorID, "item", id, "item.deleted", extra); err != nil {

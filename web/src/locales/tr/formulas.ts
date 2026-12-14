@@ -4,7 +4,7 @@ import type { Messages } from "../../i18n/locale";
 export const tf = {
   expression: "Formül",
   expressionHint: "Alan anahtarları, sayılar ve fonksiyonlar: amount - paid, round(amount * 0.18, 2), due - today()",
-  help: "Fonksiyonlar: if, round, min, max, abs, coalesce, today, days, workdays, date. Görevin bitiş tarihi: @due_date. Boş değer boş sonuç verir; 0 saymak için coalesce(paid, 0) kullanın.",
+  help: "Fonksiyonlar: if, round, min, max, abs, coalesce, today, days, workdays, date. Görevin bitiş tarihi: @due_date. Yalnızca kartta görünen, iptal edilmemiş alt kayıtların (örn. sürücülerin) sayısı: @card_children. Boş değer boş sonuç verir; 0 saymak için coalesce(paid, 0) kullanın.",
   helpTitle: "Fonksiyonlar",
   scale: "Ondalık basamak",
   sampleItem: "Örnek görev",
