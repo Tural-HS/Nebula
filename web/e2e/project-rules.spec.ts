@@ -151,3 +151,30 @@ test("admins add a date reminder and month-scoped counters; the report panel set
   expect(rules.report).toEqual(before.report);
   await alice.dispose();
 });
+
+test("admins add a due date reminder in working days next to a date reminder (ADR-0124)", async ({ page }) => {
+  const alice = await apiAs("alice");
+  const before = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as { reminders: { field: string }[] };
+  await page.goto(`/w/${seed.ws}/p/QA/settings`);
+  const section = page.getByRole("region", { name: /Tamamlanma və gecikmə qaydaları/ });
+  await expect(section.getByText(/«İş günü əvvəl» iş təqvimini sayır/)).toBeVisible();
+  await section.getByRole("button", { name: "+ Xatırlatma əlavə et" }).click();
+  const row = before.reminders.length;
+  await section.getByLabel("Tarix sahəsi").nth(row).selectOption({ label: "Son tarix (ödəniş günü)" });
+  await section.getByLabel("Gün", { exact: true }).nth(row).fill("2");
+  await section.getByLabel("Vahid").nth(row).selectOption({ label: "iş günü əvvəl" });
+  // A due date reminder has no renewal status: the cycle moves the date.
+  await expect(section.getByLabel("Status sahəsi")).toHaveCount(row);
+  await section.getByRole("button", { name: "Yadda saxla" }).click();
+  await expect(page.getByText("Qaydalar yadda saxlanıldı")).toBeVisible();
+
+  const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as { reminders: { field: string; days: number; workdays?: boolean }[] };
+  expect(rules.reminders).toHaveLength(row + 1);
+  expect(rules.reminders[row]).toEqual({ field: "due_date", days: 2, workdays: true });
+  expect(rules.reminders.slice(0, row)).toEqual(before.reminders);
+  // Reloaded, the form shows the saved rule and nothing to save.
+  await page.reload();
+  await expect(section.getByLabel("Vahid").nth(row)).toHaveValue("workdays");
+  await expect(section.getByLabel("Tarix sahəsi").nth(row)).toHaveValue("due_date");
+  await alice.dispose();
+});
