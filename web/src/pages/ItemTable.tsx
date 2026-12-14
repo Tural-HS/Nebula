@@ -200,7 +200,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   density?: Density;
   /** Header drag and drop (admins, mouse only): move `col` before or after `target`. */
   onReorder?: ((col: string, target: string, after: boolean) => void) | undefined;
-  /** A row's own action, shown at the end of its title cell (ADR-0116: "Sil" in a strict project). */
+  /**
+   * A row's own action, shown at the end of its title cell only where rows
+   * cannot be selected (phones, touch): on a desktop the bulk bar has it
+   * (ADR-0116, ADR-0123: "Sil" in a strict project).
+   */
   rowAction?: ((it: Item) => ReactNode) | undefined;
 }) {
   const compact = useCompact();
@@ -678,7 +682,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                             <button type="button" data-row={row.index} className="flex w-full min-w-0 flex-1 text-left hover:underline" onClick={() => { onOpen(it.number); }}>
                               {lateCell(it, c, cell(it, c))}
                             </button>
-                            {rowAction?.(it)}
+                            {!select && rowAction?.(it)}
                           </span>
                         ) : over !== undefined ? (
                           over

@@ -104,6 +104,35 @@ test.describe("bulk and inline editing", () => {
     expect((await alice.get(`workspaces/${seed.ws}/projects/QA/items/3`)).status()).toBe(404);
   });
 
+  test("strict project: tick rows, one Sil above the table, each refused row says why (ADR-0123)", async ({ page }) => {
+    expect((await alice.patch(`workspaces/${seed.ws}/projects/QA`, { data: { strict_cancel: true } })).status()).toBe(200);
+    await page.goto(seed.url);
+    // On a desktop the rows carry no "Sil" of their own any more.
+    await expect(page.getByRole("button", { name: "QA-1 sil", exact: true })).toHaveCount(0);
+    for (const n of [1, 2, 3]) await page.getByRole("checkbox", { name: `QA-${String(n)} seç` }).check();
+    // Someone else edits QA-2 meanwhile: its own request is refused, the others go through.
+    const two = await get(alice, seed.ws, 2);
+    expect((await alice.patch(`workspaces/${seed.ws}/projects/QA/items/2`, { data: { version: two.version, title: "Başqası dəyişdi" } })).status()).toBe(200);
+
+    const bar = page.getByRole("toolbar", { name: "Seçilmiş tapşırıqlar üçün əməliyyatlar" });
+    await bar.getByRole("button", { name: "Sil", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "3 qeyd silinsin?" });
+    await expect(confirm).toContainText("Silinənlər arxivi");
+    await confirm.getByRole("button", { name: "3 qeydi sil", exact: true }).click();
+
+    const failed = page.getByRole("dialog", { name: "Bəzi qeydlər silinmədi" });
+    await expect(failed).toContainText("2 qeyd silindi, 1 qeyd silinmədi");
+    await expect(failed.getByTestId("strict-errors")).toContainText("QA-2");
+    await expect(failed.getByTestId("strict-errors")).not.toContainText("QA-1");
+    for (const n of [1, 3]) await expect.poll(async () => (await get(alice, seed.ws, n)).status.name).toBe("Canceled");
+    expect((await get(alice, seed.ws, 2)).status.name).toBe("To Do");
+    await failed.getByRole("button", { name: "Bağla" }).click();
+
+    // The removed rows leave the list; the refused one stays ticked for another try.
+    await expect(page.getByRole("row").filter({ hasText: "QA-" })).toHaveCount(2);
+    await expect(bar.getByRole("status")).toHaveText("1 seçilib");
+  });
+
   test("inline edit: status and due date in place, Escape cancels", async ({ page }) => {
     await page.goto(seed.url + "?cols=key,title,status,assignee,due_date");
     const row = page.getByRole("row").filter({ hasText: "QA-1" });

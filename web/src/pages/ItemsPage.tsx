@@ -47,6 +47,7 @@ import { ExportMenu } from "./ExportMenu";
 import { FilterChips, QueueStrip } from "./ListTools";
 import { filterChips } from "../lib/filterChips";
 import { itemSaveErrorText } from "../lib/approvals";
+import { removeTarget } from "../lib/strictRemove";
 import { tlg } from "../i18n-ledger";
 
 // The board (drag and drop) and the item panel (comments, activity) load on
@@ -145,13 +146,13 @@ export function ItemsPage() {
     return typesInUse(types.data ?? [], projectCounts.data?.by_status).filter((ty) => !letterTypes.has(ty.key));
   }, [letterBlanks.data, types.data, projectCounts.data]);
   const [createType, setCreateType] = useState<string | undefined>(undefined);
-  // A strict project (ADR-0110) removes an item with a red "Sil" on its row,
-  // only on the day it was created; it moves to the hidden cancelled status
-  // (ADR-0114, ADR-0116). The server enforces the day; the row only offers it.
+  // A strict project (ADR-0110) removes items with a red "Sil" in the bulk
+  // bar above the table (ADR-0123): tick the rows, "Sil", confirm. Only items
+  // created today move to the hidden cancelled status (ADR-0114). The server
+  // enforces the day; the page only offers it. Phones and touch screens have
+  // no row selection, so there the row keeps its own "Sil" (ADR-0116).
   const updateItem = useUpdateItem(ws, project);
   const [removing, setRemoving] = useState<Item | null>(null);
-  const strictRemoveStatus = (it: Item) =>
-    types.data?.find((ty) => ty.id === it.type.id)?.statuses.find((st) => st.category === "canceled");
   const rules = useProjectRules(ws, project);
   // Year tabs (ADR-0075): ?year=N shows that year of the linked periods.
   const periodsConfig = rules.data?.periods ?? null;
@@ -300,9 +301,12 @@ export function ItemsPage() {
   const today = todayIn(workspace.data?.timezone);
   // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
-  const strictRow = projectData?.strict_cancel && canEdit
+  const strictRemove = projectData?.strict_cancel && canEdit && !archiveView
+    ? (it: Item) => removeTarget(it, types.data, workspace.data?.timezone, today)
+    : undefined;
+  const strictRow = strictRemove
     ? (it: Item) =>
-        it.status.category !== "canceled" && todayIn(workspace.data?.timezone, new Date(it.created_at)) === today && strictRemoveStatus(it) ? (
+        strictRemove(it) ? (
           <Button variant="danger" className="h-7 shrink-0 px-2 text-xs" aria-label={t.deleteItemAction(it.key)}
             onClick={(e) => { e.stopPropagation(); setRemoving(it); }}>
             {t.delete}
@@ -723,6 +727,7 @@ export function ItemsPage() {
             fields={fields}
             isAdmin={isAdmin}
             strict={projectData?.strict_cancel ?? false}
+            strictRemove={strictRemove}
             onClear={() => { setSelected(new Set()); }}
           />
         )}
@@ -872,7 +877,7 @@ export function ItemsPage() {
             disabled={updateItem.isPending}
             onClick={() => {
               const it = removing;
-              const target = it ? strictRemoveStatus(it) : undefined;
+              const target = it && strictRemove ? strictRemove(it) : undefined;
               if (!it || !target) return;
               updateItem.mutate({ n: it.number, patch: { version: it.version, status_id: target.id } }, {
                 onSuccess: () => { setRemoving(null); toast("success", t.deleted); },

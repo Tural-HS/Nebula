@@ -283,9 +283,10 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const boundFields = [...(type?.fields ?? [])].sort((a, b) => a.position - b.position);
   const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
   const memberMap = new Map((members.data ?? []).map((m) => [m.user_id, m]));
-  // A strict project removes an item only with the red "Sil" on its table
-  // row, which moves it to the hidden cancelled status on its first day
-  // (ADR-0114, ADR-0116); the status menu never offers that status.
+  // A strict project removes items only with the red "Sil" above the table
+  // (the bulk bar; a row's own on phones), which moves them to the hidden
+  // cancelled status on their first day (ADR-0114, ADR-0116, ADR-0123); the
+  // status menu never offers that status.
   const statusOptions = [item.status, ...(transitions.data ?? []).filter((s) => !strict || s.category !== "canceled")];
   // While approval is pending the content approvers sign off on is frozen.
   const locked = isLocked(item);

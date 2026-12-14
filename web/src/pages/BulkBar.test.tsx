@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+// Strict "Sil" in the bulk bar (ADR-0123): tick rows, "Sil", confirm; each
+// item is removed with its own PATCH and a refused one is listed with why.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Item, Status } from "../api/types";
+import { ToastProvider } from "../components/toast";
+import { t } from "../i18n";
+import { tc } from "../i18n-calendar";
+import { BulkBar } from "./BulkBar";
+
+const open: Status = { id: "s-open", name: "Hazırlanır", category: "todo" };
+const gone: Status = { id: "s-gone", name: "Silindi", category: "canceled" };
+
+const item = (n: number, today = true): Item => ({
+  id: `i${String(n)}`, key: `ETB-${String(n)}`, number: n, project_id: "p", type: { id: "t1", key: "doc", name: "Sənəd" },
+  status: open, title: `Sənəd ${String(n)}`, description: null, assignee_id: null, reporter_id: null, fields: {}, due_date: null,
+  overdue: false, version: 10 + n, created_at: today ? "2026-12-14T08:00:00Z" : "2026-12-01T08:00:00Z", updated_at: "2026-12-14T08:00:00Z",
+});
+const strictRemove = (it: Item) => (it.created_at.startsWith("2026-12-14") ? gone : undefined);
+
+let patches: { url: string; body: unknown }[] = [];
+let refuse = new Set<number>();
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+beforeEach(() => {
+  patches = [];
+  refuse = new Set();
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.open = false; };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === "PATCH") {
+        patches.push({ url, body: JSON.parse(init.body as string) as unknown });
+        const n = Number(url.split("/").pop());
+        if (refuse.has(n)) return Promise.resolve(json({ error: { code: "cancel_document_first", message: "entry belongs to a document" } }, 409));
+        return Promise.resolve(json({ ...item(n), status: gone }));
+      }
+      return Promise.resolve(json({}));
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function setup(selected: Item[], onClear = vi.fn()) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <ToastProvider>
+        <BulkBar ws="fintez" project="ETB" projectKey="ETB" selected={selected} statuses={[open, gone]} assignable={[]}
+          fields={new Map()} isAdmin={false} strict strictRemove={strictRemove} onClear={onClear} />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return onClear;
+}
+
+describe("BulkBar strict Sil", () => {
+  it("removes every offered row with its own PATCH, names the skipped ones, and clears the selection", async () => {
+    const onClear = setup([item(1), item(2), item(3, false)]);
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: t.delete }));
+    const dialog = await screen.findByRole("dialog", { name: tc.strictDeleteTitle(2) });
+    expect(within(dialog).getByText(tc.strictDeleteSkipped(1))).toBeTruthy();
+    expect(within(dialog).getByTestId("strict-skipped").textContent).toBe("ETB-3");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: tc.strictDeleteAction(2) }));
+    await waitFor(() => { expect(onClear).toHaveBeenCalled(); });
+    expect(patches).toEqual([
+      { url: "/api/v1/workspaces/fintez/projects/ETB/items/1", body: { version: 11, status_id: "s-gone" } },
+      { url: "/api/v1/workspaces/fintez/projects/ETB/items/2", body: { version: 12, status_id: "s-gone" } },
+    ]);
+    expect(await screen.findByText(tc.strictDeleted(2))).toBeTruthy();
+  });
+
+  it("keeps going past a refused row and lists it with the reason; the selection stays", async () => {
+    refuse = new Set([1]);
+    const onClear = setup([item(1), item(2)]);
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: t.delete }));
+    const dialog = await screen.findByRole("dialog", { name: tc.strictDeleteTitle(2) });
+    fireEvent.click(within(dialog).getByRole("button", { name: tc.strictDeleteAction(2) }));
+
+    const failed = await screen.findByRole("dialog", { name: tc.strictDeleteFailedTitle });
+    expect(within(failed).getByText(tc.strictDeleteFailed(1, 1))).toBeTruthy();
+    const errors = within(failed).getByTestId("strict-errors");
+    expect(errors.textContent).toContain("ETB-1");
+    expect(errors.textContent).not.toContain("ETB-2");
+    expect(patches).toHaveLength(2);
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing to confirm when no selected row can be removed", async () => {
+    setup([item(3, false)]);
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: t.delete }));
+    expect(await screen.findByText(tc.strictDeleteNone)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tc.strictDeleteAction(1) })).toBeNull();
+    expect(patches).toHaveLength(0);
+  });
+});
