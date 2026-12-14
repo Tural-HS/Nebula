@@ -103,6 +103,7 @@ function actionSummary(a: RuleAction, ctx: Ctx, fieldName: (key: string) => stri
   if (a.type === "copy_fields" || a.type === "create_linked") {
     return `${label} (${copySummary(a.project, a.type === "create_linked" ? [a.key ?? ""] : a.fields, fieldName)})`;
   }
+  if (a.type === "delete_linked") return `${label} (${a.project ?? ""})`;
   if (a.type === "issue_document") {
     const name = ctx.templates.find((x) => x.id === a.template_id)?.name ?? "?";
     return `${label} (${name}${a.approve ? ", " + ta.issueAutoApproved : ""})`;
@@ -194,7 +195,12 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         case "copy_fields":
           return { type: "copy_fields", project: a.project, match: a.match, fields: a.fields.filter((k) => k !== a.match), ...(a.create ? { create: true } : {}) };
         case "create_linked":
-          return { type: "create_linked", project: a.project, key: a.key, value: fieldValue(fieldByKey.get(a.key), a.text), fields: a.fields.filter((k) => k !== a.key) };
+          // Without a fixed field (ADR-0120): one live linked item in the project.
+          return a.key
+            ? { type: "create_linked", project: a.project, key: a.key, value: fieldValue(fieldByKey.get(a.key), a.text), fields: a.fields.filter((k) => k !== a.key) }
+            : { type: "create_linked", project: a.project, fields: a.fields };
+        case "delete_linked":
+          return { type: "delete_linked", project: a.project };
         case "issue_document":
           return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}), ...(a.start_on ? { start_on: a.start_on } : {}), ...(a.start_from ? { start_from: a.start_from } : {}) };
       }
@@ -307,6 +313,16 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
               )}
               {a.type === "copy_fields" && <CopyFieldsEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "create_linked" && <CreateLinkedEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
+              {a.type === "delete_linked" && (
+                <label className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {ta.copyProject}
+                  <Select value={a.project} className="w-56" onChange={(e) => { setActs(update(acts, i, { project: e.target.value })); }}>
+                    <option value="">—</option>
+                    {ctx.projects.map((p) => <option key={p.key} value={p.key}>{`${p.key} · ${p.name}`}</option>)}
+                  </Select>
+                  <span className="mt-1 block">{ta.deleteLinkedHint}</span>
+                </label>
+              )}
               {a.type === "issue_document" && <IssueDocumentEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "send_email" && (
                 <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
@@ -412,7 +428,7 @@ function CreateLinkedEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onC
         <label className="text-xs text-zinc-500 dark:text-zinc-400">
           {ta.linkedKey}
           <Select value={row.key} className="w-56" onChange={(e) => { onChange({ key: e.target.value, text: "", fields: row.fields.filter((k) => k !== e.target.value) }); }}>
-            <option value="">—</option>
+            <option value="">{ta.linkedKeyNone}</option>
             {ctx.fields.filter((f) => !f.archived && f.type !== "formula" && f.next_number == null).map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
           </Select>
         </label>

@@ -31,6 +31,7 @@ const (
 	ActionCopyFields    = "copy_fields"    // ADR-0056
 	ActionCreateLinked  = "create_linked"  // ADR-0079
 	ActionIssueDocument = "issue_document" // ADR-0097
+	ActionDeleteLinked  = "delete_linked"  // ADR-0120
 )
 
 const (
@@ -66,6 +67,7 @@ type Condition struct {
 //	{"type": "copy_fields", "project": "MAH", "match": "nv_number", "fields": ["balance", "monthly_payment"]}
 //	{"type": "create_linked", "project": "SIG", "key": "policy_kind", "value": "<choice id>", "fields": ["nv_number"]}
 //	{"type": "issue_document", "template_id": "...", "match": "nv_number", "holders": "all", "approve": false}
+//	{"type": "delete_linked", "project": "RSK"}
 type Action struct {
 	Type     string          `json:"type"`
 	StatusID *uuid.UUID      `json:"status_id,omitempty"`
@@ -141,8 +143,8 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 		return err
 	}
 	in.Name = name
-	if in.Trigger != TriggerItemCreated && in.Trigger != TriggerItemUpdated && in.Trigger != TriggerItemOverdue {
-		return invalid("trigger", "must be item.created, item.updated or item.overdue")
+	if in.Trigger != TriggerItemCreated && in.Trigger != TriggerItemUpdated && in.Trigger != TriggerItemOverdue && in.Trigger != TriggerItemLate {
+		return invalid("trigger", "must be item.created, item.updated, item.overdue or item.late")
 	}
 	if in.Conditions == nil {
 		in.Conditions = []Condition{}
@@ -214,6 +216,8 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			dup += ":" + a.Project + ":" + a.Key + ":" + string(a.Value) // one item per kind
 		case ActionIssueDocument:
 			dup = autoIssueDedupe(a) // one per template
+		case ActionDeleteLinked:
+			dup += ":" + a.Project
 		}
 		if a.Type != ActionSendEmail && seen[dup] {
 			return invalid(path, "duplicate %s action", a.Type)
@@ -309,8 +313,12 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			if err := validateIssueDocument(ctx, q, wsID, path, in.Trigger, a); err != nil {
 				return err
 			}
+		case ActionDeleteLinked:
+			if err := validateDeleteLinked(ctx, q, wsID, path, in.Trigger, a); err != nil {
+				return err
+			}
 		default:
-			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked, issue_document")
+			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked, issue_document, delete_linked")
 		}
 	}
 	return nil

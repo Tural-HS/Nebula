@@ -42,6 +42,8 @@ export const tp = {
     completeHint: "An item cannot be completed until all are ticked, nor reopened while all are ticked (admins included). The monthly cycle and automations are not affected.",
     late: "Overdue-coloured fields",
     lateHint: "These cells (and the title) of an overdue item take the colour of its days late in the table.",
+    grace: "Late grace (days)",
+    graceHint: (d: number) => `Unpaid for this many days after the due date, the risk does not change. Past the grace, lateness counts from the due date. Empty: ${String(d)}.`,
     noFields: "No suitable fields.",
     saved: "Rules saved",
     saveLabel: "Save",

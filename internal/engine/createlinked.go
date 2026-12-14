@@ -34,3 +34,24 @@ func (e *Engine) createLinked(ctx context.Context, log *slog.Logger, wsID uuid.U
 	}
 	return nil
 }
+
+// deleteLinked runs one delete_linked action (ADR-0120). Items that refuse
+// deletion are logged; a retried job finds nothing left to delete.
+func (e *Engine) deleteLinked(ctx context.Context, log *slog.Logger, wsID uuid.UUID, src store.Item, a store.Action) error {
+	log = log.With("action", store.ActionDeleteLinked, "target_project", a.Project)
+	deleted, skipped, err := e.Store.DeleteLinkedItems(ctx, wsID, src.ID, a.Project)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		log.Warn("delete_linked target project or source is gone")
+		return nil
+	case err != nil:
+		return err
+	}
+	if len(deleted) > 0 {
+		log.Info("delete_linked deleted linked items", "targets", deleted)
+	}
+	if len(skipped) > 0 {
+		log.Warn("delete_linked could not delete linked items", "targets", skipped)
+	}
+	return nil
+}

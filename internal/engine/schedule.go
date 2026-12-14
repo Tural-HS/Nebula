@@ -38,6 +38,22 @@ func (e *Engine) Tick(ctx context.Context) {
 			break
 		}
 	}
+	// Late past the grace (ADR-0120), after the overdue scan of this tick.
+	for range 10 {
+		n, err := e.Store.EmitLate(ctx, overdueBatch)
+		if err != nil {
+			if ctx.Err() == nil {
+				e.Logger.Error("late scan", "error", err)
+			}
+			return
+		}
+		if n > 0 {
+			e.Logger.Info("items became late past the grace", "count", n)
+		}
+		if n < overdueBatch {
+			break
+		}
+	}
 	// Recurring items first: a new item due today should be in today's digest.
 	if n, err := e.Store.EmitRecurrences(ctx, recurrenceBatch); err != nil {
 		if ctx.Err() == nil {

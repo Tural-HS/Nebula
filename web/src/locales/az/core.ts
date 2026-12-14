@@ -128,6 +128,7 @@ export const t = {
     changedAssignee: "icraçını dəyişdi",
     changedDue: "son tarixi dəyişdi",
     overdue: (days: number) => `son tarixi keçdi (${String(days)} gün gecikir)`,
+    late: (days: number, grace: number) => `${String(grace)} günlük güzəşt bitdi (${String(days)} gün gecikir)`,
     changedField: (name: string) => `"${name}" sahəsini dəyişdi`,
     other: (action: string) => action,
   },

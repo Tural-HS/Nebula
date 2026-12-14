@@ -1,6 +1,6 @@
 # ADR-0102: Kumulyativ risk — ödəniş gecikmə tarixçəsini silmir
 
-- Status: Qəbul edilib
+- Status: Qəbul edilib (2026-12-14: güzəşt və "Ödədi" ilə dövrün bitməsi [ADR-0120](0120-late-grace-and-risk-project.md) ilə əlavə olunub)
 - Tarix: 2026-12-10
 - Əsas: [ADR-0089](0089-linked-overdue-risk.md) (bağlı layihənin gecikməsi, risk sütunu), [ADR-0030](0030-formula-fields.md) (düstur sahələri), [ADR-0055](0055-cycle-due-dates.md) (aylıq bağlanış və son tarixlər)
 

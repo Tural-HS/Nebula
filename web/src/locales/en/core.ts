@@ -129,6 +129,7 @@ export const t = {
     changedAssignee: "changed the assignee",
     changedDue: "changed the due date",
     overdue: (days: number) => `passed the due date (${String(days)} ${plural("en", days, { one: "day", other: "days" })} overdue)`,
+    late: (days: number, grace: number) => `${String(grace)}-day grace ended (${String(days)} days late)`,
     changedField: (name: string) => `changed the "${name}" field`,
     other: (action: string) => action,
   },

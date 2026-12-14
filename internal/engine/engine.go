@@ -660,10 +660,22 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 	// create_linked (ADR-0079): items in other projects linked to the new
 	// item, e.g. a lease's KASKO and MTPL policies.
 	for _, a := range rule.Actions {
-		if a.Type != store.ActionCreateLinked || ev.Action != store.TriggerItemCreated {
+		if a.Type != store.ActionCreateLinked || (ev.Action != store.TriggerItemCreated && ev.Action != store.TriggerItemLate) {
 			continue
 		}
 		if err := e.createLinked(actx, log, wsID, item, a); err != nil {
+			return err
+		}
+	}
+
+	// delete_linked (ADR-0120): the linked items of a project are removed,
+	// e.g. a customer's risk entry once the payment is ticked. A monthly
+	// reset is not a reason to remove anything.
+	for _, a := range rule.Actions {
+		if a.Type != store.ActionDeleteLinked || isCycleReset(ev) {
+			continue
+		}
+		if err := e.deleteLinked(actx, log, wsID, item, a); err != nil {
 			return err
 		}
 	}
