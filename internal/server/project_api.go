@@ -19,6 +19,46 @@ func (a *api) projectSettingsRoutes(r chi.Router) {
 	r.Get("/members", a.listProjectMembers)
 	admin.Put("/members/{userID}", a.addProjectMember)
 	admin.Delete("/members/{userID}", a.removeProjectMember)
+	// Related projects (ADR-0122): the strip for everyone who can open the
+	// project, its correction for admins.
+	r.Get("/related", a.relatedProjects)
+	admin.Get("/related/settings", a.relationSettings)
+	admin.Put("/related/settings", a.saveRelationSettings)
+}
+
+func (a *api) relatedProjects(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.RelatedProjects(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, viewer(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"projects": list})
+}
+
+func (a *api) relationSettings(w http.ResponseWriter, r *http.Request) {
+	out, err := a.store.GetRelationSettings(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, viewer(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *api) saveRelationSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Added  []string `json:"added"`
+		Hidden []string `json:"hidden"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	ws, p := workspaceFrom(r), projectFrom(r)
+	if _, err := a.store.SaveRelationSettings(r.Context(), ws.ID, p.ID, principal(r).UserID,
+		store.RelationSettings{Added: body.Added, Hidden: body.Hidden}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.relationSettings(w, r)
 }
 
 func (a *api) updateProject(w http.ResponseWriter, r *http.Request) {

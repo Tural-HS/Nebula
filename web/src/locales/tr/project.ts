@@ -3,6 +3,16 @@ import type { Messages } from "../../i18n/locale";
 
 export const tp = {
   settings: "Proje ayarları",
+  related: {
+    label: "İlgili projeler",
+    hint: "Projenin listesinin üstünde ilgili projelere bağlantılar. Otomatik: belge şablonu, kayıt defteri, kural, bağlı formül veya dönem tablosuyla bağlı olanlar ve onlara bağlı olanlar (tüm zincir). Herkes yalnızca açabildiği projeleri görür.",
+    auto: "Otomatik bağlı",
+    autoNone: "Ayarlar bu projeyi hiçbir projeye bağlamıyor.",
+    add: "Proje ekle",
+    hidden: "Bu projede gizlenen",
+    hide: "Bu projede gizle",
+    saved: "İlgili projeler kaydedildi",
+  },
   rules: {
     queues: "Sayaçlar",
     queuesHint: "Listenin üstünde hangi sayaçların gösterileceği. \"Bu ay biten\" yalnızca bu ay süresi dolan ve hâlâ yapılacak görevleri sayar.",

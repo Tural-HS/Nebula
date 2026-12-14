@@ -43,6 +43,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Gedən məktub blankın üzərində yazılır (pdf.js ilə çəkilmiş vərəq, Markdown `description`-da qalır): [ADR-0115](docs/adr/0115-letter-on-the-sheet.md)
 - REY-də "Sürücülər" sütunu: müştərinin aktiv sürücülərinin sayı avtomatik (`@card_children`): [ADR-0118](docs/adr/0118-driver-count-column.md)
 - "Tələblərim"-dən iş yoldaşına tələb (iki nəfərlik, fərqli bildiriş və səs, alana dərhal mail): [ADR-0119](docs/adr/0119-member-requests.md)
+- Layihənin içində əlaqəli layihələrə keçid (konfiqurasiyadan avtomatik + admin düzəlişi, bütün zəncir): [ADR-0122](docs/adr/0122-related-projects.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

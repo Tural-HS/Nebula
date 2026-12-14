@@ -3,6 +3,16 @@ import type { Messages } from "../../i18n/locale";
 
 export const tp = {
   settings: "Project settings",
+  related: {
+    label: "Related projects",
+    hint: "Links to related projects above the project's list. Automatic: projects linked by a document template, a register, a rule, a linked formula or a period table, and the ones linked to those (the whole chain). Everyone sees only the projects they can open.",
+    auto: "Linked automatically",
+    autoNone: "The setup links this project to no other project.",
+    add: "Add a project",
+    hidden: "Hidden on this project",
+    hide: "Hide on this project",
+    saved: "Related projects saved",
+  },
   rules: {
     queues: "Counters",
     queuesHint: "Which counters to show above the list. \"Due this month\" counts only items due this month that are still to do.",
