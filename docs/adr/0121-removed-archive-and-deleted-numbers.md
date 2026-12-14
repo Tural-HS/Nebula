@@ -19,7 +19,7 @@
 | Ciddi layihədə silinən qeydlər heç kimin cədvəlində yoxdur. Admin onları yalnız "Silinənlər arxivi" düyməsi ilə (`category=canceled`) görür | İstifadəçi istəyi; arxiv ayrıca görünüşdür, sənəd açılır, nömrə və audit yerindədir |
 | Üzv arxivi aça bilmir (siyahı boşdur), tək qeyd əvvəlki kimi 404 | ADR-0110 dəyişmir |
 | Silinən sənəd nömrəsini buraxır (`document.number_released`, `reason: item_deleted`) | Silinmiş sənəd nömrəni heç vaxt istifadə etməyəcək |
-| Miqrasiya `00078` əvvəl silinmiş sənədlərin nömrələrini buraxır | ETB-48 kimi köhnə hallar |
+| Miqrasiya `00077` əvvəl silinmiş sənədlərin nömrələrini buraxır | ETB-48 kimi köhnə hallar |
 
 ## Nəticələr
 
