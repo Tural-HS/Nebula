@@ -2,7 +2,7 @@
 
 - Status: Qəbul edilib
 - Tarix: 2026-12-14
-- Miqrasiya: 00077
+- Miqrasiya: 00078
 - Əsas: [ADR-0089](0089-linked-overdue-risk.md) (bağlı gecikmə, risk sütunu), [ADR-0102](0102-cumulative-link-lateness.md)
   (kumulyativ risk), [ADR-0055](0055-cycle-due-dates.md) (dövrün "ödənib" sahəsi), [ADR-0079](0079-create-linked-items.md)
   (`create_linked`), [ADR-0061](0061-project-rules.md) (layihə qaydaları), [ADR-0105](0105-card-badges.md) ("Ödədi" günü)
@@ -59,7 +59,7 @@
 
 ## Nəticələr
 
-- Miqrasiya 00077: `project_rules.grace_days`, `item_late_marks`, `automation_rules` tətik CHECK-inə `item.late`,
+- Miqrasiya 00078: `project_rules.grace_days`, `item_late_marks`, `automation_rules` tətik CHECK-inə `item.late`,
   trigger funksiyasının yeni versiyası və ödənib sahəli layihələrin tarixçəsinin yenidən qurulması. Geri qayıdanda
   köhnə trigger qayıdır, ayar və işarələr silinir, `item.late` qaydaları qalır (işləmir).
 - API: `GET/PUT …/projects/{p}/rules` — `grace_days`; qaydalarda tətik `item.late`, `create_linked` `key`-siz,

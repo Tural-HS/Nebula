@@ -126,7 +126,7 @@ func TestLateGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := latePeriods(t, e.env)
-		src, err := fs.ReadFile(migrations.FS, "00077_late_grace.sql")
+		src, err := fs.ReadFile(migrations.FS, "00078_late_grace.sql")
 		if err != nil {
 			t.Fatal(err)
 		}
