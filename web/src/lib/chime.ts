@@ -24,26 +24,57 @@ export function setSoundEnabled(on: boolean): void {
 
 let ctx: AudioContext | null = null;
 
-export function chime(): void {
+/** One tone: start offset (s), frequency (Hz), length (s). */
+type Note = readonly [number, number, number];
+
+function play(notes: readonly Note[], type: OscillatorType, peak: number): void {
   if (!soundEnabled() || typeof window === "undefined" || !("AudioContext" in window)) return;
   try {
     ctx ??= new AudioContext();
+    // Before the first user gesture the context stays suspended and the
+    // sound is silently dropped (autoplay policy): never forced.
     if (ctx.state === "suspended") void ctx.resume();
     const now = ctx.currentTime;
-    for (const [i, freq] of [880, 1320].entries()) {
+    for (const [at, freq, len] of notes) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "sine";
+      osc.type = type;
       osc.frequency.value = freq;
-      const start = now + i * 0.14;
+      const start = now + at;
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + len);
       osc.connect(gain).connect(ctx.destination);
       osc.start(start);
-      osc.stop(start + 0.4);
+      osc.stop(start + len + 0.05);
     }
   } catch {
     // no audio device or blocked: the toast alone still shows
   }
+}
+
+/** The usual notification: two soft rising sine tones. */
+export const CHIME: readonly Note[] = [
+  [0, 880, 0.35],
+  [0.14, 1320, 0.35],
+];
+
+/**
+ * A new member request (ADR-0119): a brighter "knock-knock" and a rising
+ * third note, on a triangle wave, so it is told apart from the usual chime
+ * without looking. Under a second long; same mute switch.
+ */
+export const REQUEST_CHIME: readonly Note[] = [
+  [0, 784, 0.12],
+  [0.15, 784, 0.12],
+  [0.32, 1175, 0.18],
+  [0.5, 1568, 0.4],
+];
+
+export function chime(): void {
+  play(CHIME, "sine", 0.18);
+}
+
+export function requestChime(): void {
+  play(REQUEST_CHIME, "triangle", 0.22);
 }

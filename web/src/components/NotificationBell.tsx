@@ -1,11 +1,15 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
+import { useQueryClient } from "@tanstack/react-query";
+
+import { memberRequestKeys } from "../api/memberRequests";
 import { latestNotifications, useMarkAllRead, useMarkRead, useNotifications, useUnreadCount, type AppNotification } from "../api/notifications";
-import { chime, setSoundEnabled, soundEnabled } from "../lib/chime";
+import { chime, requestChime, setSoundEnabled, soundEnabled } from "../lib/chime";
 import { cn } from "../lib/cn";
 import { formatDateTime, formatRelative } from "../lib/format";
-import { badgeText, notificationHref, notificationLead, notificationText } from "../lib/notifications";
+import { badgeText, isRequestNotification, notificationHref, notificationLead, notificationText } from "../lib/notifications";
+import { tmr } from "../i18n-member-requests";
 import { tn } from "../i18n-notifications";
 import { useToast } from "./toast-context";
 import { EmptyState, ErrorState, Spinner } from "./ui";
@@ -18,10 +22,13 @@ const MAX_ALERTS = 3;
  * The unread count is polled anyway; when it grows, the latest page is read
  * and every unread notification newer than the last one seen is shown. The
  * first load only sets that mark: old notifications never pop up.
+ * A new member request (ADR-0119) has its own sound and toast; one sound per
+ * poll, the request's when there is one.
  */
 function useIncomingAlerts(unread: number | undefined) {
   const toast = useToast();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const lastId = useRef<number | null>(null);
   const lastCount = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -38,13 +45,16 @@ function useIncomingAlerts(unread: number | undefined) {
       if (mark === null) return;
       const fresh = page.notifications.filter((n) => !n.read && n.id > mark).reverse().slice(-MAX_ALERTS);
       if (fresh.length === 0) return;
-      chime();
+      const requests = fresh.filter((n) => n.kind === "request");
+      if (requests.length > 0) requestChime();
+      else chime();
+      if (fresh.some(isRequestNotification)) void qc.invalidateQueries({ queryKey: memberRequestKeys.all });
       for (const n of fresh) {
-        toast("info", notificationText(n), { label: tn.open, run: () => { void navigate(notificationHref(n)); } });
+        toast(n.kind === "request" ? "request" : "info", notificationText(n), { label: tn.open, run: () => { void navigate(notificationHref(n)); } });
       }
     }, () => undefined); // a failed poll shows nothing; the bell still counts
     return () => { cancelled = true; };
-  }, [unread, toast, navigate]);
+  }, [unread, toast, navigate, qc]);
 }
 
 /**
@@ -218,25 +228,48 @@ export function NotificationBell() {
 }
 
 function NotificationRow({ n, onOpen }: { n: AppNotification; onOpen: () => void }) {
+  const request = isRequestNotification(n);
+  // A new request (ADR-0119) looks different: amber, an envelope, its text.
+  const incoming = n.kind === "request";
   return (
     <li>
       <Link
         to={notificationHref(n)}
         data-notification
+        data-kind={n.kind}
         onClick={onOpen}
         className={cn(
           "flex gap-2 px-3 py-2.5 text-sm focus-visible:bg-zinc-100 focus-visible:-outline-offset-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 dark:focus-visible:bg-zinc-800",
-          !n.read && "bg-brand-50/60 dark:bg-brand-950/40",
+          !n.read && !incoming && "bg-brand-50/60 dark:bg-brand-950/40",
+          incoming && "border-l-4 border-amber-500 pl-2",
+          incoming && !n.read && "bg-amber-50 dark:bg-amber-950/50",
         )}
       >
-        <span
-          aria-hidden
-          className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-brand-600")}
-        />
+        {request ? (
+          <span aria-hidden className="mt-0.5 shrink-0 text-base leading-5">{incoming ? "📨" : n.kind === "request_done" ? "✅" : "💬"}</span>
+        ) : (
+          <span
+            aria-hidden
+            className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-brand-600")}
+          />
+        )}
         <span className="min-w-0 flex-1">
+          {incoming && (
+            <span className="mb-0.5 inline-block rounded bg-amber-500 px-1.5 text-2xs font-semibold tracking-wide text-white uppercase">
+              {tmr.badge}
+            </span>
+          )}
           <span className={cn("block text-zinc-800 dark:text-zinc-200", !n.read && "font-medium")}>
             {!n.read && <span className="sr-only">{tn.unread}: </span>}
-            {notificationLead(n)}: <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{n.item_key}</span> {n.item_title}
+            {request ? (
+              <>
+                {notificationLead(n)}: <span className="[overflow-wrap:anywhere]">{n.request_excerpt}</span>
+              </>
+            ) : (
+              <>
+                {notificationLead(n)}: <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{n.item_key}</span> {n.item_title}
+              </>
+            )}
           </span>
           <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">
             {n.workspace_name} · <time dateTime={n.created_at} title={formatDateTime(n.created_at)}>{formatRelative(n.created_at)}</time>
