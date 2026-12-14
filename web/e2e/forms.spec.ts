@@ -116,7 +116,9 @@ test.describe("the requester sees the update", () => {
   test.use({ storageState: authFile("bob") });
 
   test("my requests marks the news and shows the message", async ({ page }) => {
+    // The header link opens the tab with news: here the forms tab (ADR-0119).
     await page.goto("/requests");
+    await expect(page.getByRole("tab", { name: /Formalar/ })).toHaveAttribute("aria-selected", "true");
     const row = page.getByRole("link").filter({ hasText: "Ödəniş tələbi: Bob Developer" });
     await expect(row.getByText("Yeni")).toBeVisible();
     await row.click();
@@ -130,7 +132,8 @@ test.describe("the requester sees the update", () => {
     await page.getByLabel(/Nəyə giriş lazımdır/).fill("Bank hesabatlarına baxış");
     await page.getByRole("button", { name: "Göndər" }).click();
     await expect(page.getByTestId("submission-key")).toHaveText("SEC-1");
-    await page.goto("/requests");
+    // Nothing unseen any more, so a bare /requests opens the inbox (ADR-0119).
+    await page.goto("/requests?tab=forms");
     await expect(page.getByRole("link").filter({ hasText: "Giriş: Bob Developer" })).toBeVisible();
     // Still no access to the workspace or its private project.
     await page.goto(`/w/${outsiderWs}/p/SEC`);

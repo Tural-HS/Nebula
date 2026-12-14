@@ -32,6 +32,8 @@ const req = (patch: Partial<MemberRequest> = {}): MemberRequest => ({
 
 let calls: { method: string; url: string; body?: unknown }[] = [];
 let current: MemberRequest;
+let inboxUnseen = 1;
+let formsUnseen = 0;
 
 function json(body: unknown, status = 200) {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -43,6 +45,8 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.open = false; };
   calls = [];
   current = req();
+  inboxUnseen = 1;
+  formsUnseen = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit) => {
@@ -59,7 +63,7 @@ beforeEach(() => {
         ] }));
       if (url.endsWith("/workspaces/acme/member-requests") && method === "POST")
         return Promise.resolve(json(req({ id: "r2", box: "sent", unseen: false }), 201));
-      if (url.includes("/me/member-requests/counts")) return Promise.resolve(json({ inbox_open: 1, inbox_unseen: 1, sent_unseen: 0 }));
+      if (url.includes("/me/member-requests/counts")) return Promise.resolve(json({ inbox_open: 1, inbox_unseen: inboxUnseen, sent_unseen: 0 }));
       if (url.includes("/me/member-requests?box=inbox")) return Promise.resolve(json({ requests: [current], next_cursor: null }));
       if (url.includes("/me/member-requests?box=sent")) return Promise.resolve(json({ requests: [], next_cursor: null }));
       if (url.endsWith("/me/member-requests/r1/seen")) return Promise.resolve(json(null, 204));
@@ -70,7 +74,7 @@ beforeEach(() => {
         return Promise.resolve(json(current));
       }
       if (url.endsWith("/me/member-requests/r1")) return Promise.resolve(json(current));
-      if (url.includes("/me/requests")) return Promise.resolve(json({ requests: [], next_cursor: null, unseen: 0 }));
+      if (url.includes("/me/requests")) return Promise.resolve(json({ requests: [], next_cursor: null, unseen: formsUnseen }));
       return Promise.resolve(json({ error: { code: "not_found", message: "resource not found" } }, 404));
     }),
   );
@@ -113,6 +117,19 @@ describe("My requests: member requests (ADR-0119)", () => {
     expect(row?.getAttribute("href")).toBe("/requests/m/r1");
     expect(row?.textContent).toContain("Kimdən: Direktor");
     expect(row?.textContent).toContain("Yeni");
+  });
+
+  it("a bare /requests opens the tab with news: form replies when the inbox has none", async () => {
+    inboxUnseen = 0;
+    formsUnseen = 2;
+    renderAt("/requests");
+    const forms = await screen.findByRole("tab", { name: /Formalar/ });
+    await waitFor(() => { expect(forms.getAttribute("aria-selected")).toBe("true"); });
+    expect(screen.getByRole("tab", { name: /Mənə gələnlər/ }).getAttribute("aria-selected")).toBe("false");
+    // Picking the inbox by hand sticks, even though the forms still have news.
+    fireEvent.click(screen.getByRole("tab", { name: /Mənə gələnlər/ }));
+    await waitFor(() => { expect(screen.getByTestId("where").textContent).toBe("/requests?tab=inbox"); });
+    expect(screen.getByRole("tab", { name: /Mənə gələnlər/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("switches tabs with the arrow keys and keeps the tab in the URL", async () => {

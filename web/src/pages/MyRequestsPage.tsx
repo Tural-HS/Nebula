@@ -34,15 +34,22 @@ const TABS: readonly Tab[] = ["inbox", "sent", "forms"];
 export function MyRequestsPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab");
-  const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : "inbox";
   const [creating, setCreating] = useState(false);
-  const counts = useMemberRequestCounts().data;
-  const forms = useMyRequestsUnseen().data ?? 0;
+  const countsQ = useMemberRequestCounts();
+  const formsQ = useMyRequestsUnseen();
+  const counts = countsQ.data;
+  const forms = formsQ.data ?? 0;
   const badge = { inbox: counts?.inbox_unseen ?? 0, sent: counts?.sent_unseen ?? 0, forms };
+  // A bare /requests (the header link) opens where the news is: the first tab
+  // with something unseen, else the inbox. Until both counts settle we show
+  // nothing rather than flash the wrong tab.
+  const explicit = TABS.includes(raw as Tab) ? (raw as Tab) : null;
+  const settled = !countsQ.isPending && !formsQ.isPending;
+  const tab: Tab = explicit ?? (TABS.find((k) => badge[k] > 0) ?? "inbox");
   const label = { inbox: tmr.tabInbox, sent: tmr.tabSent, forms: tmr.tabForms };
   const tabsRef = useRef<HTMLDivElement>(null);
   const select = (next: Tab, focus = false) => {
-    setParams(next === "inbox" ? {} : { tab: next }, { replace: true });
+    setParams({ tab: next }, { replace: true });
     if (focus) tabsRef.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -94,7 +101,7 @@ export function MyRequestsPage() {
             ))}
           </div>
           <div role="tabpanel" id={`req-panel-${tab}`} aria-labelledby={`req-tab-${tab}`}>
-            {tab === "forms" ? <FormRequests /> : <MemberRequests box={tab} />}
+            {!explicit && !settled ? <Spinner /> : tab === "forms" ? <FormRequests /> : <MemberRequests box={tab} />}
           </div>
         </div>
       </div>
