@@ -16,7 +16,7 @@
 # restore-test container (RESTORE_TEST_NETWORK=${COMPOSE_PROJECT_NAME}-backup).
 services:
   backup-s3:
-    image: ${NEBULA_LOCAL_S3_IMAGE:-versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5}
+    image: ${NEBULA_LOCAL_S3_IMAGE:-versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158}
     # No user in the image (it runs as root by default): a fixed unprivileged uid that owns the
     # data and TLS directories (local-s3-init.sh), plus the secrets group for the key files.
     user: "${NEBULA_LOCAL_S3_UID:-10002}:${NEBULA_LOCAL_S3_UID:-10002}"
