@@ -11,6 +11,7 @@ import { ProjectRulesSettings } from "../components/ProjectRulesSettings";
 import { DateReminderSettings } from "../components/DateReminderSettings";
 import { SlaSettings } from "../components/SlaSettings";
 import { ProjectApprovers } from "../components/ProjectApprovers";
+import { RelatedProjectsSettings } from "../components/RelatedProjectsSettings";
 import { useToast } from "../components/toast-context";
 import { Avatar, Button, EmptyState, ErrorState, FieldError, Input, Label, Select, Spinner } from "../components/ui";
 import { t } from "../i18n";
@@ -131,6 +132,7 @@ function Settings({ ws, project, role }: { ws: string; project: Project; role: W
       <SlaSettings ws={ws} project={project.key} />
       <DateReminderSettings ws={ws} project={project.key} />
       <ProjectRulesSettings ws={ws} project={project.key} />
+      <RelatedProjectsSettings ws={ws} project={project.key} />
       <section aria-labelledby="ps-forms" className="space-y-2 rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
         <h2 id="ps-forms" className="text-sm font-semibold">{tf.section}</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">{tf.sectionHint}</p>

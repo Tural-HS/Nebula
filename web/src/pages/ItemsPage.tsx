@@ -8,6 +8,7 @@ import { documentHoldersQuery, useLetterBlanks } from "../api/documents";
 import { useAddChoice, useAssignable, useCreateItem, useUpdateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
+import { RelatedProjects } from "../components/RelatedProjects";
 import { Layout } from "../components/Layout";
 import { useToast } from "../components/toast-context";
 import { Button, Dialog, EmptyState, ErrorState, Input, Select, Spinner } from "../components/ui";
@@ -633,6 +634,7 @@ export function ItemsPage() {
       }
     >
       <div className="flex h-full flex-col">
+        <RelatedProjects ws={ws} project={project} />
         <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />
         {projectData?.description && (
           // What the project is for, in one line (the full text on hover):
