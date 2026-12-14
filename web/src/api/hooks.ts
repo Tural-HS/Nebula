@@ -485,8 +485,11 @@ export function usePeriodTable(ws: string, project: string, enabled: boolean) {
 }
 
 export interface ReminderRule {
+  /** A date field's key, or "due_date": the item's own due date (ADR-0124). */
   field: string;
   days: number;
+  /** Days counts working days of the workspace calendar (ADR-0124). */
+  workdays?: boolean;
   /** Select field tracking the renewal (ADR-0071): the reminder sets it to
    * `pending` and repeats daily until it is `done`. */
   status_field?: string;

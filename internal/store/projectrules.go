@@ -21,10 +21,14 @@ const (
 )
 
 // ReminderRule announces items `Days` before the date in their date field
-// Field (ADR-0069), e.g. a KASKO end date seven days ahead.
+// Field (ADR-0069), e.g. a KASKO end date seven days ahead. Field
+// ReminderDueDate is the item's own due date (ADR-0124).
 type ReminderRule struct {
 	Field string `json:"field"`
 	Days  int    `json:"days"`
+	// Workdays (ADR-0124): Days counts working days of the workspace
+	// calendar (weekend and holidays skipped), not calendar days.
+	Workdays bool `json:"workdays,omitempty"`
 	// StatusField (ADR-0071): an optional select field tracking the renewal.
 	// When set, every reminder sets it to the Pending choice, and the
 	// reminder repeats every day, past the date too, until people set it to
@@ -258,13 +262,25 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 	if len(rules) > maxReminders {
 		return invalid("reminders", "at most %d reminders", maxReminders)
 	}
-	keys := make([]string, len(rules))
+	keys := make([]string, 0, len(rules))
 	var statusKeys []string
+	dueRules := 0
 	for i, r := range rules {
 		if r.Days < 1 || r.Days > maxReminderDays {
 			return invalid("reminders", "reminders[%d].days must be 1 to %d", i, maxReminderDays)
 		}
-		keys[i] = r.Field
+		if r.Field == ReminderDueDate {
+			// The due date (ADR-0124): once per project, and without a
+			// renewal status: the monthly cycle moves the date itself.
+			if dueRules++; dueRules > 1 {
+				return invalid("reminders", "%q is listed twice", r.Field)
+			}
+			if r.StatusField != "" || r.Pending != "" || r.Done != "" || r.RenewFrom != "" || len(r.RenewClear) > 0 {
+				return invalid("reminders", "reminders[%d]: a due date reminder has no status field or renewal", i)
+			}
+			continue
+		}
+		keys = append(keys, r.Field)
 		if r.StatusField == "" {
 			if r.Pending != "" || r.Done != "" || r.RenewFrom != "" || len(r.RenewClear) > 0 {
 				return invalid("reminders", "reminders[%d]: pending, done and renewal need a status_field", i)

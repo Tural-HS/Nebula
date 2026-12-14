@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Tural-HS/Nebula/internal/opt"
+	"github.com/Tural-HS/Nebula/internal/recur"
 )
 
 // jsonString is s as a JSON string value.
@@ -32,56 +34,71 @@ const EventDateReminder = "item.date_reminder"
 // every day, past the date too, while the item is open and its status field
 // is not the rule's Done choice, and sets the status field to Pending. A
 // date seen for the first time is announced even if the status field still
-// says Done: that Done belongs to the previous date. Returns the number of
-// events.
+// says Done: that Done belongs to the previous date.
+//
+// ADR-0124: a rule may count working days of the workspace calendar instead
+// of calendar days (Workdays), and may target the item's own due date
+// (ReminderDueDate) instead of a date field: then only open items whose
+// cycle paid field (ADR-0055) is not ticked are announced. Returns the
+// number of events.
 func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 	ctx = withSystem(ctx)
 	n := 0
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		hz, err := reminderHorizons(ctx, tx)
+		if err != nil || len(hz.projects) == 0 {
+			return err
+		}
 		rows, err := tx.Query(ctx, `
-			WITH due AS (
+			WITH h AS (
+				SELECT * FROM unnest($2::uuid[], $3::bigint[], $4::date[], $5::date[]) AS h(project_id, ord, horizon, today)
+			), due AS (
 				SELECT r.workspace_id, r.project_id, COALESCE(r.remind_project, r.project_id) AS notify, r.remind_email,
-					rule->>'field' AS field, (rule->>'days')::int AS days, (now() AT TIME ZONE w.timezone)::date AS today,
-					COALESCE(rule->>'status_field', '') AS status_field, COALESCE(rule->>'pending', '') AS pending,
-					COALESCE(rule->>'done', '') AS done
-				FROM project_rules r
-				JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
-				JOIN projects p ON p.id = r.project_id AND p.archived_at IS NULL
-				CROSS JOIN LATERAL jsonb_array_elements(r.reminders) AS rule
-				WHERE jsonb_array_length(r.reminders) > 0
-				  AND (now() AT TIME ZONE w.timezone)::time >= make_time(COALESCE(w.overdue_digest_hour, $1), w.overdue_digest_minute, 0)
+					x.rule->>'field' AS field, h.horizon, h.today,
+					COALESCE(x.rule->>'status_field', '') AS status_field, COALESCE(x.rule->>'pending', '') AS pending,
+					COALESCE(x.rule->>'done', '') AS done
+				FROM h
+				JOIN project_rules r ON r.project_id = h.project_id
+				CROSS JOIN LATERAL jsonb_array_elements(r.reminders) WITH ORDINALITY AS x(rule, ord)
+				WHERE x.ord = h.ord
 			), cand AS (
-				SELECT i.id AS item_id, d.field, (i.fields->>d.field)::date AS due, d.today,
+				SELECT i.id AS item_id, d.field, v.due, d.today,
 					CASE WHEN d.status_field = '' THEN '-infinity'::date ELSE d.today END AS day,
-					d.status_field, d.pending,
-					NOT EXISTS (SELECT 1 FROM date_reminder_runs x
-						WHERE x.item_id = i.id AND x.field_key = d.field AND x.due = (i.fields->>d.field)::date) AS first
+					d.status_field, d.pending
 				FROM due d
 				JOIN items i ON i.workspace_id = d.workspace_id AND i.project_id = d.project_id AND i.deleted_at IS NULL
 				JOIN statuses st ON st.id = i.status_id
-				-- A strict YYYY-MM-DD text, so the cast below never fails on an odd value.
-				WHERE jsonb_typeof(i.fields->d.field) = 'string' AND (i.fields->>d.field) ~ '^\d{4}-\d{2}-\d{2}$'
-				  AND (i.fields->>d.field)::date <= d.today + d.days
-				  AND (CASE WHEN d.status_field = '' THEN (i.fields->>d.field)::date >= d.today
+				LEFT JOIN period_cycles pc ON pc.project_id = i.project_id
+				-- The due date column, or a strict YYYY-MM-DD text, so the cast never fails on an odd value.
+				CROSS JOIN LATERAL (SELECT CASE WHEN d.field = '`+ReminderDueDate+`' THEN i.due_date
+					WHEN jsonb_typeof(i.fields->d.field) = 'string' AND (i.fields->>d.field) ~ '^\d{4}-\d{2}-\d{2}$'
+					THEN (i.fields->>d.field)::date END AS due) v
+				WHERE v.due <= d.horizon
+				  -- A due date reminder skips closed and paid items (ADR-0124).
+				  AND (d.field <> '`+ReminderDueDate+`' OR (st.category NOT IN ('done', 'canceled')
+					AND (pc.paid_field IS NULL OR COALESCE(i.fields->pc.paid_field, 'null'::jsonb) <> 'true'::jsonb)))
+				  AND (CASE WHEN d.status_field = '' THEN v.due >= d.today
 					ELSE st.category NOT IN ('done', 'canceled') AND (COALESCE(i.fields->>d.status_field, '') <> d.done
 						OR NOT EXISTS (SELECT 1 FROM date_reminder_runs x
-							WHERE x.item_id = i.id AND x.field_key = d.field AND x.due = (i.fields->>d.field)::date)) END)
+							WHERE x.item_id = i.id AND x.field_key = d.field AND x.due = v.due)) END)
 			), hits AS (
 				INSERT INTO date_reminder_runs (item_id, field_key, due, day)
 				SELECT item_id, field, due, day FROM cand
 				ON CONFLICT DO NOTHING
 				RETURNING item_id, field_key, due
 			)
-			SELECT h.item_id, i.workspace_id, i.project_id, i.number, h.field_key, f.name, h.due::text, h.due - c.today, c.day::text,
+			SELECT h.item_id, i.workspace_id, i.project_id, i.number, h.field_key,
+				CASE WHEN h.field_key = '`+ReminderDueDate+`' THEN $6 ELSE f.name END, h.due::text, h.due - c.today, c.day::text,
 				d.notify, d.remind_email, c.status_field, c.pending,
 				c.status_field <> '' AND COALESCE(i.fields->>c.status_field, '') <> c.pending
 			FROM hits h
 			JOIN cand c ON c.item_id = h.item_id AND c.field = h.field_key
 			JOIN items i ON i.id = h.item_id
 			JOIN due d ON d.project_id = i.project_id AND d.field = h.field_key
-			JOIN field_definitions f ON f.workspace_id = i.workspace_id AND f.key = h.field_key
+			LEFT JOIN field_definitions f ON f.workspace_id = i.workspace_id AND f.key = h.field_key
+			WHERE h.field_key = '`+ReminderDueDate+`' OR f.key IS NOT NULL
 			ORDER BY i.workspace_id, h.due, i.number
-			LIMIT $2`, reminderHour, maxRemindersPerDay)
+			LIMIT $1`, maxRemindersPerDay, hz.projects, hz.ords, hz.horizons, hz.todays, dueDateName)
 		if err != nil {
 			return err
 		}
@@ -199,4 +216,88 @@ func (s *Store) WorkspaceSlug(ctx context.Context, wsID uuid.UUID) (string, erro
 		return "", ErrNotFound
 	}
 	return slug, err
+}
+
+// ReminderDueDate is the reminder field value for the item's own due date
+// (ADR-0124), e.g. a payment's monthly due date moved by the cycle.
+const ReminderDueDate = "due_date"
+
+// dueDateName names the due date in reminder emails and chat lines.
+const dueDateName = "Son tarix"
+
+// reminderHorizon is the latest date a rule announces on today: `days`
+// calendar days ahead, or with workdays the days-th working day after today
+// (ADR-0124). The reminder day of a date D is the days-th working day
+// before D; it is today or earlier exactly when D is on or before that
+// working day, so "2 working days before" with Sunday off announces a
+// Monday date on Friday and a Tuesday date on Saturday. ok is false when
+// the calendar has no such working day (never for a valid calendar).
+func reminderHorizon(cal *recur.Calendar, today time.Time, days int, workdays bool) (time.Time, bool) {
+	if !workdays {
+		return today.AddDate(0, 0, days), true
+	}
+	return cal.AddWorkdays(today, days)
+}
+
+// horizons are the reminder rules due for a run, as parallel arrays: the
+// project, the rule's position in project_rules.reminders (1-based), the
+// latest date it announces and the workspace's today.
+type horizons struct {
+	projects []uuid.UUID
+	ords     []int64
+	horizons []time.Time
+	todays   []time.Time
+}
+
+// reminderHorizons lists the rules of the projects whose workspace digest
+// time has passed today, with each rule's horizon. A workspace calendar is
+// read only for its working-day rules, once per run.
+func reminderHorizons(ctx context.Context, tx pgx.Tx) (horizons, error) {
+	var out horizons
+	rows, err := tx.Query(ctx, `
+		SELECT r.workspace_id, r.project_id, x.ord, (x.rule->>'days')::int,
+			COALESCE((x.rule->>'workdays')::boolean, false), (now() AT TIME ZONE w.timezone)::date
+		FROM project_rules r
+		JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
+		JOIN projects p ON p.id = r.project_id AND p.archived_at IS NULL
+		CROSS JOIN LATERAL jsonb_array_elements(r.reminders) WITH ORDINALITY AS x(rule, ord)
+		WHERE jsonb_array_length(r.reminders) > 0
+		  AND (now() AT TIME ZONE w.timezone)::time >= make_time(COALESCE(w.overdue_digest_hour, $1), w.overdue_digest_minute, 0)`, reminderHour)
+	if err != nil {
+		return out, err
+	}
+	type rule struct {
+		ws, project uuid.UUID
+		ord         int64
+		days        int
+		workdays    bool
+		today       time.Time
+	}
+	rules, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rule, error) {
+		var x rule
+		return x, r.Scan(&x.ws, &x.project, &x.ord, &x.days, &x.workdays, &x.today)
+	})
+	if err != nil {
+		return out, err
+	}
+	cals := map[uuid.UUID]*recur.Calendar{}
+	for _, r := range rules {
+		cal, ok := cals[r.ws]
+		if r.workdays && !ok {
+			if cal, err = loadCalendar(ctx, tx, r.ws, false); err != nil {
+				return out, err
+			}
+			cals[r.ws] = cal
+		}
+		today := recur.Date(r.today)
+		h, ok := reminderHorizon(cal, today, r.days, r.workdays)
+		if !ok {
+			continue
+		}
+		out.projects = append(out.projects, r.project)
+		out.ords = append(out.ords, r.ord)
+		out.horizons = append(out.horizons, h)
+		out.todays = append(out.todays, today)
+	}
+	return out, nil
 }
