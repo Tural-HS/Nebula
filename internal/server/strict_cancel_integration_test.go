@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -117,9 +118,9 @@ func TestStrictCancel(t *testing.T) {
 	if r := e.call("carol", "GET", path(keyB), nil); r.Status != 404 {
 		t.Fatalf("member sees cancelled: %d", r.Status)
 	}
-	listed := func(user string) map[string]bool {
+	listed := func(user string, query ...string) map[string]bool {
 		out := map[string]bool{}
-		for _, it := range e.must(200, user, "GET", docItems, nil).Body["items"].([]any) {
+		for _, it := range e.must(200, user, "GET", docItems+strings.Join(query, ""), nil).Body["items"].([]any) {
 			out[it.(map[string]any)["key"].(string)] = true
 		}
 		return out
@@ -127,9 +128,17 @@ func TestStrictCancel(t *testing.T) {
 	if l := listed("carol"); l[keyB] || !l[keyA] {
 		t.Fatalf("member list: %v", l)
 	}
-	if l := listed("alice"); !l[keyB] {
+	// Removed items are listed only in the admins' archive (ADR-0121).
+	if l := listed("alice"); l[keyB] || !l[keyA] {
 		t.Fatalf("admin list: %v", l)
 	}
+	if l := listed("alice", "?category=canceled"); !l[keyB] || l[keyA] {
+		t.Fatalf("admin archive: %v", l)
+	}
+	if l := listed("carol", "?category=canceled"); len(l) != 0 {
+		t.Fatalf("member archive: %v", l)
+	}
+	e.must(200, "alice", "GET", path(keyB), nil) // an admin still opens it
 	for _, d := range e.must(200, "carol", "GET", items+"/1/documents", nil).Body["issued"].([]any) {
 		if d.(map[string]any)["key"] == keyB {
 			t.Fatal("member sees the cancelled document on the lease")
@@ -149,6 +158,22 @@ func TestStrictCancel(t *testing.T) {
 		if s.(map[string]any)["category"] == "canceled" {
 			t.Fatal("cancel offered the next day")
 		}
+	}
+
+	// A deleted document gives its number back (ADR-0121), so the number
+	// can be given again after a restart.
+	e.must(200, "alice", "PATCH", projectsPath+"/DOC", map[string]any{"strict_cancel": false})
+	numA := e.docNumberOf(keyA)
+	e.must(204, "alice", "DELETE", path(keyA), nil)
+	var held int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM document_issues d JOIN document_templates t ON t.id = d.template_id
+		WHERE d.doc_number = $1`, numA).Scan(&held); err != nil || held != 0 {
+		t.Fatalf("deleted document keeps number %s: %d %v", numA, held, err)
+	}
+	var released string
+	if err := e.pool.QueryRow(context.Background(), `SELECT payload->>'doc_number' FROM events WHERE action = 'document.number_released'
+		AND payload->>'reason' = 'item_deleted'`).Scan(&released); err != nil || released != numA {
+		t.Fatalf("release event: %q %v", released, err)
 	}
 }
 
