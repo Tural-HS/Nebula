@@ -3,7 +3,7 @@
 #   docker build -f deploy/production/web.Dockerfile -t nebula-web:<version> web
 # (context is web/; web.Dockerfile.dockerignore keeps node_modules and test output out of it)
 
-FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS build
+FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS build
 WORKDIR /web
 COPY package.json package-lock.json ./
 # --ignore-scripts: no dependency lifecycle scripts run during the build (supply-chain hardening).
