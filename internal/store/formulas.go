@@ -678,16 +678,28 @@ func (lv linkValues) ref(ref string) formula.Value {
 
 // linkValuesSQL computes, over the live items of project $1 whose fields
 // contain $2, as of the local day $3: how many there are, the most days one
-// is overdue now (@link_overdue), and the days late of all their periods
+// is late now (@link_overdue), and the days late of all their periods
 // (@link_late_total). A period ended late is in item_late_periods; the
-// current one counts its overdue days now, or its recorded days if it was
+// current one counts its late days now, or its recorded days if it was
 // already recorded (paid late and not yet given its next due date, or
 // reopened: the larger of both).
-const linkValuesSQL = `SELECT count(*), max(x.cur), sum(GREATEST(x.cur, COALESCE(x.same, 0)) + COALESCE(x.past, 0))
-	FROM (SELECT CASE WHEN s.category IN ('todo', 'in_progress') AND i.due_date < $3 THEN $3 - i.due_date ELSE 0 END AS cur,
-			(SELECT l.days_late FROM item_late_periods l WHERE l.item_id = i.id AND l.due_date = i.due_date) AS same,
-			(SELECT sum(l.days_late) FROM item_late_periods l
-				WHERE l.item_id = i.id AND l.due_date IS DISTINCT FROM i.due_date) AS past
+//
+// ADR-0120: days within the source project's grace (project_rules.grace_days,
+// default DefaultGraceDays) do not count; a period late past the grace counts
+// all its days from the due date. An open item whose paid field (the
+// project's monthly cycle, ADR-0055) is true is not late now.
+var linkValuesSQL = `WITH cfg AS (SELECT
+		COALESCE((SELECT r.grace_days FROM project_rules r WHERE r.project_id = $1), ` + defaultGraceSQL + `) AS grace,
+		(SELECT c.paid_field FROM period_cycles c WHERE c.project_id = $1) AS paid)
+	SELECT count(*), max(x.cur), sum(GREATEST(x.cur, x.same) + x.past)
+	FROM cfg, LATERAL (SELECT
+			CASE WHEN s.category IN ('todo', 'in_progress') AND i.due_date < $3 AND $3 - i.due_date > cfg.grace
+				AND (cfg.paid IS NULL OR i.fields -> cfg.paid IS DISTINCT FROM 'true'::jsonb)
+				THEN $3 - i.due_date ELSE 0 END AS cur,
+			COALESCE((SELECT l.days_late FROM item_late_periods l
+				WHERE l.item_id = i.id AND l.due_date = i.due_date AND l.days_late > cfg.grace), 0) AS same,
+			COALESCE((SELECT sum(l.days_late) FROM item_late_periods l
+				WHERE l.item_id = i.id AND l.due_date IS DISTINCT FROM i.due_date AND l.days_late > cfg.grace), 0) AS past
 		FROM items i JOIN statuses s ON s.id = i.status_id
 		WHERE i.workspace_id = $4 AND i.project_id = $1 AND i.deleted_at IS NULL AND i.fields @> $2::jsonb) x`
 

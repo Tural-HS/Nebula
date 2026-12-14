@@ -40,6 +40,8 @@ export const tp = {
     completeHint: "Hamısı işarəli olmadan tapşırığı Tamamlandı etmək olmur; hamısı işarəli ikən geri açmaq olmur (admin üçün də). Aylıq dövr və avtomatlaşdırma bundan təsirlənmir.",
     late: "Gecikmə rəngi olan sahələr",
     lateHint: "Gecikən tapşırığın cədvəldə bu xanaları (və adı) gecikmə gününə görə rənglənir.",
+    grace: "Gecikmə güzəşti (gün)",
+    graceHint: (d: number) => `Son tarixdən sonra bu qədər gün ödənilməsə də risk dəyişmir. Güzəşt keçəndə gecikmə son tarixdən sayılır. Boş: ${String(d)}.`,
     noFields: "Uyğun sahə yoxdur.",
     saved: "Qaydalar yadda saxlanıldı",
     saveLabel: "Yadda saxla",

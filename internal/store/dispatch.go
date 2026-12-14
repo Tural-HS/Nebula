@@ -172,7 +172,7 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 			}
 		}
 
-		if e.Action != TriggerItemCreated && e.Action != TriggerItemUpdated && e.Action != TriggerItemOverdue {
+		if e.Action != TriggerItemCreated && e.Action != TriggerItemUpdated && e.Action != TriggerItemOverdue && e.Action != TriggerItemLate {
 			return nil
 		}
 		automated := e.Source == "automation"

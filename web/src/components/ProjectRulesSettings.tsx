@@ -6,6 +6,7 @@ import { useFields, useProjectRules, useProjects, type ProjectRules, type Remind
 import type { FieldDefinition } from "../api/types";
 import { tp } from "../i18n-project";
 import { tlg } from "../i18n-ledger";
+import { DEFAULT_GRACE_DAYS, MAX_GRACE_DAYS, graceOut } from "../lib/grace";
 import { DEFAULT_QUEUES, QUEUES } from "../lib/queues";
 import { useToast } from "./toast-context";
 import { Button, ErrorState, FieldError, Input, Select, Spinner } from "./ui";
@@ -83,6 +84,8 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const [reminders, setReminders] = useState<ReminderRule[]>(current.reminders ?? []);
   const [remindProject, setRemindProject] = useState(current.remind_project ?? "");
   const [remindEmail, setRemindEmail] = useState(current.remind_email ?? "");
+  const [grace, setGrace] = useState(current.grace_days == null ? "" : String(current.grace_days));
+  const graceValue = graceOut(grace);
   const projects = useProjects(ws);
   const dates = fields.filter((f) => f.type === "date");
   const selects = fields.filter((f) => f.type === "select");
@@ -99,7 +102,8 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const extraChanged = monthScope !== (current.queue_scope === "month")
     || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
     || remindProject !== (current.remind_project ?? "")
-    || remindEmail.trim() !== (current.remind_email ?? "");
+    || remindEmail.trim() !== (current.remind_email ?? "")
+    || graceValue !== (current.grace_days ?? null);
   const numbers = fields.filter(summable);
   const setRow = (i: number, patch: Partial<SummaryItem>) => { setSummary(summary.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const save = useMutation({
@@ -123,6 +127,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           reminders: remindersOut,
           remind_project: remindProject || null,
           remind_email: remindEmail.trim() || null,
+          grace_days: graceValue ?? null,
           queues: JSON.stringify(queues) === JSON.stringify([...DEFAULT_QUEUES]) ? [] : queues,
           summary: summary.filter((r) => r.label.trim() && r.field).map((r) => ({ label: r.label.trim(), field: r.field, ...(r.minus ? { minus: r.minus } : {}), ...(r.unit ? { unit: r.unit } : {}) })),
         });
@@ -154,6 +159,13 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           {tp.rules.monthScope}
           <span className="block text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.monthScopeHint}</span>
         </span>
+      </label>
+      <label className="block text-sm">
+        <span className="font-medium">{tp.rules.grace}</span>
+        <span className="block text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.graceHint(DEFAULT_GRACE_DAYS)}</span>
+        <Input type="number" inputMode="numeric" min={0} max={MAX_GRACE_DAYS} step={1} className="mt-1 w-24"
+          placeholder={String(DEFAULT_GRACE_DAYS)} value={grace} aria-invalid={graceValue === undefined || undefined}
+          onChange={(e) => { setGrace(e.target.value); }} />
       </label>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{tp.rules.reminders} ({reminders.length}/{MAX_REMINDERS})</legend>
@@ -263,7 +275,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
         )}
       </fieldset>
       <FieldError error={save.error} />
-      <Button type="submit" variant="primary" disabled={save.isPending || (same(complete, current.complete_fields) && same(late, current.late_fields) && JSON.stringify(summary) === JSON.stringify(current.summary ?? []) && !queuesChanged && !extraChanged)}>
+      <Button type="submit" variant="primary" disabled={save.isPending || graceValue === undefined || (same(complete, current.complete_fields) && same(late, current.late_fields) && JSON.stringify(summary) === JSON.stringify(current.summary ?? []) && !queuesChanged && !extraChanged)}>
         {tp.rules.saveLabel}
       </Button>
     </form>

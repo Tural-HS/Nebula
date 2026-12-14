@@ -133,6 +133,7 @@ export const t = {
     changedAssignee: "сменил(а) исполнителя",
     changedDue: "изменил(а) срок",
     overdue: (n: number) => `срок истёк (просрочено на ${String(n)} ${days(n)})`,
+    late: (n: number, grace: number) => `льготный срок ${String(grace)} дн. истёк (просрочено на ${String(n)} ${days(n)})`,
     changedField: (name: string) => `изменил(а) поле «${name}»`,
     other: (action: string) => action,
   },
