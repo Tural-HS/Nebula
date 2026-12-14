@@ -46,6 +46,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Layihənin içində əlaqəli layihələrə keçid (konfiqurasiyadan avtomatik + admin düzəlişi, bütün zəncir): [ADR-0122](docs/adr/0122-related-projects.md)
 - Ciddi layihədə "Sil" yalnız cədvəlin üstündə (sətirdə yox): sətirləri seç, bir dəfə sil, hər qeyd öz sorğusu ilə: [ADR-0123](docs/adr/0123-strict-bulk-delete.md)
 - Son tarixdən iş günü ilə xatırlatma (məs. ödənişdən 2 iş günü əvvəl, bazar və bayramlar sayılmır): [ADR-0124](docs/adr/0124-due-date-workday-reminders.md)
+- "Ödədi"nin ilk işarəsi ödəniş günüdür: söndür-yandır gecikmə yazmır: [ADR-0125](docs/adr/0125-paid-first-tick.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
