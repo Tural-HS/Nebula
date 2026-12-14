@@ -559,7 +559,7 @@ func parseItemFilters(w http.ResponseWriter, r *http.Request) (store.ListItemsPa
 		// Cancelled items of a strict project are not listed (ADR-0121):
 		// an admin sees them only in the archive (category=canceled).
 		HideCanceled: projectFrom(r).StrictCancel &&
-			!(q.Get("category") == "canceled" && store.RoleAtLeast(viewer(r).Role, store.RoleAdmin)),
+			(q.Get("category") != "canceled" || !store.RoleAtLeast(viewer(r).Role, store.RoleAdmin)),
 	}
 	if len(p.Query) > 500 {
 		writeError(w, http.StatusBadRequest, "bad_request", "q must be at most 500 characters")
