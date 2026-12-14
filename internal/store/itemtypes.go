@@ -158,6 +158,12 @@ func (s *Store) UpdateItemType(ctx context.Context, wsID, actorID uuid.UUID, key
 				map[string]any{"changes": changes}); err != nil {
 				return err
 			}
+			// The flag decides which children @card_children counts (ADR-0118).
+			if _, ok := changes["card_only"]; ok {
+				if err := requestFormulaRecompute(ctx, tx, wsID, "children"); err != nil {
+					return err
+				}
+			}
 		}
 		it, err = getItemType(ctx, tx, wsID, key)
 		return err

@@ -97,6 +97,28 @@ const LinkLateTotalRef = "@link_late_total"
 // isLinkRef says whether ref is a built-in that reads the linked project.
 func isLinkRef(ref string) bool { return ref == LinkOverdueRef || ref == LinkLateTotalRef }
 
+// CardChildrenRef counts an item's card-only subtasks (ADR-0118): the live
+// (not deleted) children whose type is shown only in the parent's card
+// (item_types.card_only, ADR-0099, e.g. a lease's drivers) and whose status
+// is not cancelled. 0 when there are none; empty for an item that is itself
+// a subtask. It needs no link: the children are the item's own.
+const CardChildrenRef = "@card_children"
+
+// cardChildrenSQL counts the card-only children of $1 that are not
+// cancelled (items_parent_idx).
+const cardChildrenSQL = `SELECT count(*) FROM items c
+	JOIN item_types t ON t.id = c.item_type_id
+	JOIN statuses s ON s.id = c.status_id
+	WHERE c.parent_id = $1 AND c.deleted_at IS NULL AND t.card_only AND s.category <> 'canceled'`
+
+// formulaItem is the item a formula is computed for: its id (uuid.Nil for
+// an item not inserted yet, which has no children) and whether it is a
+// subtask.
+type formulaItem struct {
+	id      uuid.UUID
+	subtask bool
+}
+
 // maxBand bounds band limits: a day count, not an amount.
 const maxBand = 1e6
 
@@ -165,6 +187,9 @@ func formulaResolver(defs map[string]formulaDef, self string, linked bool) formu
 		if ref == formula.DueDateRef {
 			return formula.TypeDate, nil
 		}
+		if ref == CardChildrenRef {
+			return formula.TypeNumber, nil
+		}
 		if isLinkRef(ref) {
 			if !linked {
 				return 0, fmt.Errorf("%s needs a linked project (options.formula.link)", ref)
@@ -172,7 +197,7 @@ func formulaResolver(defs map[string]formulaDef, self string, linked bool) formu
 			return formula.TypeNumber, nil
 		}
 		if strings.HasPrefix(ref, "@") {
-			return 0, fmt.Errorf("unknown field %q (built-in fields: %s, %s, %s)", ref, formula.DueDateRef, LinkOverdueRef, LinkLateTotalRef)
+			return 0, fmt.Errorf("unknown field %q (built-in fields: %s, %s, %s, %s)", ref, formula.DueDateRef, CardChildrenRef, LinkOverdueRef, LinkLateTotalRef)
 		}
 		if ref == self {
 			return 0, errors.New("a formula cannot use its own value")
@@ -353,9 +378,10 @@ func formulaUsers(ctx context.Context, q querier, wsID uuid.UUID, key string) ([
 }
 
 // requestFormulaRecompute (re)starts the background pass of a workspace.
-// when narrows it: "" always, "volatile" or "calendar" only if an active
-// formula uses today() or workdays(). Call it in the transaction that made
-// the change, after locking the workspace row (see loadFormulaSet).
+// when narrows it: "" always, "volatile", "calendar" or "children" only if
+// an active formula uses today(), workdays() or @card_children. Call it in
+// the transaction that made the change, after locking the workspace row
+// (see loadFormulaSet).
 func requestFormulaRecompute(ctx context.Context, q querier, wsID uuid.UUID, when string) error {
 	cond := "true"
 	switch when {
@@ -363,6 +389,8 @@ func requestFormulaRecompute(ctx context.Context, q querier, wsID uuid.UUID, whe
 		cond = "(f.options -> 'formula' ->> 'volatile')::boolean"
 	case "calendar":
 		cond = "(f.options -> 'formula' ->> 'calendar')::boolean"
+	case "children":
+		cond = "f.options -> 'formula' -> 'refs' ? '" + CardChildrenRef + "'"
 	}
 	_, err := q.Exec(ctx, `INSERT INTO formula_recompute (workspace_id)
 		SELECT $1 WHERE EXISTS (SELECT 1 FROM field_definitions f
@@ -391,6 +419,7 @@ type formulaSet struct {
 	today              time.Time
 	cal                *recur.Calendar
 	needCal, calLoaded bool
+	children           bool                  // a formula uses @card_children
 	linked             map[string]linkValues // link built-ins by project, match and value
 }
 
@@ -495,15 +524,21 @@ func loadFormulaSet(ctx context.Context, q querier, wsID uuid.UUID, lock bool) (
 	for _, k := range keys {
 		visit(k)
 		fs.needCal = fs.needCal || compiled[k].prog.Calendar
+		fs.children = fs.children || slices.Contains(compiled[k].prog.Refs, CardChildrenRef)
 	}
 	return fs, nil
 }
 
 // apply returns fields with every formula value recomputed (fields itself
-// is not modified). due is the item's built-in due date.
-func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]any, due *string) (map[string]any, error) {
+// is not modified). due is the item's built-in due date; it is the item the
+// values are for.
+func (fs *formulaSet) apply(ctx context.Context, q querier, it formulaItem, fields map[string]any, due *string) (map[string]any, error) {
 	if fs == nil || len(fs.list) == 0 {
 		return fields, nil
+	}
+	children, err := fs.cardChildren(ctx, q, it)
+	if err != nil {
+		return nil, err
 	}
 	if fs.needCal && !fs.calLoaded {
 		cal, err := loadCalendar(ctx, q, fs.wsID, false)
@@ -524,6 +559,9 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 		Ref: func(ref string) formula.Value {
 			if isLinkRef(ref) {
 				return linked.ref(ref)
+			}
+			if ref == CardChildrenRef {
+				return children
 			}
 			t := fs.types[ref]
 			if ref == formula.DueDateRef {
@@ -558,6 +596,70 @@ func (fs *formulaSet) apply(ctx context.Context, q querier, fields map[string]an
 		}
 	}
 	return out, nil
+}
+
+// cardChildren is @card_children of it, or empty when no formula uses it.
+func (fs *formulaSet) cardChildren(ctx context.Context, q querier, it formulaItem) (formula.Value, error) {
+	if !fs.children || it.subtask {
+		return formula.Null(formula.TypeNumber), nil
+	}
+	n := int64(0)
+	if it.id != uuid.Nil {
+		if err := q.QueryRow(ctx, cardChildrenSQL, it.id).Scan(&n); err != nil {
+			return formula.Value{}, err
+		}
+	}
+	return formula.FromJSON(formula.TypeNumber, float64(n)), nil
+}
+
+// refreshFormulaParents recomputes the formula values of the given parents
+// right away when a formula counts card-only children (ADR-0118): a driver
+// added or removed in the lease card shows in the lease's count at once,
+// not only after the background pass the items_formula_card_children
+// trigger starts. A parent locked by another transaction is skipped: that
+// pass catches up within a minute. fs may be nil (loaded here).
+func refreshFormulaParents(ctx context.Context, q querier, wsID uuid.UUID, fs *formulaSet, parents ...*uuid.UUID) error {
+	seen := map[uuid.UUID]bool{}
+	for _, p := range parents {
+		if p == nil || seen[*p] {
+			continue
+		}
+		seen[*p] = true
+		if fs == nil {
+			var err error
+			if fs, err = loadFormulaSet(ctx, q, wsID, true); err != nil {
+				return err
+			}
+		}
+		if !fs.children {
+			return nil
+		}
+		var fields map[string]any
+		var due *string
+		var subtask bool
+		err := q.QueryRow(ctx, `SELECT fields, due_date::text, parent_id IS NOT NULL FROM items
+			WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE SKIP LOCKED`, *p, wsID).
+			Scan(&fields, &due, &subtask)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if fields == nil {
+			fields = map[string]any{}
+		}
+		next, err := fs.apply(ctx, q, formulaItem{id: *p, subtask: subtask}, fields, due)
+		if err != nil {
+			return err
+		}
+		if fs.formulaValuesDiffer(fields, next) {
+			if err := writeComputedFields(ctx, q, *p, next); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // linkValues is what the link built-ins read for one match value.
@@ -746,18 +848,19 @@ func (s *Store) RecomputeFormulas(ctx context.Context) (int, error) {
 		if len(ids) == 0 {
 			return finish()
 		}
-		rows, err = tx.Query(ctx, `SELECT id, fields, due_date::text FROM items WHERE id = ANY($1) FOR UPDATE SKIP LOCKED`, ids)
+		rows, err = tx.Query(ctx, `SELECT id, fields, due_date::text, parent_id IS NOT NULL FROM items WHERE id = ANY($1) FOR UPDATE SKIP LOCKED`, ids)
 		if err != nil {
 			return err
 		}
 		type itemRow struct {
-			id     uuid.UUID
-			fields map[string]any
-			due    *string
+			id      uuid.UUID
+			fields  map[string]any
+			due     *string
+			subtask bool
 		}
 		locked, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (itemRow, error) {
 			var it itemRow
-			return it, r.Scan(&it.id, &it.fields, &it.due)
+			return it, r.Scan(&it.id, &it.fields, &it.due, &it.subtask)
 		})
 		if err != nil {
 			return err
@@ -772,7 +875,7 @@ func (s *Store) RecomputeFormulas(ctx context.Context) (int, error) {
 			if it.fields == nil {
 				it.fields = map[string]any{}
 			}
-			next, err := fs.apply(ctx, tx, it.fields, it.due)
+			next, err := fs.apply(ctx, tx, formulaItem{id: it.id, subtask: it.subtask}, it.fields, it.due)
 			if err != nil {
 				return err
 			}
@@ -865,15 +968,17 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 
 	fields := map[string]any{}
 	var due *string
+	var sample formulaItem
 	if p.Item != "" {
 		pk, number, ok := parseItemKey(p.Item)
 		if !ok {
 			return FormulaPreview{}, invalid("item", "must be an item key like FIN-12")
 		}
 		var projectID uuid.UUID
-		err := s.pool.QueryRow(ctx, `SELECT i.project_id, i.fields, i.due_date::text FROM items i JOIN projects pr ON pr.id = i.project_id
+		err := s.pool.QueryRow(ctx, `SELECT i.project_id, i.fields, i.due_date::text, i.id, i.parent_id IS NOT NULL
+			FROM items i JOIN projects pr ON pr.id = i.project_id
 			WHERE i.workspace_id = $1 AND pr.key = $2 AND i.number = $3 AND i.deleted_at IS NULL`, p.WorkspaceID, pk, number).
-			Scan(&projectID, &fields, &due)
+			Scan(&projectID, &fields, &due, &sample.id, &sample.subtask)
 		if err == nil {
 			var visible bool
 			if visible, err = canSeeProject(ctx, s.pool, p.WorkspaceID, projectID, p.Viewer.UserID); err == nil && !visible {
@@ -924,7 +1029,7 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 	}
 	// Existing formulas the preview uses are computed first, from the same
 	// sample, so a draft that uses "net" sees net's value for this sample.
-	computed, err := fs.apply(ctx, s.pool, fields, due)
+	computed, err := fs.apply(ctx, s.pool, sample, fields, due)
 	if err != nil {
 		return FormulaPreview{}, err
 	}
@@ -938,6 +1043,12 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 		scale = *opts.Scale
 	}
 	types := fs.types
+	// The draft may be the first formula to count children.
+	fs.children = true
+	children, err := fs.cardChildren(ctx, s.pool, sample)
+	if err != nil {
+		return FormulaPreview{}, err
+	}
 	linked := noLinkValues
 	if opts.Link != nil {
 		if linked, err = fs.linkValues(ctx, s.pool, opts.Link, fields); err != nil {
@@ -950,6 +1061,9 @@ func (s *Store) PreviewFormula(ctx context.Context, p FormulaPreviewParams) (For
 		Ref: func(ref string) formula.Value {
 			if isLinkRef(ref) {
 				return linked.ref(ref)
+			}
+			if ref == CardChildrenRef {
+				return children
 			}
 			t, ok := types[ref]
 			if !ok {

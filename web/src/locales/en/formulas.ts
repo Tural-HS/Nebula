@@ -5,7 +5,7 @@ import { plural } from "../../i18n/plural";
 export const tf = {
   expression: "Formula",
   expressionHint: "Field keys, numbers and functions: amount - paid, round(amount * 0.18, 2), due - today()",
-  help: "Functions: if, round, min, max, abs, coalesce, today, days, workdays, date. The item's due date: @due_date. An empty value gives an empty result; use coalesce(paid, 0) to count it as 0.",
+  help: "Functions: if, round, min, max, abs, coalesce, today, days, workdays, date. The item's due date: @due_date. Its card-only subtasks (e.g. drivers) that are not cancelled: @card_children. An empty value gives an empty result; use coalesce(paid, 0) to count it as 0.",
   helpTitle: "Functions",
   scale: "Decimal places",
   sampleItem: "Sample item",

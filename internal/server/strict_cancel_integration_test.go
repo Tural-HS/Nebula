@@ -84,6 +84,29 @@ func TestStrictCancel(t *testing.T) {
 		t.Fatalf("letter number %v, want 2", no)
 	}
 
+	// Restarting the counter (ADR-0117) drops freed numbers at or above the
+	// new start, so the numbers come in order: 2 (still freed), then 4, 5.
+	e.must(200, "alice", "PATCH", path(keyE), map[string]any{"version": e.must(200, "alice", "GET", path(keyE), nil).Body["version"], "status_id": canceled})
+	e.must(200, "alice", "PATCH", fmt.Sprintf("%s/%d", regItems, splitKeyNumber(letter["key"].(string))), map[string]any{"version": letter["version"], "status_id": canceled})
+	var pooled int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM field_number_pool p JOIN field_definitions f ON f.id = p.field_id WHERE f.key = 'reg_no'`).Scan(&pooled); err != nil || pooled != 2 {
+		t.Fatalf("pool before restart: %d %v, want 2", pooled, err)
+	}
+	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 3}); r.Status != 422 {
+		t.Fatalf("restart below a live number: %d %s", r.Status, r.Raw)
+	}
+	e.must(200, "alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 4})
+	for _, want := range []float64{2, 4, 5} {
+		l := e.must(201, "alice", "POST", regItems, map[string]any{"title": "Bank", "type": "outgoing", "fields": map[string]any{"reg_kind": kinds["Məktub"]}}).Body
+		if no := l["fields"].(map[string]any)["reg_no"]; no != want {
+			t.Fatalf("after restart: letter number %v, want %v", no, want)
+		}
+	}
+	var dropped string
+	if err := e.pool.QueryRow(context.Background(), `SELECT payload->'changes'->>'number_pool_dropped' FROM events WHERE action = 'field.updated' ORDER BY occurred_at DESC LIMIT 1`).Scan(&dropped); err != nil || dropped != "[4]" {
+		t.Fatalf("audit of dropped pool numbers: %q %v", dropped, err)
+	}
+
 	// Cancelled stays cancelled.
 	docB = e.must(200, "alice", "GET", path(keyB), nil).Body
 	if r := e.call("alice", "PATCH", path(keyB), map[string]any{"version": docB["version"], "status_id": todo}); r.Status != 409 || errCode(r) != "cancel_final" {

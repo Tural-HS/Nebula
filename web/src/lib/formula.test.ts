@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition, FormulaOptions } from "../api/types";
-import { fieldSortOptions, isFormulaError, isNumeric, isSortable, parseSort, sortFieldKey, splitAt, valueType } from "./formula";
+import { tf as tfAz } from "../locales/az/formulas";
+import { tf as tfEn } from "../locales/en/formulas";
+import { tf as tfRu } from "../locales/ru/formulas";
+import { tf as tfTr } from "../locales/tr/formulas";
+import { fieldSortOptions, isFormulaError, isNumeric, isReadOnlyField, isSortable, parseSort, sortFieldKey, splitAt, valueType } from "./formula";
 import { emptyState, formatDecimal, formatFieldValue, readState, stateFromView, sumFields, viewFromState, writeState } from "./views";
 
 const field = (key: string, type: FieldDefinition["type"], extra: Partial<FieldDefinition> = {}): FieldDefinition => ({
@@ -101,5 +105,28 @@ describe("splitAt", () => {
     expect(splitAt("amount +", 9)).toEqual({ before: "amount +", at: " ", after: "" });
     expect(splitAt("ə + x", 5)).toEqual({ before: "ə + ", at: "x", after: "" }); // code points, like the server
     expect(splitAt("x", 0)).toEqual({ before: "", at: "x", after: "" });
+  });
+});
+
+// The lease's driver count (ADR-0118): a formula over @card_children, so the
+// column is computed, read-only, a whole number, sortable and filterable.
+describe("driver count column", () => {
+  const drivers = field("drivers", "formula", { options: { formula: { expression: "@card_children + 1", result_type: "number", refs: ["@card_children"], scale: 0 } } });
+  const cols = new Map(fields).set("drivers", drivers);
+
+  it("is read-only, numeric, sortable and totalled", () => {
+    expect(isReadOnlyField(drivers)).toBe(true);
+    expect(isNumeric(drivers)).toBe(true);
+    expect(isSortable(drivers)).toBe(true);
+    expect(fieldSortOptions(["title", "field.drivers"], cols).map((o) => o.key)).toEqual(["drivers"]);
+    expect(sumFields(["field.drivers"], cols)).toEqual(["drivers"]);
+  });
+
+  it("shows whole numbers", () => {
+    expect(formatFieldValue(drivers, 3, new Map())).toBe("3");
+  });
+
+  it("explains the built-in in every language", () => {
+    for (const t of [tfAz, tfEn, tfTr, tfRu]) expect(t.help).toContain("@card_children");
   });
 });
