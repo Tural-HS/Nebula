@@ -1,6 +1,6 @@
 # ADR-0120: Gecikmə güzəşti (3 gün) və gecikən müştərilərin Risk layihəsinə düşməsi
 
-- Status: Qəbul edilib
+- Status: Qəbul edilib; təkrar "Ödədi" işarəsi üçün ADR-0125 ilə dəqiqləşdirilib
 - Tarix: 2026-12-14
 - Miqrasiya: 00078
 - Əsas: [ADR-0089](0089-linked-overdue-risk.md) (bağlı gecikmə, risk sütunu), [ADR-0102](0102-cumulative-link-lateness.md)
