@@ -284,7 +284,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
   const memberMap = new Map((members.data ?? []).map((m) => [m.user_id, m]));
   // A strict project removes items only with the red "Sil" above the table
-  // (the bulk bar; a row's own on phones), which moves them to the hidden
+  // (the bulk bar), which moves them to the hidden
   // cancelled status on their first day (ADR-0114, ADR-0116, ADR-0123); the
   // status menu never offers that status.
   const statusOptions = [item.status, ...(transitions.data ?? []).filter((s) => !strict || s.category !== "canceled")];

@@ -3,7 +3,7 @@
 - Status: Qəbul edilib
 - Tarix: 2026-12-14
 - Əsas: [ADR-0023](0023-calendar-bulk-inline.md), [ADR-0110](0110-strict-cancel.md), [ADR-0116](0116-strict-delete-in-table.md),
-  [ADR-0121](0121-removed-archive-and-deleted-numbers.md)
+  [ADR-0121](0121-removed-archive-and-deleted-numbers.md), [ADR-0019](0019-mobile-web-ui.md)
 
 ## Kontekst
 
@@ -16,7 +16,7 @@ ADR-0116-da qırmızı "Sil" hər sətrin başlıq xanasının sonunda idi. İst
 | Qərar | Səbəb | Alternativ və niyə yox |
 |---|---|---|
 | "Sil" mövcud toplu əməliyyat zolağında (ADR-0023), cədvəlin üstündə: sətirləri işarələ → "Sil" → təsdiq | Seçim, "Hamısını seç" və zolaq artıq var; yeni UI elementi yoxdur | Hər zaman görünən ayrıca düymə: seçim olmadan mənasızdır |
-| Masaüstündə sətirdə "Sil" yoxdur; telefonda və toxunma ekranında (sətir seçimi yoxdur) sətrin öz "Sil"-i qalır | Telefonda başqa silmə yolu yoxdur | Telefonda da götürmək: orada silmək mümkünsüz olardı |
+| Sətirdə "Sil" heç yerdə yoxdur, telefonda və toxunma ekranında da (ADR-0116-nın sətir düyməsi və `ItemTable.rowAction` götürüldü) | İstifadəçi (2026-12-14): "telefonda da sətirdəki Sil-i götür"; silmə bir yerdədir | Telefonda sətir düyməsini saxlamaq: istifadəçi istəmədi |
 | Hər qeyd **öz** `PATCH .../items/{n}` sorğusu ilə (versiya + `canceled` status) silinir, ardıcıl | Server qaydaları (`cancel_window`, `cancel_final`, `cancel_document_first`), audit hadisəsi, nömrənin azad edilməsi və reyestr qeydinin ləğvi hər qeyd üçün əvvəlki kimi işləyir; API dəyişmir | Toplu API (`/items/bulk`): "hamısı və ya heç biri"dir; bir səhv qeyd qalanları da saxlayardı, növlərin `canceled` statusları fərqli ola bilər |
 | Biri rədd edilsə, qalanları davam edir; sonda "N silindi, M silinmədi" pəncərəsi hər rədd edilmiş qeydi səbəbi ilə göstərir; rədd edilənlər seçili qalır | Silinməli olan test qeydləri bir səhvə görə qalmasın; istifadəçi nəyin niyə qaldığını görsün | Hamısını dayandırmaq: istifadəçi hansının keçdiyini bilməz |
 | Təsdiq pəncərəsi yalnız bu gün yaradılmış, silinməmiş qeydləri sayır; qalanları "silinməyəcək" siyahısında adları ilə göstərir | Qaydanı əvvəlcədən görmək; lazımsız 409 sorğuları göndərilmir | Hamısını göndərib serverə buraxmaq: bilinən rədd üçün sorğu |
@@ -27,4 +27,6 @@ ADR-0116-da qırmızı "Sil" hər sətrin başlıq xanasının sonunda idi. İst
 
 - Server dəyişmir, miqrasiya yoxdur.
 - Ciddi olmayan layihədə adminin toplu "Sil"i (ADR-0023, həqiqi silmə, "hamısı və ya heç biri") əvvəlki kimidir.
+- Telefonda və toxunma ekranında sətir seçimi (ADR-0019) yoxdur, ona görə orada ciddi layihənin qeydini silmək
+  mümkün deyil: silmək üçün masaüstü (siçan) lazımdır. Telefonda lazım olsa, ayrıca qərarla seçim əlavə olunmalıdır.
 - Çox qeyd seçiləndə silmə bir neçə saniyə çəkə bilər; pəncərədə "Silinir: x / N" göstərilir.

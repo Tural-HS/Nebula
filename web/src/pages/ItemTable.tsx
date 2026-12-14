@@ -157,7 +157,7 @@ function groupCell(start: boolean, tint: boolean): string {
   return tint ? cn(GROUP_TINT, COL_LINE_TINT) : COL_LINE;
 }
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer, onReorder, rowAction }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer, onReorder }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -200,12 +200,6 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   density?: Density;
   /** Header drag and drop (admins, mouse only): move `col` before or after `target`. */
   onReorder?: ((col: string, target: string, after: boolean) => void) | undefined;
-  /**
-   * A row's own action, shown at the end of its title cell only where rows
-   * cannot be selected (phones, touch): on a desktop the bulk bar has it
-   * (ADR-0116, ADR-0123: "Sil" in a strict project).
-   */
-  rowAction?: ((it: Item) => ReactNode) | undefined;
 }) {
   const compact = useCompact();
   // Touch screens keep one tap target per row (ADR-0019): no checkboxes,
@@ -630,14 +624,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                   ) : (
                     <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, groupOf(c) ? groupCell(groupStart(i), tintOf(c)) : line(i))}>
                       {c === "title" ? (
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <button type="button" data-row={row.index} className="flex min-w-0 max-w-full text-left" onClick={() => { onOpen(it.number); }}>
-                              {lateCell(it, c, cell(it, c))}
-                            </button>
-                            {factCols.length > 0 && facts(it)}
-                          </span>
-                          {rowAction?.(it)}
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <button type="button" data-row={row.index} className="flex min-w-0 max-w-full text-left" onClick={() => { onOpen(it.number); }}>
+                            {lateCell(it, c, cell(it, c))}
+                          </button>
+                          {factCols.length > 0 && facts(it)}
                         </span>
                       ) : (
                         overlay?.(it, c) ?? lateCell(it, baseOf(c), cell(it, baseOf(c)))
@@ -678,12 +669,9 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                           />
                         )}
                         {c === "title" ? (
-                          <span className="flex w-full min-w-0 items-center gap-2">
-                            <button type="button" data-row={row.index} className="flex w-full min-w-0 flex-1 text-left hover:underline" onClick={() => { onOpen(it.number); }}>
-                              {lateCell(it, c, cell(it, c))}
-                            </button>
-                            {!select && rowAction?.(it)}
-                          </span>
+                          <button type="button" data-row={row.index} className="flex w-full min-w-0 flex-1 text-left hover:underline" onClick={() => { onOpen(it.number); }}>
+                            {lateCell(it, c, cell(it, c))}
+                          </button>
                         ) : over !== undefined ? (
                           over
                         ) : kind && edit ? (
