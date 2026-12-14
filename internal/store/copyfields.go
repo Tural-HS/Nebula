@@ -224,13 +224,19 @@ func (s *Store) CreateCopyTarget(ctx context.Context, wsID, projectID uuid.UUID,
 }
 
 // targetType is the item type an automation creates items of in a project:
-// the one most of its live items have (empty: the workspace default), and
+// the one most of its live items have (none: the project's default type,
+// else empty: the workspace default), and
 // the fields that type uses.
 func targetType(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID) (string, map[string]bool, error) {
 	var typeKey string
 	err := tx.QueryRow(ctx, `SELECT t.key FROM items i JOIN item_types t ON t.id = i.item_type_id
 		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL AND t.archived_at IS NULL
 		GROUP BY t.key ORDER BY count(*) DESC, t.key LIMIT 1`, wsID, projectID).Scan(&typeKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// An empty project: its default type for new items (ADR-0087).
+		err = tx.QueryRow(ctx, `SELECT t.key FROM projects p JOIN item_types t ON t.id = p.default_type_id
+			WHERE p.workspace_id = $1 AND p.id = $2 AND t.archived_at IS NULL`, wsID, projectID).Scan(&typeKey)
+	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, err
 	}

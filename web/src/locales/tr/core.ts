@@ -91,7 +91,9 @@ export const t = {
   confirmDelete: "Bu görevi silmek istediğinizden emin misiniz?",
   deleteItemTitle: (key: string) => `${key} silinsin mi?`,
   deleteItemBody: "Görev, yorumları ve dosyaları silinecek. Bu geri alınamaz.",
-  deleteStrictBody: "Belge silinecek ve yalnızca yöneticiler görecek. Numarası sonraki belgeye verilecek. Silmek yalnızca belgenin oluşturulduğu gün mümkündür.",
+  deleteStrictBody: "Belge silinip arşive taşınacak: yalnızca yöneticiler \"Silinenler arşivi\"nde görür. Numarası sonraki belgeye verilecek. Silmek yalnızca belgenin oluşturulduğu gün mümkündür.",
+  deletedArchive: "Silinenler arşivi",
+  deletedArchiveBack: "Tabloya dön",
   deleteItemAction: (key: string) => `${key} sil`,
 
   conflict: "Bu görev başka biri tarafından değiştirildi. En son sürüm yüklendi, tekrar deneyin.",
@@ -128,6 +130,7 @@ export const t = {
     changedAssignee: "sorumluyu değiştirdi",
     changedDue: "bitiş tarihini değiştirdi",
     overdue: (days: number) => `bitiş tarihi geçti (${String(days)} gün gecikti)`,
+    late: (days: number, grace: number) => `${String(grace)} günlük ek süre bitti (${String(days)} gün gecikti)`,
     changedField: (name: string) => `"${name}" alanını değiştirdi`,
     other: (action: string) => action,
   },

@@ -94,7 +94,9 @@ export const t = {
   confirmDelete: "Вы уверены, что хотите удалить эту задачу?",
   deleteItemTitle: (key: string) => `Удалить ${key}?`,
   deleteItemBody: "Задача, её комментарии и файлы будут удалены. Это нельзя отменить.",
-  deleteStrictBody: "Документ будет удалён, его увидят только администраторы. Его номер получит следующий документ. Удалить можно только в день создания.",
+  deleteStrictBody: "Документ будет удалён в архив: его увидят только администраторы в «Архиве удалённых». Его номер получит следующий документ. Удалить можно только в день создания.",
+  deletedArchive: "Архив удалённых",
+  deletedArchiveBack: "Назад к таблице",
   deleteItemAction: (key: string) => `Удалить ${key}`,
 
   conflict: "Эту задачу изменил кто-то другой. Загружена последняя версия, попробуйте ещё раз.",
@@ -131,6 +133,7 @@ export const t = {
     changedAssignee: "сменил(а) исполнителя",
     changedDue: "изменил(а) срок",
     overdue: (n: number) => `срок истёк (просрочено на ${String(n)} ${days(n)})`,
+    late: (n: number, grace: number) => `льготный срок ${String(grace)} дн. истёк (просрочено на ${String(n)} ${days(n)})`,
     changedField: (name: string) => `изменил(а) поле «${name}»`,
     other: (action: string) => action,
   },

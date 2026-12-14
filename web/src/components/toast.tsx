@@ -23,7 +23,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // Errors stay until dismissed (WCAG 2.2.1): a failed save must not vanish
     // before a slow reader or a screen-magnifier user has found it. A toast
     // with an action (undo) stays longer, so the button can be reached.
-    if (kind !== "error") setTimeout(() => { dismiss(id); }, kind === "info" ? 10_000 : action ? 8000 : 3000);
+    // A request from a colleague (ADR-0119) waits longest: it asks for an answer.
+    if (kind !== "error") setTimeout(() => { dismiss(id); }, kind === "request" ? 30_000 : kind === "info" ? 10_000 : action ? 8000 : 3000);
   }, [dismiss]);
   return (
     <ToastContext value={push}>
@@ -52,20 +53,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={x.id}
               role="status"
+              data-kind={x.kind}
               className={
-                x.kind === "info"
+                x.kind === "request"
+                  ? "pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-950 shadow-xl ring-1 ring-amber-300 motion-safe:animate-[toast-in_180ms_ease-out] dark:bg-amber-950 dark:text-amber-50 dark:ring-amber-700"
+                  : x.kind === "info"
                   ? "pointer-events-auto flex max-w-md items-center gap-3 rounded-lg bg-brand-700 px-4 py-3 text-sm text-white shadow-xl ring-1 ring-brand-900/20 motion-safe:animate-[toast-in_180ms_ease-out]"
                   : "pointer-events-auto flex max-w-sm items-center gap-3 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm text-white shadow-lg motion-safe:animate-[toast-in_180ms_ease-out] dark:bg-zinc-100 dark:text-zinc-900"
               }
             >
               {x.kind === "info" && <span aria-hidden className="text-base">🔔</span>}
+              {x.kind === "request" && <span aria-hidden className="text-base">📨</span>}
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{x.text}</span>
               {x.action && (
                 <button
                   type="button"
                   onClick={() => { x.action?.run(); dismiss(x.id); }}
                   className={
-                    x.kind === "info"
+                    x.kind === "request"
+                      ? "-my-1 shrink-0 rounded bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 focus-visible:outline-amber-700 pointer-coarse:min-h-11"
+                      : x.kind === "info"
                       ? "-my-1 shrink-0 rounded bg-white/15 px-2.5 py-1 font-semibold text-white hover:bg-white/25 focus-visible:outline-white pointer-coarse:min-h-11"
                       : "-my-1 shrink-0 rounded px-2 py-1 font-semibold text-brand-300 underline-offset-2 hover:underline focus-visible:outline-white pointer-coarse:min-h-11 dark:text-brand-700"
                   }

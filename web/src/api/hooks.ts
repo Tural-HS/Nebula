@@ -438,6 +438,8 @@ export interface ProjectRules {
   periods?: PeriodsConfig | null;
   /** One message a day with all reminders goes here (ADR-0070); null = no email. */
   remind_email?: string | null;
+  /** Days after the due date that are not late for risk (ADR-0120); null = 3. */
+  grace_days?: number | null;
   /** "month": the counters count this month's list (ADR-0069). */
   queue_scope?: "" | "month";
 }

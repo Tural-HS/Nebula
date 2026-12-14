@@ -20,6 +20,8 @@ func TestFormulaLinkLateTotal(t *testing.T) {
 	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "nv", "name": "Contract", "type": "text"})
 	e.must(200, "alice", "PUT", bindPath("task", "nv"), map[string]any{})
 	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/projects", map[string]any{"key": "PAY", "name": "Payments"})
+	// No grace: this test pins the day-by-day rule; ADR-0120's grace has its own test.
+	e.must(200, "alice", "PUT", "/api/v1/workspaces/acme/projects/PAY/rules", map[string]any{"grace_days": 0})
 	const pay = "/api/v1/workspaces/acme/projects/PAY/items"
 
 	var today time.Time

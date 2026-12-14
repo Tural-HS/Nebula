@@ -128,7 +128,7 @@ export interface Condition {
 }
 
 export interface RuleAction {
-  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked" | "issue_document";
+  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked" | "issue_document" | "delete_linked";
   status_id?: string;
   user_id?: string | null;
   key?: string;
@@ -167,7 +167,8 @@ export interface RuleAction {
 export interface Rule {
   id: string;
   name: string;
-  trigger: "item.created" | "item.updated" | "item.overdue";
+  /** item.late (ADR-0120): late past the project's grace, once per due date. */
+  trigger: "item.created" | "item.updated" | "item.overdue" | "item.late";
   conditions: Condition[];
   actions: RuleAction[];
   enabled: boolean;

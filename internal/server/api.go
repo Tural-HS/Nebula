@@ -78,6 +78,7 @@ func (a *api) routes(r chi.Router) {
 	a.homeRoutes(r)
 	a.noteRoutes(r)
 	a.formPublicRoutes(r)
+	a.memberRequestRoutes(r)
 	r.Get("/workspaces", a.listWorkspaces)
 	r.Post("/workspaces", a.createWorkspace)
 
@@ -103,6 +104,7 @@ func (a *api) routes(r chi.Router) {
 		a.reportsRoutes(r)
 		a.serviceTokenRoutes(r)
 		a.documentTemplateRoutes(r)
+		a.memberRequestWorkspaceRoutes(r)
 		r.Get("/members", a.listMembers)
 		r.With(requireRole(store.RoleAdmin)).Post("/members", a.addMember)
 		r.With(requireRole(store.RoleAdmin)).Patch("/members/{userID}", a.updateMemberRole)
@@ -556,8 +558,10 @@ func parseItemFilters(w http.ResponseWriter, r *http.Request) (store.ListItemsPa
 		ProjectID:   projectFrom(r).ID,
 		Query:       q.Get("q"),
 		Limit:       defaultPageSize,
-		// Cancelled items of a strict project: admins only (ADR-0110).
-		HideCanceled: hideCanceled(r),
+		// Cancelled items of a strict project are not listed (ADR-0121):
+		// an admin sees them only in the archive (category=canceled).
+		HideCanceled: projectFrom(r).StrictCancel &&
+			(q.Get("category") != "canceled" || !store.RoleAtLeast(viewer(r).Role, store.RoleAdmin)),
 	}
 	if len(p.Query) > 500 {
 		writeError(w, http.StatusBadRequest, "bad_request", "q must be at most 500 characters")

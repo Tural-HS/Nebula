@@ -111,4 +111,8 @@ suite("due dates and overdue events", () => {
     expect(describe(a, lookup)).toEqual([{ text: "son tarixi keçdi (3 gün gecikir)" }]);
     expect(actorName(a)).toBe("Sistem");
   });
+  it("describes the late-past-grace event with the grace (ADR-0120)", () => {
+    const a = act("item.late", { days_overdue: 4, grace_days: 3 }, { source: "system", actor: null });
+    expect(describe(a, lookup)).toEqual([{ text: "3 günlük güzəşt bitdi (4 gün gecikir)" }]);
+  });
 });

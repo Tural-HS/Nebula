@@ -299,6 +299,8 @@ export function ItemsPage() {
     : undefined;
   const assignable = useAssignable(ws, project);
   const today = todayIn(workspace.data?.timezone);
+  // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
+  const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
   const strictRow = projectData?.strict_cancel && canEdit
     ? (it: Item) =>
         it.status.category !== "canceled" && todayIn(workspace.data?.timezone, new Date(it.created_at)) === today && strictRemoveStatus(it) ? (
@@ -607,6 +609,11 @@ export function ItemsPage() {
                 {l.label}
               </Link>
             ))
+          )}
+          {isAdmin && projectData?.strict_cancel && (
+            <Button onClick={() => { applyState({ category: archiveView ? "" : "canceled" }); }}>
+              {archiveView ? t.deletedArchiveBack : t.deletedArchive}
+            </Button>
           )}
           {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
           {canEdit && typeButtons?.map((ty) => (

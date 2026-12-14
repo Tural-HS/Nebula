@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { useAuth } from "../auth/context";
 import { useMyRequestsUnseen } from "../api/forms";
+import { useMemberRequestCounts } from "../api/memberRequests";
 import { useMe } from "../api/hooks";
 import { t } from "../i18n";
 import { tab } from "../i18n-absences";
@@ -29,7 +30,10 @@ export interface Crumb {
 export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode }) {
   const { logout } = useAuth();
   const me = useMe();
-  const unseen = useMyRequestsUnseen().data ?? 0;
+  // Form submissions with news (ADR-0032) plus member requests not opened
+  // yet and answers not read yet (ADR-0119).
+  const requestCounts = useMemberRequestCounts().data;
+  const unseen = (useMyRequestsUnseen().data ?? 0) + (requestCounts?.inbox_unseen ?? 0) + (requestCounts?.sent_unseen ?? 0);
   // Absences are per workspace (ADR-0042): the menu entry exists inside one.
   const { ws = "" } = useParams();
   const absenceLink = ws ? `/w/${encodeURIComponent(ws)}/absence` : "";

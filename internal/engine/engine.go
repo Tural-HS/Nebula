@@ -114,10 +114,51 @@ func (e *Engine) createNotifications(ctx context.Context, j store.Job) error {
 	if _, err := e.Store.CreateNotifications(ctx, ev); err != nil {
 		return err
 	}
-	if ev.Action == store.EventApprovalRequested {
+	switch ev.Action {
+	case store.EventApprovalRequested:
 		return e.approvalRequestMail(ctx, ev)
+	case store.EventRequestCreated:
+		return e.memberRequestMail(ctx, ev)
 	}
 	return nil
+}
+
+// memberRequestMail mails a new member request to its recipient, right away
+// and to their own address (ADR-0119, like ADR-0096): only if the in-app
+// notification reached them (an active member), and not once the request
+// was withdrawn.
+func (e *Engine) memberRequestMail(ctx context.Context, ev store.Event) error {
+	to, err := e.Store.NotifiedEmails(ctx, ev.WorkspaceID, ev.ID, store.NotifyRequest)
+	if err != nil || len(to) == 0 {
+		return err
+	}
+	m, err := e.Store.MemberRequestForMail(ctx, ev.EntityID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	link := ""
+	if e.PublicURL != "" {
+		link = e.PublicURL + "/requests/m/" + ev.EntityID.String()
+	}
+	subject, body := memberRequestMail(m, link)
+	return e.Store.EnqueueDirectEmail(ctx, ev.WorkspaceID, to, truncate(subject, 300), body, fmt.Sprintf("mrq:%d", ev.ID))
+}
+
+// memberRequestMail renders the new-request mail (Azerbaijani, like the
+// workspace's other mail).
+func memberRequestMail(m store.MemberRequestMail, link string) (string, string) {
+	sender := strings.NewReplacer("\r", " ", "\n", " ").Replace(m.SenderName)
+	subject := "📨 Yeni tələb: " + sender
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s sizə tələb göndərdi:\n\n%s\n", sender, m.Body)
+	if link != "" {
+		fmt.Fprintf(&b, "\nCavab vermək və ya \"Bitdi\" demək üçün açın:\n%s\n", link)
+	}
+	b.WriteString("\n— Nebula")
+	return subject, b.String()
 }
 
 // approvalRequestMail mails the people asked to approve, right away and to
@@ -660,10 +701,22 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 	// create_linked (ADR-0079): items in other projects linked to the new
 	// item, e.g. a lease's KASKO and MTPL policies.
 	for _, a := range rule.Actions {
-		if a.Type != store.ActionCreateLinked || ev.Action != store.TriggerItemCreated {
+		if a.Type != store.ActionCreateLinked || (ev.Action != store.TriggerItemCreated && ev.Action != store.TriggerItemLate) {
 			continue
 		}
 		if err := e.createLinked(actx, log, wsID, item, a); err != nil {
+			return err
+		}
+	}
+
+	// delete_linked (ADR-0120): the linked items of a project are removed,
+	// e.g. a customer's risk entry once the payment is ticked. A monthly
+	// reset is not a reason to remove anything.
+	for _, a := range rule.Actions {
+		if a.Type != store.ActionDeleteLinked || isCycleReset(ev) {
+			continue
+		}
+		if err := e.deleteLinked(actx, log, wsID, item, a); err != nil {
 			return err
 		}
 	}

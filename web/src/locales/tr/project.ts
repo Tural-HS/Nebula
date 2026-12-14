@@ -52,6 +52,8 @@ export const tp = {
     completeHint: "Hepsi işaretlenmeden görev tamamlanamaz, hepsi işaretliyken yeniden açılamaz (yönetici dahil). Aylık döngü ve otomasyonlar etkilenmez.",
     late: "Gecikme renkli alanlar",
     lateHint: "Geciken görevin bu hücreleri (ve başlığı) gecikme gününe göre renklenir.",
+    grace: "Gecikme ek süresi (gün)",
+    graceHint: (d: number) => `Bitiş tarihinden sonra bu kadar gün ödenmese de risk değişmez. Ek süre geçince gecikme bitiş tarihinden sayılır. Boş: ${String(d)}.`,
     noFields: "Uygun alan yok.",
     saved: "Kurallar kaydedildi",
     saveLabel: "Kaydet",

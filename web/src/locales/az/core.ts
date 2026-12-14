@@ -91,7 +91,9 @@ export const t = {
   confirmDelete: "Bu tapşırığı silmək istədiyinizə əminsiniz?",
   deleteItemTitle: (key: string) => `${key} silinsin?`,
   deleteItemBody: "Tapşırıq, şərhləri və faylları silinəcək. Bunu geri qaytarmaq olmaz.",
-  deleteStrictBody: "Sənəd silinəcək və yalnız adminlər onu görəcək. Nömrəsi növbəti sənədə veriləcək. Silmək yalnız sənədin yaradıldığı gün mümkündür.",
+  deleteStrictBody: "Sənəd silinəcək və arxivə düşəcək: onu yalnız adminlər \"Silinənlər arxivi\"ndə görəcək. Nömrəsi növbəti sənədə veriləcək. Silmək yalnız sənədin yaradıldığı gün mümkündür.",
+  deletedArchive: "Silinənlər arxivi",
+  deletedArchiveBack: "Cədvələ qayıt",
   deleteItemAction: (key: string) => `${key} sil`,
 
   conflict: "Bu tapşırığı başqası dəyişdi. Ən son versiya yükləndi, yenidən cəhd edin.",
@@ -128,6 +130,7 @@ export const t = {
     changedAssignee: "icraçını dəyişdi",
     changedDue: "son tarixi dəyişdi",
     overdue: (days: number) => `son tarixi keçdi (${String(days)} gün gecikir)`,
+    late: (days: number, grace: number) => `${String(grace)} günlük güzəşt bitdi (${String(days)} gün gecikir)`,
     changedField: (name: string) => `"${name}" sahəsini dəyişdi`,
     other: (action: string) => action,
   },

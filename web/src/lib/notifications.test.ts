@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AppNotification } from "../api/notifications";
 import { tn } from "../i18n-notifications";
-import { badgeText, notificationHref, notificationText } from "./notifications";
+import { badgeText, isRequestNotification, notificationHref, notificationText } from "./notifications";
 
 const base: AppNotification = {
   id: 1,
@@ -64,5 +64,33 @@ describe("badge", () => {
     expect(tn.bellLabel(0, false)).toBe("Bildirişlər");
     expect(tn.bellLabel(3, false)).toBe("Bildirişlər, 3 oxunmamış");
     expect(tn.bellLabel(100, true)).toBe("Bildirişlər, 99-dan çox oxunmamış");
+  });
+});
+
+// Member requests (ADR-0119): no item, the request's text and link instead.
+describe("request notifications", () => {
+  const req: AppNotification = {
+    ...base,
+    kind: "request",
+    project_key: "",
+    item_number: 0,
+    item_key: "",
+    item_title: "",
+    request_id: "0193-abc",
+    request_excerpt: "Kredit sənədləri hazırdırmı?",
+  };
+  it.each([
+    [{}, "Alice sizə tələb göndərdi: Kredit sənədləri hazırdırmı?"],
+    [{ kind: "request_replied" }, "Alice tələbinizə cavab yazdı: Kredit sənədləri hazırdırmı?"],
+    [{ kind: "request_done" }, "Alice tələbinizi bitirdi: Kredit sənədləri hazırdırmı?"],
+  ] as const)("%o", (patch, want) => {
+    expect(notificationText({ ...req, ...patch })).toBe(want);
+  });
+
+  it("links to the request, not to an item", () => {
+    expect(notificationHref(req)).toBe("/requests/m/0193-abc");
+    expect(isRequestNotification(req)).toBe(true);
+    expect(isRequestNotification(base)).toBe(false);
+    expect(isRequestNotification({ request_id: null })).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import type { AppNotification } from "../api/notifications";
 import { tai } from "../i18n-approval-inbox";
 import { tap } from "../i18n-approvals";
+import { tmr } from "../i18n-member-requests";
 import { tn } from "../i18n-notifications";
 import { tsl } from "../i18n-sla";
 
@@ -46,16 +47,31 @@ export function notificationLead(n: Pick<AppNotification, "kind" | "actor_name">
       return tn.dateReminder;
     case "document_ready":
       return tn.documentReady;
+    case "request":
+      return tmr.notify.request(actor);
+    case "request_replied":
+      return tmr.notify.replied(actor);
+    case "request_done":
+      return tmr.notify.done(actor);
   }
 }
 
-/** Full plain-text message: "Alice sizi qeyd etdi: QA-12 Giriş xətası". */
-export function notificationText(n: Pick<AppNotification, "kind" | "actor_name" | "item_key" | "item_title">): string {
+/** A notification about a member request (ADR-0119), not an item. */
+export function isRequestNotification(n: Pick<AppNotification, "request_id">): n is { request_id: string } {
+  return typeof n.request_id === "string" && n.request_id !== "";
+}
+
+/** Full plain-text message: "Alice sizi qeyd etdi: QA-12 Giriş xətası"; for a request, its text. */
+export function notificationText(
+  n: Pick<AppNotification, "kind" | "actor_name" | "item_key" | "item_title" | "request_id" | "request_excerpt">,
+): string {
+  if (isRequestNotification(n)) return `${notificationLead(n)}: ${n.request_excerpt ?? ""}`;
   return `${notificationLead(n)}: ${n.item_key} ${n.item_title}`;
 }
 
-/** Deep link that opens the item drawer on the project page. */
-export function notificationHref(n: Pick<AppNotification, "workspace_slug" | "project_key" | "item_number">): string {
+/** Deep link that opens the item drawer on the project page, or the request. */
+export function notificationHref(n: Pick<AppNotification, "workspace_slug" | "project_key" | "item_number" | "request_id">): string {
+  if (isRequestNotification(n)) return `/requests/m/${encodeURIComponent(n.request_id)}`;
   return `/w/${encodeURIComponent(n.workspace_slug)}/p/${encodeURIComponent(n.project_key)}?item=${String(n.item_number)}`;
 }
 

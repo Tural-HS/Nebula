@@ -959,6 +959,19 @@ func deleteItemTx(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, num
 	if err := appendEvent(ctx, tx, wsID, actorID, "item", id, "item.deleted", extra); err != nil {
 		return err
 	}
+	// A deleted document gives its number back (ADR-0121): the number is
+	// unique per template, and a deleted document can never use it again.
+	var docNo *string
+	if err := tx.QueryRow(ctx, `WITH old AS (SELECT item_id, doc_number FROM document_issues
+			WHERE item_id = $1 AND doc_number IS NOT NULL FOR UPDATE)
+		UPDATE document_issues d SET doc_number = NULL FROM old WHERE d.item_id = old.item_id
+		RETURNING old.doc_number`, id).Scan(&docNo); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	} else if err == nil && docNo != nil {
+		if err := appendEvent(ctx, tx, wsID, actorID, "item", id, "document.number_released", map[string]any{"doc_number": *docNo, "reason": "item_deleted"}); err != nil {
+			return err
+		}
+	}
 	// A deleted item's links go with it (ADR-0028); the other side's history
 	// records link.removed.
 	if err := removeItemLinks(ctx, tx, wsID, actorID, id); err != nil {

@@ -76,6 +76,9 @@ var watchedChanges = []struct{ change, kind string }{
 // enqueues a notifications job only when there may be something to do.
 // Imported items never dispatch (ADR-0011), so they never notify either.
 func notifiable(e Event) bool {
+	if e.EntityType == EntityMemberRequest {
+		return e.Action == EventRequestCreated || e.Action == EventRequestReplied || e.Action == EventRequestDone
+	}
 	if e.EntityType != "item" || e.Source == "import" {
 		return false
 	}
@@ -142,6 +145,14 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 		return 0, nil
 	}
 	n := 0
+	if e.EntityType == EntityMemberRequest {
+		err := s.inTx(ctx, func(tx pgx.Tx) error {
+			var err error
+			n, err = createRequestNotifications(ctx, tx, e)
+			return err
+		})
+		return n, err
+	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var projectID uuid.UUID
 		var assignee, reporter *uuid.UUID
@@ -422,6 +433,11 @@ type Notification struct {
 	ItemTitle     string     `json:"item_title"`
 	ActorID       *uuid.UUID `json:"actor_id"`
 	ActorName     *string    `json:"actor_name"`
+	// A member request's notification (ADR-0119) has no item: project and
+	// item fields are empty, the request's ID and the start of its text
+	// are set instead.
+	RequestID      *uuid.UUID `json:"request_id"`
+	RequestExcerpt string     `json:"request_excerpt,omitempty"`
 }
 
 // visibleNotification is the access predicate on a notification row n joined
@@ -431,14 +447,18 @@ const visibleNotification = `(p.visibility = 'workspace' OR m.role IN ('admin', 
 	OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = n.recipient_id))`
 
 // notificationFrom joins what a visible notification needs. Rows of deleted
-// items and of projects the recipient lost access to are filtered out.
+// items and of projects the recipient lost access to are filtered out. A
+// request notification (ADR-0119) is visible while its request exists: it
+// is the recipient's own (the request cascades it away when withdrawn).
 const notificationFrom = ` FROM notifications n
 	JOIN workspaces w ON w.id = n.workspace_id
 	LEFT JOIN users a ON a.id = n.actor_id
 	JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = n.recipient_id
-	JOIN projects p ON p.workspace_id = n.workspace_id AND p.id = n.project_id
-	JOIN items i ON i.workspace_id = n.workspace_id AND i.id = n.item_id AND i.deleted_at IS NULL
-	WHERE n.recipient_id = $1 AND w.archived_at IS NULL AND p.archived_at IS NULL AND ` + visibleNotification
+	LEFT JOIN projects p ON p.workspace_id = n.workspace_id AND p.id = n.project_id
+	LEFT JOIN items i ON i.workspace_id = n.workspace_id AND i.id = n.item_id AND i.deleted_at IS NULL
+	LEFT JOIN member_requests r ON r.id = n.request_id
+	WHERE n.recipient_id = $1 AND w.archived_at IS NULL
+	  AND (r.id IS NOT NULL OR (i.id IS NOT NULL AND p.archived_at IS NULL AND ` + visibleNotification + `))`
 
 // NotificationFilter selects a page of a user's notifications.
 type NotificationFilter struct {
@@ -463,7 +483,8 @@ func (s *Store) ListNotifications(ctx context.Context, userID uuid.UUID, f Notif
 		args = append(args, f.Before)
 	}
 	rows, err := s.pool.Query(ctx, `SELECT n.id, n.kind, n.read_at IS NOT NULL, n.created_at, w.slug, w.name,
-			p.key, i.number, i.title, n.actor_id, a.display_name`+notificationFrom+cond+`
+			COALESCE(p.key, ''), COALESCE(i.number, 0), COALESCE(i.title, ''), n.actor_id, a.display_name,
+			n.request_id, COALESCE(left(r.body, `+strconv.Itoa(requestExcerpt)+`), '')`+notificationFrom+cond+`
 		ORDER BY n.id DESC LIMIT $2`, args...)
 	if err != nil {
 		return nil, "", err
@@ -471,8 +492,10 @@ func (s *Store) ListNotifications(ctx context.Context, userID uuid.UUID, f Notif
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Notification, error) {
 		var n Notification
 		err := r.Scan(&n.ID, &n.Kind, &n.Read, &n.CreatedAt, &n.WorkspaceSlug, &n.WorkspaceName,
-			&n.ProjectKey, &n.ItemNumber, &n.ItemTitle, &n.ActorID, &n.ActorName)
-		n.ItemKey = fmt.Sprintf("%s-%d", n.ProjectKey, n.ItemNumber)
+			&n.ProjectKey, &n.ItemNumber, &n.ItemTitle, &n.ActorID, &n.ActorName, &n.RequestID, &n.RequestExcerpt)
+		if n.RequestID == nil {
+			n.ItemKey = fmt.Sprintf("%s-%d", n.ProjectKey, n.ItemNumber)
+		}
 		return n, err
 	})
 	if err != nil {

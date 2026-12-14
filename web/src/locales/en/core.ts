@@ -92,7 +92,9 @@ export const t = {
   confirmDelete: "Are you sure you want to delete this item?",
   deleteItemTitle: (key: string) => `Delete ${key}?`,
   deleteItemBody: "The item, its comments and files will be deleted. This cannot be undone.",
-  deleteStrictBody: "The document is removed and only admins will see it. Its number goes to the next document. Removing is possible only on the day it was created.",
+  deleteStrictBody: "The document is removed to the archive: only admins see it, in the \"Removed archive\". Its number goes to the next document. Removing is possible only on the day it was created.",
+  deletedArchive: "Removed archive",
+  deletedArchiveBack: "Back to the table",
   deleteItemAction: (key: string) => `Delete ${key}`,
 
   conflict: "Someone else changed this item. The latest version has been loaded; please try again.",
@@ -129,6 +131,7 @@ export const t = {
     changedAssignee: "changed the assignee",
     changedDue: "changed the due date",
     overdue: (days: number) => `passed the due date (${String(days)} ${plural("en", days, { one: "day", other: "days" })} overdue)`,
+    late: (days: number, grace: number) => `${String(grace)}-day grace ended (${String(days)} days late)`,
     changedField: (name: string) => `changed the "${name}" field`,
     other: (action: string) => action,
   },
