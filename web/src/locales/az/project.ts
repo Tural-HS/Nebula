@@ -1,6 +1,16 @@
 // Azerbaijani strings for project settings and privacy (ADR-0013).
 export const tp = {
   settings: "Layihə ayarları",
+  related: {
+    label: "Əlaqəli layihələr",
+    hint: "Layihənin siyahısının üstündə əlaqəli layihələrə keçidlər. Avtomatik: sənəd şablonu, reyestr, qayda, əlaqəli formula və ya dövr cədvəli ilə bağlı olanlar, onlarla bağlı olanlar da (bütün zəncir). Hər kəs yalnız aça bildiyi layihələri görür.",
+    auto: "Avtomatik bağlı",
+    autoNone: "Bu layihə ayarlarla heç bir layihəyə bağlı deyil.",
+    add: "Layihə əlavə et",
+    hidden: "Bu layihədə gizlədilən",
+    hide: "Bu layihədə gizlət",
+    saved: "Əlaqəli layihələr saxlanıldı",
+  },
   rules: {
     queues: "Sayğaclar",
     queuesHint: "Cədvəlin üstündəki sayğaclardan hansıları göstərmək. \"Bu ay bitir\" yalnız son tarixi bu ay olan və hələ görülməmiş tapşırıqları sayır.",
