@@ -90,6 +90,11 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 		if err != nil {
 			return err
 		}
+		// Member requests are private to their two people (ADR-0119): no
+		// webhook hears of them, not even a "*" subscription.
+		if e.EntityType == EntityMemberRequest {
+			hooks = nil
+		}
 		// Night hold (ADR-0085): chat messages of the night wait for the
 		// morning digest time. Resolved once, only for a chat webhook.
 		var hold *time.Time

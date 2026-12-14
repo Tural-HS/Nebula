@@ -32,6 +32,7 @@ const FormPage = named(() => import("./pages/FormPage"), "FormPage");
 const FormsPage = named(() => import("./pages/FormsPage"), "FormsPage");
 const MyRequestsPage = named(() => import("./pages/MyRequestsPage"), "MyRequestsPage");
 const MyRequestPage = named(() => import("./pages/MyRequestsPage"), "MyRequestPage");
+const MemberRequestPage = named(() => import("./pages/MyRequestsPage"), "MemberRequestPage");
 const AuditLogPage = named(() => import("./pages/settings/AuditLogPage"), "AuditLogPage");
 const AutomationsPage = named(() => import("./pages/settings/AutomationsPage"), "AutomationsPage");
 const EmailPage = named(() => import("./pages/settings/EmailPage"), "EmailPage");
@@ -102,6 +103,7 @@ export function App() {
             <Route path="/f/:ref" element={<FormPage />} />
             <Route path="/requests" element={<MyRequestsPage />} />
             <Route path="/requests/:id" element={<MyRequestPage />} />
+            <Route path="/requests/m/:id" element={<MemberRequestPage />} />
             <Route path="/w/:ws/p/:project/forms" element={<ProjectGate><FormsPage /></ProjectGate>} />
             <Route path="/w/:ws/settings" element={<MembersPage />} />
             <Route path="/w/:ws/settings/general" element={<GeneralPage />} />

@@ -78,6 +78,7 @@ func (a *api) routes(r chi.Router) {
 	a.homeRoutes(r)
 	a.noteRoutes(r)
 	a.formPublicRoutes(r)
+	a.memberRequestRoutes(r)
 	r.Get("/workspaces", a.listWorkspaces)
 	r.Post("/workspaces", a.createWorkspace)
 
@@ -103,6 +104,7 @@ func (a *api) routes(r chi.Router) {
 		a.reportsRoutes(r)
 		a.serviceTokenRoutes(r)
 		a.documentTemplateRoutes(r)
+		a.memberRequestWorkspaceRoutes(r)
 		r.Get("/members", a.listMembers)
 		r.With(requireRole(store.RoleAdmin)).Post("/members", a.addMember)
 		r.With(requireRole(store.RoleAdmin)).Patch("/members/{userID}", a.updateMemberRole)
