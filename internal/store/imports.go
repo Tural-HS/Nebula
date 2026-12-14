@@ -101,7 +101,7 @@ func (s *Store) ImportItems(ctx context.Context, p ImportParams) (ImportResult, 
 			if err != nil {
 				return err
 			}
-			if prep.fields, err = cache.withFormulas(ctx, tx, prep.fields, prep.due); err != nil {
+			if prep.fields, err = cache.withFormulas(ctx, tx, formulaItem{}, prep.fields, prep.due); err != nil {
 				return err
 			}
 			// Rows number in file order; a dry run or a failed import rolls

@@ -104,7 +104,7 @@ func prepareItem(ctx context.Context, q querier, c *itemCache, p CreateItemParam
 // withFormulas returns fields with the workspace's formula values computed
 // (ADR-0030). The first call share-locks the workspace row for the rest of
 // the transaction, so a concurrent formula change waits for this write.
-func (c *itemCache) withFormulas(ctx context.Context, q querier, fields map[string]any, due *string) (map[string]any, error) {
+func (c *itemCache) withFormulas(ctx context.Context, q querier, it formulaItem, fields map[string]any, due *string) (map[string]any, error) {
 	if c.formulas == nil {
 		fs, err := loadFormulaSet(ctx, q, c.wsID, true)
 		if err != nil {
@@ -112,7 +112,7 @@ func (c *itemCache) withFormulas(ctx context.Context, q querier, fields map[stri
 		}
 		c.formulas = fs
 	}
-	return c.formulas.apply(ctx, q, fields, due)
+	return c.formulas.apply(ctx, q, it, fields, due)
 }
 
 func (c *itemCache) itemType(ctx context.Context, q querier, key string) (itemTypeRow, error) {
