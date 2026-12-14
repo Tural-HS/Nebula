@@ -92,7 +92,6 @@ export const t = {
   confirmDelete: "Are you sure you want to delete this item?",
   deleteItemTitle: (key: string) => `Delete ${key}?`,
   deleteItemBody: "The item, its comments and files will be deleted. This cannot be undone.",
-  deleteStrictBody: "The document is removed to the archive: only admins see it, in the \"Removed archive\". Its number goes to the next document. Removing is possible only on the day it was created.",
   deletedArchive: "Removed archive",
   deletedArchiveBack: "Back to the table",
   deleteItemAction: (key: string) => `Delete ${key}`,

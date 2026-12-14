@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { BulkFailedError, bulkItemText, postBulk, useBulkItems, type BulkChange, type BulkItemError } from "../api/bulk";
-import { ApiError } from "../api/client";
+import { api, ApiError, path } from "../api/client";
 import { keys } from "../api/hooks";
 import type { FieldDefinition, FieldValue, Item, Member, Status } from "../api/types";
 import { useToast } from "../components/toast-context";
@@ -10,6 +10,8 @@ import { Button, Dialog, Input, Select } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { undoPlan } from "../lib/bulkUndo";
+import { errorText } from "../lib/errors";
+import { removeEach, type RemoveFailure } from "../lib/strictRemove";
 import { parseDraft } from "../lib/inline";
 
 // ---------------------------------------------------------------------------
@@ -20,9 +22,15 @@ import { parseDraft } from "../lib/inline";
 
 const BULK_FIELD_TYPES = new Set<FieldDefinition["type"]>(["select", "user", "number", "text", "date", "url", "email", "boolean"]);
 
-export function BulkBar({ ws, project, projectKey, selected, statuses, assignable, fields, isAdmin, strict = false, onClear }: {
+export function BulkBar({ ws, project, projectKey, selected, statuses, assignable, fields, isAdmin, strict = false, strictRemove, onClear }: {
   /** A strict project never deletes (ADR-0110). */
   strict?: boolean;
+  /**
+   * A strict project's "Sil" (ADR-0123): the cancelled status a selected item
+   * would move to, undefined for one the page does not offer (not created
+   * today, already removed). Absent: no "Sil" for strict items here.
+   */
+  strictRemove?: ((it: Item) => Status | undefined) | undefined;
   ws: string;
   project: string;
   projectKey: string;
@@ -41,6 +49,9 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
   const [fieldValue, setFieldValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failed, setFailed] = useState<{ items: BulkItemError[]; conflict: boolean } | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState<number | null>(null); // items done so far, while running
+  const [removeFailed, setRemoveFailed] = useState<{ failed: RemoveFailure[]; removed: number } | null>(null);
   const editable = [...fields.values()].filter((f) => !f.archived && f.next_number == null && BULK_FIELD_TYPES.has(f.type));
   const def = fields.get(fieldKey);
 
@@ -98,7 +109,30 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
     run({ fields: { [def.key]: v } });
   };
 
-  const busy = bulk.isPending;
+  // Strict "Sil": each item with its own PATCH (own version check, audit
+  // event and number release), so one refused item does not undo the rest.
+  const removable = strictRemove ? selected.filter((it) => strictRemove(it) !== undefined) : [];
+  const skipped = strictRemove ? selected.filter((it) => strictRemove(it) === undefined) : [];
+  const runRemove = async () => {
+    if (!strictRemove || removable.length === 0) return;
+    setRemoving(0);
+    try {
+      const res = await removeEach(removable, strictRemove,
+        (it, statusId) => api("PATCH", path`/workspaces/${ws}/projects/${project}/items/${it.number}`, { version: it.version, status_id: statusId }),
+        setRemoving);
+      setConfirmRemove(false);
+      if (res.removed.length > 0) toast("success", tc.strictDeleted(res.removed.length));
+      // On a failure the selection stays: the removed rows leave the list, the
+      // refused ones stay ticked next to the reasons.
+      if (res.failed.length > 0) setRemoveFailed({ failed: res.failed, removed: res.removed.length });
+      else onClear();
+    } finally {
+      setRemoving(null);
+      void qc.invalidateQueries({ queryKey: keys.items(ws, project) });
+    }
+  };
+
+  const busy = bulk.isPending || removing !== null;
   return (
     <div
       role="toolbar"
@@ -158,6 +192,9 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
           {def && <Button type="submit" disabled={busy}>{tc.apply}</Button>}
         </form>
       )}
+      {strictRemove && (
+        <Button variant="danger" disabled={busy} onClick={() => { setConfirmRemove(true); }}>{t.delete}</Button>
+      )}
       {isAdmin && !strict && (
         <Button variant="danger" disabled={busy} onClick={() => { setConfirmDelete(true); }}>{tc.bulkDelete}</Button>
       )}
@@ -169,6 +206,41 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
           <Button onClick={() => { setConfirmDelete(false); }}>{t.cancel}</Button>
           <Button variant="danger" disabled={busy} onClick={() => { run({ delete: true }); }}>{tc.bulkDeleteAction(selected.length)}</Button>
         </div>
+      </Dialog>
+      <Dialog open={confirmRemove} onClose={() => { if (removing === null) setConfirmRemove(false); }}
+        title={removable.length > 0 ? tc.strictDeleteTitle(removable.length) : t.delete}>
+        <div className="text-sm">
+          {removable.length > 0 ? <p className="text-zinc-600 dark:text-zinc-300">{tc.strictDeleteBody}</p> : <p role="alert">{tc.strictDeleteNone}</p>}
+          {removable.length > 0 && skipped.length > 0 && (
+            <div className="mt-3">
+              <p>{tc.strictDeleteSkipped(skipped.length)}</p>
+              <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5 font-mono" data-testid="strict-skipped">
+                {skipped.map((it) => <li key={it.number}>{it.key}</li>)}
+              </ul>
+            </div>
+          )}
+          {removing !== null && <p role="status" className="mt-3 tabular-nums">{tc.strictDeleting(removing, removable.length)}</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Button disabled={removing !== null} onClick={() => { setConfirmRemove(false); }}>{t.cancel}</Button>
+          {removable.length > 0 && (
+            <Button variant="danger" disabled={busy} onClick={() => { void runRemove(); }}>{tc.strictDeleteAction(removable.length)}</Button>
+          )}
+        </div>
+      </Dialog>
+      <Dialog open={removeFailed !== null} onClose={() => { setRemoveFailed(null); }} title={tc.strictDeleteFailedTitle}>
+        {removeFailed && (
+          <div className="text-sm" role="alert">
+            <p>{tc.strictDeleteFailed(removeFailed.failed.length, removeFailed.removed)}</p>
+            <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-5" data-testid="strict-errors">
+              {removeFailed.failed.map((f) => (
+                <li key={f.item.number}>
+                  <span className="font-mono">{f.item.key}</span>: {errorText(f.error)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Dialog>
       <Dialog open={failed !== null} onClose={() => { setFailed(null); }} title={tc.bulkFailedTitle}>
         {failed && (

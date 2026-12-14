@@ -44,6 +44,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - REY-də "Sürücülər" sütunu: müştərinin aktiv sürücülərinin sayı avtomatik (`@card_children`): [ADR-0118](docs/adr/0118-driver-count-column.md)
 - "Tələblərim"-dən iş yoldaşına tələb (iki nəfərlik, fərqli bildiriş və səs, alana dərhal mail): [ADR-0119](docs/adr/0119-member-requests.md)
 - Layihənin içində əlaqəli layihələrə keçid (konfiqurasiyadan avtomatik + admin düzəlişi, bütün zəncir): [ADR-0122](docs/adr/0122-related-projects.md)
+- Ciddi layihədə "Sil" yalnız cədvəlin üstündə (sətirdə yox): sətirləri seç, bir dəfə sil, hər qeyd öz sorğusu ilə: [ADR-0123](docs/adr/0123-strict-bulk-delete.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

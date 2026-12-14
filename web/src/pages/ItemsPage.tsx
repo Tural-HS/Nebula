@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
 import { documentHoldersQuery, useLetterBlanks } from "../api/documents";
-import { useAddChoice, useAssignable, useCreateItem, useUpdateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
+import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
 import { RelatedProjects } from "../components/RelatedProjects";
@@ -15,7 +15,6 @@ import { Button, Dialog, EmptyState, ErrorState, Input, Select, Spinner } from "
 import { tv } from "../i18n-views";
 import { cn } from "../lib/cn";
 import { t } from "../i18n";
-import { errorText } from "../lib/errors";
 import { tap } from "../i18n-approvals";
 import { tp } from "../i18n-project";
 import { tr } from "../i18n-recur";
@@ -48,6 +47,7 @@ import { ExportMenu } from "./ExportMenu";
 import { FilterChips, QueueStrip } from "./ListTools";
 import { filterChips } from "../lib/filterChips";
 import { itemSaveErrorText } from "../lib/approvals";
+import { removeTarget } from "../lib/strictRemove";
 import { tlg } from "../i18n-ledger";
 
 // The board (drag and drop) and the item panel (comments, activity) load on
@@ -146,13 +146,10 @@ export function ItemsPage() {
     return typesInUse(types.data ?? [], projectCounts.data?.by_status).filter((ty) => !letterTypes.has(ty.key));
   }, [letterBlanks.data, types.data, projectCounts.data]);
   const [createType, setCreateType] = useState<string | undefined>(undefined);
-  // A strict project (ADR-0110) removes an item with a red "Sil" on its row,
-  // only on the day it was created; it moves to the hidden cancelled status
-  // (ADR-0114, ADR-0116). The server enforces the day; the row only offers it.
-  const updateItem = useUpdateItem(ws, project);
-  const [removing, setRemoving] = useState<Item | null>(null);
-  const strictRemoveStatus = (it: Item) =>
-    types.data?.find((ty) => ty.id === it.type.id)?.statuses.find((st) => st.category === "canceled");
+  // A strict project (ADR-0110) removes items only with the red "Sil" in the
+  // bulk bar above the table (ADR-0123): tick the rows, "Sil", confirm. Only
+  // items created today move to the hidden cancelled status (ADR-0114). The
+  // server enforces the day; the page only offers it. Rows have no "Sil".
   const rules = useProjectRules(ws, project);
   // Year tabs (ADR-0075): ?year=N shows that year of the linked periods.
   const periodsConfig = rules.data?.periods ?? null;
@@ -301,14 +298,8 @@ export function ItemsPage() {
   const today = todayIn(workspace.data?.timezone);
   // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
-  const strictRow = projectData?.strict_cancel && canEdit
-    ? (it: Item) =>
-        it.status.category !== "canceled" && todayIn(workspace.data?.timezone, new Date(it.created_at)) === today && strictRemoveStatus(it) ? (
-          <Button variant="danger" className="h-7 shrink-0 px-2 text-xs" aria-label={t.deleteItemAction(it.key)}
-            onClick={(e) => { e.stopPropagation(); setRemoving(it); }}>
-            {t.delete}
-          </Button>
-        ) : null
+  const strictRemove = projectData?.strict_cancel && canEdit && !archiveView
+    ? (it: Item) => removeTarget(it, types.data, workspace.data?.timezone, today)
     : undefined;
   const month = parseMonth(params.get("cal")) ?? monthOf(today);
 
@@ -725,6 +716,7 @@ export function ItemsPage() {
             fields={fields}
             isAdmin={isAdmin}
             strict={projectData?.strict_cancel ?? false}
+            strictRemove={strictRemove}
             onClear={() => { setSelected(new Set()); }}
           />
         )}
@@ -799,7 +791,6 @@ export function ItemsPage() {
               )}
               <div className={cn("min-h-0", all.length > 0 && "flex-1")}>
                 <ItemTable
-                  rowAction={strictRow}
                   items={all}
                   columns={tableColumns}
                   fields={fields}
@@ -865,27 +856,6 @@ export function ItemsPage() {
           <ItemDrawer ws={ws} project={project} n={openItem} canEdit={canEdit} isAdmin={isAdmin} onClose={() => { setParam("item", null); }} nav={drawerNav} />
         </Suspense>
       )}
-      <Dialog open={removing !== null} onClose={() => { setRemoving(null); }} title={removing ? t.deleteItemTitle(removing.key) : ""}>
-        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t.deleteStrictBody}</p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button onClick={() => { setRemoving(null); }}>{t.cancel}</Button>
-          <Button
-            variant="danger"
-            disabled={updateItem.isPending}
-            onClick={() => {
-              const it = removing;
-              const target = it ? strictRemoveStatus(it) : undefined;
-              if (!it || !target) return;
-              updateItem.mutate({ n: it.number, patch: { version: it.version, status_id: target.id } }, {
-                onSuccess: () => { setRemoving(null); toast("success", t.deleted); },
-                onError: (e) => { toast("error", errorText(e)); },
-              });
-            }}
-          >
-            {removing ? t.deleteItemAction(removing.key) : t.delete}
-          </Button>
-        </div>
-      </Dialog>
       <CreateItemDialog
         key={createType ?? ""}
         ws={ws}
