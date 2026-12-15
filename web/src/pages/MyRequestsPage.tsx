@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useMarkSeen, useMyRequest, useMyRequests, useMyRequestsUnseen, type MyRequest } from "../api/forms";
 import {
+  isOpenStatus,
   useAnswerMemberRequest,
   useMarkMemberRequestSeen,
   useMemberRequest,
@@ -12,8 +13,10 @@ import {
   type MemberRequest,
   type RequestBox,
 } from "../api/memberRequests";
+import { ApiError } from "../api/client";
 import { useConfirm } from "../components/confirm-context";
 import { Layout } from "../components/Layout";
+import { DeadlineChips, MemberRequestStatus, RequestTimeline, TrackingActions } from "../components/MemberRequestTracking";
 import { NewMemberRequest } from "../components/NewMemberRequest";
 import { useToast } from "../components/toast-context";
 import { Button, EmptyState, ErrorState, FieldError, Label, Spinner, StatusBadge, Textarea } from "../components/ui";
@@ -141,7 +144,7 @@ function MemberRequestRow({ r }: { r: MemberRequest }) {
         data-request={r.id}
         className={cn(
           "flex flex-col gap-1 p-3 hover:bg-zinc-50 sm:flex-row sm:items-center sm:gap-3 dark:hover:bg-zinc-800/50",
-          incoming && r.status === "open" && "border-l-4 border-amber-500",
+          incoming && isOpenStatus(r.status) && "border-l-4 border-amber-500",
           r.unseen && incoming && "bg-amber-50/70 dark:bg-amber-950/30",
         )}
       >
@@ -156,19 +159,14 @@ function MemberRequestRow({ r }: { r: MemberRequest }) {
           </span>
           <span className="truncate text-sm font-medium">{r.body}</span>
         </span>
-        <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+        <span className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+          <DeadlineChips r={r} />
           <MemberRequestStatus r={r} />
           <time dateTime={r.created_at} title={formatDateTime(r.created_at)}>{formatRelative(r.created_at)}</time>
         </span>
       </Link>
     </li>
   );
-}
-
-function MemberRequestStatus({ r }: { r: Pick<MemberRequest, "status"> }) {
-  return r.status === "done"
-    ? <StatusBadge name={tmr.statusDone} category="done" />
-    : <StatusBadge name={tmr.statusOpen} category="in_progress" />;
 }
 
 /** The requester's own form submissions (ADR-0032). */
@@ -230,15 +228,24 @@ function MemberRequestView({ r }: { r: MemberRequest }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [reply, setReply] = useState("");
+  const [lateReason, setLateReason] = useState("");
   const replyId = useId();
+  const reasonId = useId();
+  const open = isOpenStatus(r.status);
+  // A late resolve needs a reason (ADR-0126): asked for when the request is
+  // overdue now, or when the server says the deadline passed meanwhile.
+  const askedReason = answer.error instanceof ApiError && answer.error.field === "late_reason";
+  const needReason = open && (r.overdue || askedReason);
 
   const send = (done: boolean) => {
     const text = reply.trim();
+    const reason = lateReason.trim();
     answer.mutate(
-      { ...(text ? { reply: text } : {}), ...(done ? { done: true } : {}) },
+      { ...(text ? { reply: text } : {}), ...(done ? { done: true } : {}), ...(done && reason ? { late_reason: reason } : {}) },
       {
         onSuccess: () => {
           setReply("");
+          setLateReason("");
           toast("success", done ? tmr.closed : tmr.replied);
         },
       },
@@ -254,6 +261,7 @@ function MemberRequestView({ r }: { r: MemberRequest }) {
         <h1 id="mreq-title" className="sr-only">{tmr.badge}</h1>
         <p className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
           <MemberRequestStatus r={r} />
+          <DeadlineChips r={r} />
           <span>{tmr.sentAt(formatDateTime(r.created_at))}</span>
           {r.done_at && <span>{tmr.doneAt(formatDateTime(r.done_at))}</span>}
         </p>
@@ -272,6 +280,7 @@ function MemberRequestView({ r }: { r: MemberRequest }) {
           </p>
         )}
       </section>
+      <TrackingActions r={r} />
       <section aria-labelledby="mreq-reply" className="rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
         <h2 id="mreq-reply" className="text-sm font-semibold">{tmr.reply}</h2>
         {r.reply ? (
@@ -294,22 +303,36 @@ function MemberRequestView({ r }: { r: MemberRequest }) {
               value={reply}
               onChange={(e) => { setReply(e.target.value); }}
             />
+            {needReason && (
+              <div>
+                <Label htmlFor={reasonId}>{tmr.lateReason}</Label>
+                <Textarea
+                  id={reasonId}
+                  rows={2}
+                  maxLength={1000}
+                  value={lateReason}
+                  onChange={(e) => { setLateReason(e.target.value); }}
+                />
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{tmr.lateReasonHint}</p>
+              </div>
+            )}
             <FieldError error={answer.error} />
             <div className="flex flex-wrap items-center gap-2">
               <Button disabled={answer.isPending || reply.trim() === ""} onClick={() => { send(false); }}>
                 {tmr.sendReply}
               </Button>
-              {r.status === "open" && (
-                <Button variant="primary" disabled={answer.isPending} onClick={() => { send(true); }}>
+              {open && (
+                <Button variant="primary" disabled={answer.isPending || (needReason && lateReason.trim() === "")} onClick={() => { send(true); }}>
                   ✓ {tmr.done}
                 </Button>
               )}
             </div>
-            {r.status === "open" && <p className="text-xs text-zinc-500 dark:text-zinc-400">{tmr.doneHint}</p>}
+            {open && <p className="text-xs text-zinc-500 dark:text-zinc-400">{tmr.doneHint}</p>}
           </div>
         )}
       </section>
-      {!incoming && (
+      <RequestTimeline r={r} />
+      {!incoming && (r.status === "open" || !r.tracked) && (
         <div>
           <Button
             variant="dangerGhost"
