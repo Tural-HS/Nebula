@@ -199,6 +199,11 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 		if t.sourceID == nil {
 			return invalid("template_id", "the template has no source project")
 		}
+		// A passive trigger (ADR-0131), e.g. a finished customer's monthly
+		// payment, issues nothing, whoever changed it.
+		if passive, err := itemIsPassive(ctx, tx, p.Trigger.ID); err != nil || passive {
+			return err
+		}
 		var sources []uuid.UUID
 		var triggerHolder *issueSource
 		if p.Action.Holders == HoldersTrigger {
@@ -231,7 +236,8 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 		}
 		for _, srcID := range sources {
 			var src issueSource
-			err := tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, srcID).
+			err := tx.QueryRow(ctx, `SELECT id, project_id, title, fields FROM items
+				WHERE id = $1 AND deleted_at IS NULL AND passive_at IS NULL FOR UPDATE`, srcID).
 				Scan(&src.id, &src.projectID, &src.title, &src.fields)
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
@@ -281,7 +287,8 @@ func autoSources(ctx context.Context, tx pgx.Tx, p AutoIssueParams, sourceProjec
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id FROM items
-		WHERE workspace_id = $1 AND project_id = $2 AND deleted_at IS NULL AND parent_id IS NULL AND id <> $3
+		WHERE workspace_id = $1 AND project_id = $2 AND deleted_at IS NULL AND passive_at IS NULL
+		  AND parent_id IS NULL AND id <> $3
 		  AND fields @> jsonb_build_object($4::text, $5::jsonb)
 		ORDER BY number LIMIT $6`, p.WorkspaceID, sourceProject, p.Trigger.ID, p.Action.Match, string(raw), maxAutoSources)
 	if err != nil {
@@ -786,7 +793,7 @@ func triggerAsHolder(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t Docume
 		JOIN statuses st ON st.id = i.status_id
 		JOIN items par ON par.id = i.parent_id
 		WHERE i.id = $1 AND i.deleted_at IS NULL AND ty.key = $2 AND st.category <> 'canceled'
-		  AND par.deleted_at IS NULL AND par.parent_id IS NULL AND par.project_id = $3
+		  AND par.deleted_at IS NULL AND par.passive_at IS NULL AND par.parent_id IS NULL AND par.project_id = $3
 		FOR SHARE OF i`, p.Trigger.ID, t.HolderTypeKey, *t.sourceID).Scan(&h.id, &h.projectID, &h.title, &h.fields, &parent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, nil, nil

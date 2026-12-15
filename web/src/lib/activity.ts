@@ -7,6 +7,7 @@ import { ta } from "../i18n-attach";
 import { te } from "../i18n-evidence";
 import { tf } from "../i18n-forms";
 import { tl } from "../i18n-links";
+import { tps } from "../i18n-passive";
 import { ts } from "../i18n-subtasks";
 import { formatDate } from "./format";
 import { formatMoney, isMoneyValue } from "./money";
@@ -52,6 +53,13 @@ export function describe(a: Activity, lookup: Lookup): Line[] {
     }
     case "item.deleted":
       return [{ text: t.act.deleted }];
+    case "item.deactivated":
+    case "item.reactivated": {
+      // ADR-0131: a linked item changed with others says which.
+      const from = Array.isArray(a.data.linked_from) ? a.data.linked_from.filter((k): k is string => typeof k === "string") : [];
+      const text = a.action === "item.deactivated" ? tps.act.deactivated : tps.act.reactivated;
+      return [{ text: from.length > 0 ? `${text} (${tps.act.linkedFrom(from.join(", "))})` : text }];
+    }
     case "item.overdue":
       return [{ text: t.act.overdue(typeof a.data.days_overdue === "number" ? a.data.days_overdue : 0) }];
     case "item.late":

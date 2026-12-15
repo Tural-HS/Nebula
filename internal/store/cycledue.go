@@ -142,7 +142,7 @@ func applyCycleUpdate(ctx context.Context, tx pgx.Tx, u UpdateItemParams, in che
 // valid day field and either no due date yet, or paid while due before this
 // month and that month already closed (so its snapshot holds the late
 // month's values before the roll resets them).
-const dueCandidates = `i.deleted_at IS NULL
+const dueCandidates = `i.deleted_at IS NULL AND i.passive_at IS NULL
 	AND (((i.fields ->> c.due_day_field) ~ '^\d{4}-\d{2}-\d{2}$' AND jsonb_typeof(i.fields -> c.due_day_field) = 'string')
 		OR (c.due_start_field IS NOT NULL AND jsonb_typeof(i.fields -> c.due_start_field) = 'string'
 			AND (i.fields ->> c.due_start_field) ~ '^\d{4}-\d{2}-\d{2}$'))

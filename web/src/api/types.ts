@@ -212,6 +212,10 @@ export interface Item {
   ticked_on?: Record<string, string>;
   /** SLA clock (ADR-0045); null when the project has no SLA policy. */
   sla?: ItemSla | null;
+  /** Out of the working lists and the scheduler (ADR-0131). */
+  passive?: boolean;
+  /** When it was made passive; null while active. */
+  passive_at?: string | null;
   version: number;
   created_at: string;
   updated_at: string;

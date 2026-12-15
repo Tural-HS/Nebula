@@ -24,4 +24,8 @@ describe("filterChips", () => {
     expect(chips.find((c) => c.key === "field.prio")?.clear).toEqual({ fields: { other: "x" } });
     expect(chips.find((c) => c.key === "blocked")?.clear).toEqual({ blocked: false });
   });
+  it("shows the passive archive as a chip that goes back to active items (ADR-0131)", () => {
+    const chips = filterChips({ ...emptyState(), state: "passive" }, statuses, fields, members);
+    expect(chips).toEqual([{ key: "state", label: "Vəziyyət: Arxiv (passiv)", clear: { state: "" } }]);
+  });
 });

@@ -57,6 +57,7 @@ export const terr = {
     not_a_delegate: "Bu gün həmin şəxsin əvəzinə qərar verə bilməzsiniz: siz onun əvəzedicisi deyilsiniz və ya o məzuniyyətdə deyil.",
     not_an_approver: "Siz bu sorğunun təsdiqçisi deyilsiniz.",
     not_found: "Axtarılan obyekt tapılmadı: silinib, köçürülüb və ya ona baxmaq icazəniz yoxdur.",
+    not_linked: "Bu qeyd seçilənlərlə əlaqəli deyil və ya ona baxmaq icazəniz yoxdur.",
     not_signed: "Bu webhook imzalanmır. Məxfi açarı dəyişmək üçün URL-i dəyişin.",
     period_closed: "Bu dövr artıq bağlanıb, dəyişmək olmur.",
     project_approvers_too_few: "Bu layihədə seçilmiş təsdiqçilər workflow-un tələb etdiyindən azdır. Admin layihə ayarlarında təsdiqçiləri yeniləməlidir.",

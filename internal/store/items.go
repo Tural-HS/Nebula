@@ -50,10 +50,14 @@ type Item struct {
 	// audit log (ADR-0105). Only list responses with TickedOn fill it in.
 	TickedOn map[string]string `json:"ticked_on,omitempty"`
 	// SLA is the SLA clock (ADR-0045); nil when the project has no policy.
-	SLA       *ItemSLA  `json:"sla"`
-	Version   int       `json:"version"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	SLA *ItemSLA `json:"sla"`
+	// Passive: the item is out of the working lists and of every scheduled
+	// step (ADR-0131); PassiveAt is when it was made passive.
+	Passive   bool       `json:"passive"`
+	PassiveAt *time.Time `json:"passive_at"`
+	Version   int        `json:"version"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 const (
@@ -68,7 +72,8 @@ const itemSelect = `SELECT i.id, i.number, p.key, i.project_id, i.title, i.descr
 	par.number, par.title, sub.total, sub.closed,
 	ar.id, ar.to_status_id, ars.name, ars.category, ar.requested_by, ar.approvals, ar.min_approvals,
 	ar.due_on::text, COALESCE(ar.due_on < (now() AT TIME ZONE w.timezone)::date, false),
-	sla.item_id IS NOT NULL, sla.started_at, sla.response_due, sla.resolution_due, sla.responded_at, sla.resolved_at
+	sla.item_id IS NOT NULL, sla.started_at, sla.response_due, sla.resolution_due, sla.responded_at, sla.resolved_at,
+	i.passive_at
 	FROM items i
 	JOIN workspaces w ON w.id = i.workspace_id
 	JOIN projects   p ON p.id = i.project_id
@@ -98,7 +103,9 @@ func scanItem(row pgx.Row) (Item, error) {
 		&it.Type.ID, &it.Type.Key, &it.Type.Name, &it.Status.ID, &it.Status.Name, &it.Status.Category, &it.DueDate, &it.Overdue,
 		&parentNumber, &parentTitle, &it.Subtasks.Count, &it.Subtasks.Done,
 		&apID, &apTo, &apToName, &apToCat, &apBy, &apCount, &apMin, &apDue, &apOverdue,
-		&hasSLA, &sla.StartedAt, &sla.ResponseDue, &sla.ResolutionDue, &sla.RespondedAt, &sla.ResolvedAt)
+		&hasSLA, &sla.StartedAt, &sla.ResponseDue, &sla.ResolutionDue, &sla.RespondedAt, &sla.ResolvedAt,
+		&it.PassiveAt)
+	it.Passive = it.PassiveAt != nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Item{}, ErrNotFound
 	}
@@ -308,6 +315,9 @@ type ListItemsParams struct {
 	// Category: only items whose status has this category ("todo",
 	// "in_progress", "done", "canceled"; ADR-0065).
 	Category string
+	// State: StateActive (the default, also ""), StatePassive (the
+	// archive of passive items) or StateAll (ADR-0131).
+	State string
 	// TickedOn fills Item.TickedOn for the page (one batched query over the
 	// audit log, ADR-0105). Exports leave it off.
 	TickedOn bool
@@ -472,6 +482,15 @@ func (s *Store) itemFilter(ctx context.Context, p ListItemsParams, withStatus bo
 	}
 	if p.TopLevel {
 		where = append(where, "i.parent_id IS NULL")
+	}
+	switch p.State {
+	case "", StateActive:
+		where = append(where, "i.passive_at IS NULL")
+	case StatePassive:
+		where = append(where, "i.passive_at IS NOT NULL")
+	case StateAll:
+	default:
+		return nil, nil, invalid("state", "must be active, passive or all")
 	}
 	if p.HideCanceled {
 		where = append(where, "NOT EXISTS (SELECT 1 FROM statuses hc WHERE hc.id = i.status_id AND hc.category = 'canceled')")

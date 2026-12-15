@@ -39,7 +39,8 @@ func withSystem(ctx context.Context) context.Context {
 const localToday = "(now() AT TIME ZONE w.timezone)::date"
 
 // openOverdue selects overdue items: past due and still todo/in progress.
-const openOverdue = `i.deleted_at IS NULL AND i.due_date IS NOT NULL
+// Passive items (ADR-0131) are never overdue for the scheduler.
+const openOverdue = `i.deleted_at IS NULL AND i.passive_at IS NULL AND i.due_date IS NOT NULL
 	AND i.due_date < ` + localToday + `
 	AND s.category IN ('todo', 'in_progress')`
 
@@ -99,7 +100,7 @@ func (s *Store) EmitOverdue(ctx context.Context, limit int) (int, error) {
 }
 
 // openDueToday selects open items due today in the workspace's time zone.
-const openDueToday = `i.deleted_at IS NULL AND i.due_date = ` + localToday + `
+const openDueToday = `i.deleted_at IS NULL AND i.passive_at IS NULL AND i.due_date = ` + localToday + `
 	AND s.category IN ('todo', 'in_progress')`
 
 // maxAheadDays caps the run of days off a digest looks ahead over (a long
@@ -119,7 +120,7 @@ func daysOffAfter(cal *recur.Calendar, day time.Time) []string {
 // openDueOn selects open items due on one of days. The days come from
 // daysOffAfter (time.Format output), never from input, so they are inlined.
 func openDueOn(days []string) string {
-	return `i.deleted_at IS NULL AND i.due_date IN ('` + strings.Join(days, `', '`) + `')
+	return `i.deleted_at IS NULL AND i.passive_at IS NULL AND i.due_date IN ('` + strings.Join(days, `', '`) + `')
 	AND s.category IN ('todo', 'in_progress')`
 }
 

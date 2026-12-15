@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/types";
 import { SignalCell, StatusText } from "../components/Signals";
+import { PassiveBadge } from "../components/PassiveBadge";
 import { isPhoneField, phoneText, telHref } from "../lib/phone";
 import { tc } from "../i18n-calendar";
 import { cellHref, inlineKind, lockedKind, type InlineEdit } from "../lib/inline";
@@ -327,6 +328,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         const title = (
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium" title={it.title}>{it.title}</span>
+            {it.passive && <PassiveBadge />}
             {!keyInTitle && <SignalCell item={it} withDue={false} inline />}
           </span>
         );

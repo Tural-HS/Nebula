@@ -23,6 +23,8 @@ export interface BulkItemError {
   code: string;
   message: string;
   field?: string;
+  /** A linked item of another project (ADR-0131). */
+  key?: string;
 }
 
 /**
@@ -59,7 +61,7 @@ export function bulkErrors(body: unknown): BulkItemError[] {
   return list.flatMap((x: unknown) => {
     const e = x as Partial<BulkItemError> | null;
     return e && typeof e.number === "number" && typeof e.code === "string" && typeof e.message === "string"
-      ? [{ number: e.number, code: e.code, message: e.message, ...(typeof e.field === "string" ? { field: e.field } : {}) }]
+      ? [{ number: e.number, code: e.code, message: e.message, ...(typeof e.field === "string" ? { field: e.field } : {}), ...(typeof e.key === "string" ? { key: e.key } : {}) }]
       : [];
   });
 }

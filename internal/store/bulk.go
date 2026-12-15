@@ -65,6 +65,9 @@ type BulkItemError struct {
 	Code    string `json:"code"` // not_found, version_conflict, validation_failed, ...
 	Message string `json:"message"`
 	Field   string `json:"field,omitempty"`
+	// Key: a linked item of another project (ADR-0131), whose number alone
+	// would be ambiguous.
+	Key string `json:"key,omitempty"`
 }
 
 // BulkError is a rolled-back bulk change: nothing was applied.
