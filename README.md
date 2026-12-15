@@ -48,6 +48,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Son tarixdən iş günü ilə xatırlatma (məs. ödənişdən 2 iş günü əvvəl, bazar və bayramlar sayılmır): [ADR-0124](docs/adr/0124-due-date-workday-reminders.md)
 - "Ödədi"nin ilk işarəsi ödəniş günüdür: söndür-yandır gecikmə yazmır: [ADR-0125](docs/adr/0125-paid-first-tick.md)
 - İzlənən tələblər: növə görə son tarix (iş saatı ilə), qəbul/gözləmə/həll/təsdiq dəqiqəsinə qədər, gecikmə səbəbi, adminin üzrü: [ADR-0126](docs/adr/0126-tracked-member-requests.md)
+- Tələb göstəriciləri paneli (admin): dövr üzrə əməkdaş sətirləri, vaxtında həll %, median/orta reaksiya və həll (iş saatı), dəqiqəlik tarixçə, Excel; əməkdaşa yalnız öz göstəriciləri: [ADR-0127](docs/adr/0127-request-performance-panel.md)
 - Layihənin maili yalnız öz ünvanına (məs. MD → Elmar, bizeyaz@-a yox), xatırlatma maili birbaşa: [ADR-0129](docs/adr/0129-project-mail-only.md)
 - Toplu status dəyişikliyi status adı ilə (müxtəlif növlü sətirlərdə hər biri öz "Aktiv"inə keçir): [ADR-0130](docs/adr/0130-bulk-status-by-name.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
