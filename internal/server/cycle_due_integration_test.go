@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -71,17 +72,26 @@ func TestCycleDueDatesClose(t *testing.T) {
 	today := e.today()
 	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC) // N: the month after the closed one
 	yesterday := ymd(today.AddDate(0, 0, -1))
+	// The loan days must differ from the current due dates, or the close
+	// leaves them as they are (item 3 is due today, item 5 yesterday).
+	day3, day5 := 15, 5
+	if today.Day() == day3 {
+		day3 = 16
+	}
+	if today.AddDate(0, 0, -1).Day() == day5 {
+		day5 = 4
+	}
 
 	mk := func(title string, fields map[string]any, due any) {
 		e.must(201, "alice", "POST", items, map[string]any{"title": title, "fields": fields, "due_date": due})
 	}
-	mk("Ödəyib", map[string]any{"paid": true, "monthly": 100, "balance": 0, "loan_date": "2025-01-31"}, nil)                 // 1
-	mk("Gecikən", map[string]any{"paid": false, "monthly": 200, "balance": 50, "loan_date": "2025-03-10"}, yesterday)        // 2: carried
-	mk("Vaxtı çatmayıb", map[string]any{"paid": false, "monthly": 300, "balance": 0, "loan_date": "2025-02-15"}, ymd(today)) // 3
-	mk("Tarixsiz", map[string]any{"paid": true, "monthly": 80, "balance": 0}, nil)                                           // 4
+	mk("Ödəyib", map[string]any{"paid": true, "monthly": 100, "balance": 0, "loan_date": "2025-01-31"}, nil)                                      // 1
+	mk("Gecikən", map[string]any{"paid": false, "monthly": 200, "balance": 50, "loan_date": "2025-03-10"}, yesterday)                             // 2: carried
+	mk("Vaxtı çatmayıb", map[string]any{"paid": false, "monthly": 300, "balance": 0, "loan_date": fmt.Sprintf("2025-02-%02d", day3)}, ymd(today)) // 3
+	mk("Tarixsiz", map[string]any{"paid": true, "monthly": 80, "balance": 0}, nil)                                                                // 4
 
 	// 5: done, paid never set, due in the past: not overdue, so it resets.
-	mk("Tamamlanıb", map[string]any{"monthly": 90, "balance": 0, "loan_date": "2025-06-05"}, yesterday)
+	mk("Tamamlanıb", map[string]any{"monthly": 90, "balance": 0, "loan_date": fmt.Sprintf("2025-06-%02d", day5)}, yesterday)
 	var doneID string
 	for _, it := range e.must(200, "carol", "GET", "/api/v1/workspaces/acme/item-types", nil).Body["item_types"].([]any) {
 		for _, s := range it.(map[string]any)["statuses"].([]any) {
@@ -102,7 +112,7 @@ func TestCycleDueDatesClose(t *testing.T) {
 		t.Fatalf("close: %v", cl)
 	}
 	get := func(n string) map[string]any { return e.must(200, "alice", "GET", items+"/"+n, nil).Body }
-	if it := get("5"); it["due_date"] != lastDayOrDay(month, 5) || it["fields"].(map[string]any)["balance"] != 90.0 {
+	if it := get("5"); it["due_date"] != lastDayOrDay(month, day5) || it["fields"].(map[string]any)["balance"] != 90.0 {
 		t.Fatalf("done item was carried: %v", it)
 	}
 	if it := get("1"); it["due_date"] != lastDayOrDay(month, 31) || it["fields"].(map[string]any)["paid"] != nil {
@@ -112,7 +122,7 @@ func TestCycleDueDatesClose(t *testing.T) {
 		it["fields"].(map[string]any)["balance"] != 50.0 {
 		t.Fatalf("carried item changed: %v", it)
 	}
-	if it := get("3"); it["due_date"] != lastDayOrDay(month, 15) || it["fields"].(map[string]any)["balance"] != 300.0 {
+	if it := get("3"); it["due_date"] != lastDayOrDay(month, day3) || it["fields"].(map[string]any)["balance"] != 300.0 {
 		t.Fatalf("item 3: %v", it)
 	}
 	if it := get("4"); it["due_date"] != nil || it["fields"].(map[string]any)["balance"] != 80.0 {

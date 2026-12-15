@@ -127,12 +127,13 @@ func excerpt(s string, n int) string {
 
 // itemRef is the minimum needed to attach a comment to a live item.
 type itemRef struct {
-	id  uuid.UUID
-	key string
+	id      uuid.UUID
+	key     string
+	project uuid.UUID
 }
 
 func liveItem(ctx context.Context, q querier, wsID, projectID uuid.UUID, number int64) (itemRef, error) {
-	var r itemRef
+	r := itemRef{project: projectID}
 	var projectKey string
 	err := q.QueryRow(ctx, `SELECT i.id, p.key FROM items i JOIN projects p ON p.id = i.project_id
 		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL`,
@@ -159,6 +160,7 @@ func notifyMentions(ctx context.Context, q querier, wsID uuid.UUID, people []men
 		}
 		payload := emailPayload(wsID, []string{p.email}, fmt.Sprintf("[%s] %s mentioned you", item.key, authorName),
 			fmt.Sprintf("%s mentioned you on %s:\n\n%s\n", authorName, item.key, text))
+		payload.ProjectID = &item.project // ADR-0129
 		if err := enqueueJob(ctx, q, JobSendEmail, payload, 8, fmt.Sprintf("mn:%s:%s", commentID, p.id)); err != nil {
 			return err
 		}

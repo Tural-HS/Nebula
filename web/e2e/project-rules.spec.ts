@@ -178,3 +178,27 @@ test("admins add a due date reminder in working days next to a date reminder (AD
   await expect(section.getByLabel("Tarix sahəsi").nth(row)).toHaveValue("due_date");
   await alice.dispose();
 });
+
+test("admins keep a project's mail to its own address (ADR-0129)", async ({ page }) => {
+  const alice = await apiAs("alice");
+  const before = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as { reminders: unknown[]; remind_email: string | null; mail_only?: boolean };
+  expect(before.reminders.length).toBeGreaterThan(0);
+  expect(before.mail_only ?? false).toBe(false);
+  await page.goto(`/w/${seed.ws}/p/QA/settings`);
+  const section = page.getByRole("region", { name: /Tamamlanma və gecikmə qaydaları/ });
+  const only = section.getByRole("checkbox", { name: /Mail yalnız bu ünvana getsin/ });
+  await only.check();
+  await section.getByLabel("Mail ünvanı").fill("");
+  await expect(section.getByText("Ünvan boşdur: bu layihə üçün heç bir mail getməyəcək.")).toBeVisible();
+  await section.getByLabel("Mail ünvanı").fill("pay@example.com");
+  await expect(section.getByText(/iş sahəsinin bildiriş ünvanına və gündəlik toplu maile düşmür/)).toBeVisible();
+  await section.getByRole("button", { name: "Yadda saxla" }).click();
+  await expect(page.getByText("Qaydalar yadda saxlanıldı")).toBeVisible();
+
+  const rules = (await (await alice.get(`workspaces/${seed.ws}/projects/QA/rules`)).json()) as { reminders: unknown[]; remind_email: string | null; mail_only: boolean };
+  expect(rules).toMatchObject({ mail_only: true, remind_email: "pay@example.com" });
+  expect(rules.reminders).toEqual(before.reminders);
+  await page.reload();
+  await expect(only).toBeChecked();
+  await alice.dispose();
+});

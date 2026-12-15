@@ -85,6 +85,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const [reminders, setReminders] = useState<ReminderRule[]>(current.reminders ?? []);
   const [remindProject, setRemindProject] = useState(current.remind_project ?? "");
   const [remindEmail, setRemindEmail] = useState(current.remind_email ?? "");
+  const [mailOnly, setMailOnly] = useState(current.mail_only ?? false);
   const [grace, setGrace] = useState(current.grace_days == null ? "" : String(current.grace_days));
   const graceValue = graceOut(grace);
   const projects = useProjects(ws);
@@ -97,6 +98,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
     || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
     || remindProject !== (current.remind_project ?? "")
     || remindEmail.trim() !== (current.remind_email ?? "")
+    || mailOnly !== (current.mail_only ?? false)
     || graceValue !== (current.grace_days ?? null);
   const numbers = fields.filter(summable);
   const setRow = (i: number, patch: Partial<SummaryItem>) => { setSummary(summary.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
@@ -121,6 +123,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           reminders: remindersOut,
           remind_project: remindProject || null,
           remind_email: remindEmail.trim() || null,
+          mail_only: mailOnly,
           grace_days: graceValue ?? null,
           queues: JSON.stringify(queues) === JSON.stringify([...DEFAULT_QUEUES]) ? [] : queues,
           summary: summary.filter((r) => r.label.trim() && r.field).map((r) => ({ label: r.label.trim(), field: r.field, ...(r.minus ? { minus: r.minus } : {}), ...(r.unit ? { unit: r.unit } : {}) })),
@@ -238,12 +241,23 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
             </Select>
           </label>
         )}
-        {reminders.length > 0 && (
+        {(reminders.length > 0 || mailOnly) && (
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-600 dark:text-zinc-400">{tp.rules.remindEmail}</span>
             <Input type="email" value={remindEmail} maxLength={254} className="w-64" placeholder="team@example.com"
               onChange={(e) => { setRemindEmail(e.target.value); }} />
             <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.remindEmailHint}</span>
+          </label>
+        )}
+        {(reminders.length > 0 || mailOnly) && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 accent-brand-600" checked={mailOnly} onChange={(e) => { setMailOnly(e.target.checked); }} />
+            <span>
+              {tp.rules.mailOnly}
+              <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                {mailOnly && !remindEmail.trim() ? tp.rules.mailOnlyNoAddress : tp.rules.mailOnlyHint}
+              </span>
+            </span>
           </label>
         )}
       </fieldset>
