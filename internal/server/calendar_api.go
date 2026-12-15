@@ -19,6 +19,31 @@ func (a *api) calendarRoutes(r chi.Router) {
 	admin.Put("/calendar/days/{date}", a.setCalendarDay)
 	admin.Delete("/calendar/days/{date}", a.deleteCalendarDay)
 	admin.Post("/calendar/presets/az-fixed", a.addAzerbaijanHolidays)
+	// Working hours (ADR-0126): request deadlines count working time.
+	r.Get("/calendar/work-hours", a.getWorkHours)
+	admin.Put("/calendar/work-hours", a.setWorkHours)
+}
+
+func (a *api) getWorkHours(w http.ResponseWriter, r *http.Request) {
+	h, err := a.store.GetWorkHours(r.Context(), workspaceFrom(r).ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
+}
+
+func (a *api) setWorkHours(w http.ResponseWriter, r *http.Request) {
+	var body store.WorkHours
+	if !a.decode(w, r, &body) {
+		return
+	}
+	h, err := a.store.SetWorkHours(r.Context(), workspaceFrom(r).ID, principal(r).UserID, body)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
 }
 
 // getCalendar: ?year=YYYY, or ?from=&to= (YYYY-MM-DD, inclusive, at most 400 days).
