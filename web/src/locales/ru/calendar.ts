@@ -47,6 +47,7 @@ export const tc = {
   clearSelection: "Снять выделение",
   bulkBar: "Действия с выбранными задачами",
   setStatus: "Изменить статус",
+  noCommonStatus: "У выбранных нет общего статуса",
   setAssignee: "Изменить исполнителя",
   setDue: "Изменить срок",
   clearDue: "Убрать срок",

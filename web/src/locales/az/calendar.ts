@@ -39,6 +39,7 @@ export const tc = {
   clearSelection: "Seçimi ləğv et",
   bulkBar: "Seçilmiş tapşırıqlar üçün əməliyyatlar",
   setStatus: "Statusu dəyiş",
+  noCommonStatus: "Seçilənlərin ortaq statusu yoxdur",
   setAssignee: "İcraçını dəyiş",
   setDue: "Son tarixi dəyiş",
   clearDue: "Son tarixi sil",

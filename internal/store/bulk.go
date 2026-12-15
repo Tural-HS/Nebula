@@ -33,9 +33,16 @@ const MaxBulkItems = 500
 // someone else since it was loaded fails with version_conflict instead of
 // being overwritten. It also makes a blind retry harmless (ADR-0023): a
 // request that did commit cannot apply twice, since every version moved on.
+//
+// StatusID, when set, is this item's own new status. Item types each have
+// their own workflow, so one status id cannot fit a selection of mixed
+// types: the client maps the chosen status name to each item's own status
+// and sends it here. It replaces the request's status_id (send one or the
+// other) and must then be given for every item.
 type BulkTarget struct {
-	Number  int64 `json:"number"`
-	Version int   `json:"version"`
+	Number   int64      `json:"number"`
+	Version  int        `json:"version"`
+	StatusID *uuid.UUID `json:"status_id,omitempty"`
 }
 
 // BulkItemsParams describe a bulk change. Delete excludes the other fields.
@@ -97,11 +104,20 @@ func (s *Store) BulkItems(ctx context.Context, p BulkItemsParams) (BulkResult, e
 		}
 		seen[t.Number] = true
 	}
+	perItemStatus := p.Items[0].StatusID != nil
+	for _, t := range p.Items {
+		if (t.StatusID != nil) != perItemStatus {
+			return BulkResult{}, invalid("items", "give status_id for every item or for none")
+		}
+	}
+	if perItemStatus && p.StatusID.Set {
+		return BulkResult{}, invalid("status_id", "send status_id either per item or once for all items, not both")
+	}
 	update := UpdateItemParams{
 		WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, ActorID: p.ActorID,
 		StatusID: p.StatusID, AssigneeID: p.AssigneeID, DueDate: p.DueDate, Fields: p.Fields,
 	}
-	hasChange := p.StatusID.Set || p.AssigneeID.Set || p.DueDate.Set || (p.Fields.Set && len(p.Fields.Value) > 0)
+	hasChange := perItemStatus || p.StatusID.Set || p.AssigneeID.Set || p.DueDate.Set || (p.Fields.Set && len(p.Fields.Value) > 0)
 	if p.Delete == hasChange {
 		return BulkResult{}, invalid("action", "send either delete or at least one of status_id, assignee_id, due_date, fields")
 	}
@@ -150,6 +166,9 @@ func (s *Store) BulkItems(ctx context.Context, p BulkItemsParams) (BulkResult, e
 			} else {
 				u := update
 				u.Number, u.Version = t.Number, t.Version
+				if t.StatusID != nil {
+					u.StatusID = opt.Field[uuid.UUID]{Set: true, Value: *t.StatusID}
+				}
 				item, changed, err = updateItemTx(ctx, sp, u, checked, extra)
 			}
 			if err != nil {

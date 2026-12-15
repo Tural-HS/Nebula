@@ -723,7 +723,7 @@ export function ItemsPage() {
             project={project}
             projectKey={project}
             selected={selectedItems}
-            statuses={statuses}
+            types={types.data ?? []}
             assignable={assignable}
             fields={fields}
             isAdmin={isAdmin}
