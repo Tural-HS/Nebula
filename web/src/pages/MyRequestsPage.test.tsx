@@ -81,6 +81,12 @@ beforeEach(() => {
         ] }));
       if (url.endsWith("/workspaces/acme/member-requests") && method === "POST")
         return Promise.resolve(json(req({ id: "r2", box: "sent", unseen: false }), 201));
+      if (url.includes("/workspaces/acme/member-requests/stats/me")) {
+        const zero = { received: 0, resolved: 0, open: 0, overdue_now: 0, on_time: 0, late: 0, excused: 0, reopened: 0, on_time_pct: null,
+          response_median: null, response_avg: null, resolution_median: null, resolution_avg: null, paused_minutes: 0 };
+        const mine = { ...zero, user_id: "u-me", display_name: "Mən", received: 3, resolved: 2, on_time: 2, on_time_pct: 100, resolution_median: 90 };
+        return Promise.resolve(json({ from: "2031-03-01", to: "2031-03-31", timezone: "Asia/Baku", total: mine, rows: [mine] }));
+      }
       if (url.includes("/me/member-requests/counts")) return Promise.resolve(json({ inbox_open: 1, inbox_unseen: inboxUnseen, sent_unseen: 0 }));
       if (url.includes("/me/member-requests?box=inbox")) return Promise.resolve(json({ requests: [current], next_cursor: null }));
       if (url.includes("/me/member-requests?box=sent")) return Promise.resolve(json({ requests: [], next_cursor: null }));
@@ -268,5 +274,15 @@ describe("My requests: tracking (ADR-0126)", () => {
     const ask = await screen.findByRole("dialog", { name: "Yenidən aç" });
     fireEvent.click(within(ask).getByRole("button", { name: "Yenidən aç" }));
     await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/r1/reopen"))).toBe(true); });
+  });
+  it("shows my own numbers on the Göstəricilərim tab", async () => {
+    renderAt("/requests?tab=stats");
+    const me = await screen.findByRole("rowheader", { name: "Mən" });
+    const tr = me.closest("tr") as HTMLElement;
+    expect(within(tr).getByText("1:30")).toBeTruthy();
+    expect(within(tr).getByText("100 %")).toBeTruthy();
+    expect(screen.queryByText("Cəmi")).toBeNull();
+    expect(calls.some((c) => c.url.includes("/workspaces/acme/member-requests/stats/me?from="))).toBe(true);
+    expect(calls.some((c) => /\/member-requests\/stats\?/.test(c.url))).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import { ErrorState, Spinner } from "../../components/ui";
 import { t } from "../../i18n";
 import { ta } from "../../i18n-admin";
 import { tem } from "../../i18n-email";
+import { tmr } from "../../i18n-member-requests";
 import { ttk } from "../../i18n-tokens";
 import { tw } from "../../i18n-workdays";
 import { cn } from "../../lib/cn";
@@ -23,6 +24,7 @@ const sections = [
   ["webhooks", ta.nav.webhooks],
   ["api-tokens", ttk.nav],
   ["automations", ta.nav.automations],
+  ["request-stats", tmr.stats.nav],
   ["audit", ta.nav.audit],
 ] as const;
 
