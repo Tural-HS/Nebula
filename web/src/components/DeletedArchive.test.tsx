@@ -59,10 +59,11 @@ describe("DeletedArchive", () => {
     pages = { "": { items: [row(2, "Carol"), row(1, null)], next: "1" }, "1": { items: [row(0, "Dave")], next: "" } };
     renderArchive();
     const rows = await screen.findAllByTestId("deleted-row");
-    expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("QA-2")).toBeTruthy();
-    expect(within(rows[0]).getByText("Carol")).toBeTruthy();
-    expect(within(rows[1]).getByText(t.trash.unknown)).toBeTruthy();
+    const [first, second] = rows;
+    if (!first || !second) throw new Error(`expected 2 rows, got ${String(rows.length)}`);
+    expect(within(first).getByText("QA-2")).toBeTruthy();
+    expect(within(first).getByText("Carol")).toBeTruthy();
+    expect(within(second).getByText(t.trash.unknown)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: t.trash.more }));
     await waitFor(() => { expect(screen.getAllByTestId("deleted-row")).toHaveLength(3); });
     expect(screen.queryByRole("button", { name: t.trash.more })).toBeNull();
