@@ -29,6 +29,7 @@ import { ChoiceChip } from "../components/ChoiceChip";
 import { tickedTitle } from "../lib/cardChips";
 import { BandChip } from "../components/BandChip";
 import { bandOf } from "../lib/bands";
+import { groupIds, pickedGroups, statusGroups } from "../lib/statusNames";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
@@ -470,8 +471,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   };
 
   // The Status column filters like a choice field: one choice per status.
-  const statusDef: FieldDefinition | undefined = statuses && statuses.length > 0
-    ? { id: "status", key: "__status", name: t.status, type: "select", archived: false, options: { choices: statuses.map((s) => ({ id: s.id, label: s.name })) } }
+  // One choice per status name (its first id stands for all of them): item
+  // types have their own workflows, so a name can mean several statuses.
+  const statusNameGroups = statusGroups(statuses ?? []);
+  const statusDef: FieldDefinition | undefined = statusNameGroups.length > 0
+    ? { id: "status", key: "__status", name: t.status, type: "select", archived: false, options: { choices: statusNameGroups.map((g) => ({ id: g.ids[0] ?? "", label: g.name })) } }
     : undefined;
 
   return (
@@ -565,8 +569,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                 <ColumnMenu
                   def={statusDef}
                   label={header(c)}
-                  value={choicesValue(statusFilter ?? [])}
-                  onFilter={(v) => { onStatusFilter(pickedChoices(v)); }}
+                  value={choicesValue(pickedGroups(statusNameGroups, statusFilter ?? []).map((g) => g.ids[0] ?? ""))}
+                  onFilter={(v) => {
+                    const picked = new Set(pickedChoices(v));
+                    onStatusFilter(groupIds(statusNameGroups.filter((g) => picked.has(g.ids[0] ?? ""))));
+                  }}
                 />
               </>
             ) : menu && onFilter ? (

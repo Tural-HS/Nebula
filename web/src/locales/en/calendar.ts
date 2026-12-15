@@ -44,6 +44,7 @@ export const tc = {
   clearSelection: "Clear selection",
   bulkBar: "Actions for selected items",
   setStatus: "Change status",
+  noCommonStatus: "No status shared by the selection",
   setAssignee: "Change assignee",
   setDue: "Change due date",
   clearDue: "Clear due date",

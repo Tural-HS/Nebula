@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Item, Status } from "../api/types";
+import type { Item, ItemType, Status } from "../api/types";
 import { ToastProvider } from "../components/toast";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
@@ -19,9 +19,15 @@ const item = (n: number, today = true): Item => ({
   status: open, title: `Sənəd ${String(n)}`, description: null, assignee_id: null, reporter_id: null, fields: {}, due_date: null,
   overdue: false, version: 10 + n, created_at: today ? "2026-12-14T08:00:00Z" : "2026-12-01T08:00:00Z", updated_at: "2026-12-14T08:00:00Z",
 });
+const docType: ItemType = { id: "t1", key: "doc", name: "Sənəd", icon: null, workflow_id: "w1", fields: [], card_only: false,
+  statuses: [open, { id: "s-active", name: "Aktiv", category: "in_progress" }, gone] };
+const driverType: ItemType = { id: "t2", key: "surucu", name: "Sürücü", icon: null, workflow_id: "w2", fields: [], card_only: true,
+  statuses: [{ id: "d-active", name: "Aktiv", category: "todo" }, { id: "d-gone", name: "Getdi", category: "done" }] };
+const driver = (n: number): Item => ({ ...item(n), key: `REY-${String(n)}`, type: { id: "t2", key: "surucu", name: "Sürücü" }, status: driverType.statuses[0] ?? open });
 const strictRemove = (it: Item) => (it.created_at.startsWith("2026-12-14") ? gone : undefined);
 
 let patches: { url: string; body: unknown }[] = [];
+let posts: { url: string; body: unknown }[] = [];
 let refuse = new Set<number>();
 
 const json = (body: unknown, status = 200) =>
@@ -29,6 +35,7 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   patches = [];
+  posts = [];
   refuse = new Set();
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.open = true; };
   HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.open = false; };
@@ -41,6 +48,10 @@ beforeEach(() => {
         if (refuse.has(n)) return Promise.resolve(json({ error: { code: "cancel_document_first", message: "entry belongs to a document" } }, 409));
         return Promise.resolve(json({ ...item(n), status: gone }));
       }
+      if (init.method === "POST") {
+        posts.push({ url, body: JSON.parse(init.body as string) as unknown });
+        return Promise.resolve(json({ bulk_id: "b1", items: [], changed: 2, unchanged: 0 }));
+      }
       return Promise.resolve(json({}));
     }),
   );
@@ -51,13 +62,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(selected: Item[], onClear = vi.fn()) {
+function setup(selected: Item[], onClear = vi.fn(), strict = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
-        <BulkBar ws="fintez" project="ETB" projectKey="ETB" selected={selected} statuses={[open, gone]} assignable={[]}
-          fields={new Map()} isAdmin={false} strict strictRemove={strictRemove} onClear={onClear} />
+        <BulkBar ws="fintez" project="ETB" projectKey="ETB" selected={selected} types={[docType, driverType]} assignable={[]}
+          fields={new Map()} isAdmin={false} strict={strict} strictRemove={strict ? strictRemove : undefined} onClear={onClear} />
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -103,5 +114,38 @@ describe("BulkBar strict Sil", () => {
     expect(await screen.findByText(tc.strictDeleteNone)).toBeTruthy();
     expect(screen.queryByRole("button", { name: tc.strictDeleteAction(1) })).toBeNull();
     expect(patches).toHaveLength(0);
+  });
+});
+
+describe("BulkBar status by name", () => {
+  const options = () => [...screen.getByRole<HTMLSelectElement>("combobox", { name: tc.setStatus }).options].map((o) => o.text);
+
+  it("lists each status name of the selection's types once and sends each item its own type's status", async () => {
+    const onClear = setup([item(1), driver(2)], vi.fn(), false);
+    // Both workflows have "Aktiv": one entry, and only names both types have.
+    expect(options()).toEqual([tc.setStatus, "Aktiv"]);
+    fireEvent.change(screen.getByRole("combobox", { name: tc.setStatus }), { target: { value: "Aktiv" } });
+    await waitFor(() => { expect(onClear).toHaveBeenCalled(); });
+    expect(posts).toEqual([{
+      url: "/api/v1/workspaces/fintez/projects/ETB/items/bulk",
+      body: { items: [{ number: 1, version: 11, status_id: "s-active" }, { number: 2, version: 12, status_id: "d-active" }] },
+    }]);
+  });
+
+  it("shows a disabled hint when the selected items share no status", () => {
+    const leaseOnly: ItemType = { ...docType, id: "t3", statuses: [open] };
+    const qc = new QueryClient();
+    cleanup();
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <BulkBar ws="fintez" project="ETB" projectKey="ETB" selected={[{ ...item(1), type: { id: "t3", key: "x", name: "X" } }, driver(2)]}
+            types={[leaseOnly, driverType]} assignable={[]} fields={new Map()} isAdmin={false} onClear={vi.fn()} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name: tc.setStatus });
+    expect(select.disabled).toBe(true);
+    expect([...select.options].map((o) => o.text)).toEqual([tc.noCommonStatus]);
   });
 });
