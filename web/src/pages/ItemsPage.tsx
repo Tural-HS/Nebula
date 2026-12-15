@@ -301,6 +301,13 @@ export function ItemsPage() {
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
   // Any other project's archive lists soft-deleted items (ADR-0132), admins only.
   const deletedView = isAdmin && projectData !== undefined && !projectData.strict_cancel && params.get("deleted") === "1";
+  // Every project has a deleted archive for admins: a strict project's is its
+  // cancelled list (ADR-0121), any other's the soft-deleted items (ADR-0132).
+  const archiveToggle = isAdmin && projectData
+    ? projectData.strict_cancel
+      ? { on: archiveView, run: () => { applyState({ category: archiveView ? "" : "canceled" }); } }
+      : { on: deletedView, run: () => { setParam("deleted", deletedView ? null : "1"); } }
+    : null;
   const strictRemove = projectData?.strict_cancel && canEdit && !archiveView
     ? (it: Item) => removeTarget(it, types.data, workspace.data?.timezone, today)
     : undefined;
@@ -586,7 +593,7 @@ export function ItemsPage() {
           {compact || !wideHeader ? (
             // Phones and screens below 2xl: the project links share one menu,
             // so the header never wraps and the project name stays readable.
-            links.length > 0 && (
+            (links.length > 0 || (compact && archiveToggle)) && (
               <Popover label={<span aria-hidden>⋯</span>} summaryLabel={tm.moreActions} align="right">
                 <nav aria-label={tm.moreActions} className="flex flex-col">
                   {links.map((l) => (
@@ -594,6 +601,12 @@ export function ItemsPage() {
                       {l.label}
                     </Link>
                   ))}
+                  {/* Phones have no room for one more header button. */}
+                  {compact && archiveToggle && (
+                    <button type="button" aria-pressed={archiveToggle.on} onClick={archiveToggle.run} className={cn(HEADER_LINK, "min-h-11 text-left")}>
+                      {archiveToggle.on ? t.deletedArchiveBack : t.deletedArchive}
+                    </button>
+                  )}
                 </nav>
               </Popover>
             )
@@ -604,18 +617,10 @@ export function ItemsPage() {
               </Link>
             ))
           )}
-          {/* Every project has a deleted archive for admins: a strict project's is
-              its cancelled list (ADR-0121), any other's the soft-deleted items (ADR-0132). */}
-          {isAdmin && projectData && (
-            projectData.strict_cancel ? (
-              <Button onClick={() => { applyState({ category: archiveView ? "" : "canceled" }); }}>
-                {archiveView ? t.deletedArchiveBack : t.deletedArchive}
-              </Button>
-            ) : (
-              <Button aria-pressed={deletedView} onClick={() => { setParam("deleted", deletedView ? null : "1"); }}>
-                {deletedView ? t.deletedArchiveBack : t.deletedArchive}
-              </Button>
-            )
+          {archiveToggle && !compact && (
+            <Button aria-pressed={archiveToggle.on} onClick={archiveToggle.run}>
+              {archiveToggle.on ? t.deletedArchiveBack : t.deletedArchive}
+            </Button>
           )}
           {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
           {canEdit && typeButtons?.map((ty) => (
