@@ -193,14 +193,19 @@ export function TrackingActions({ r }: { r: MemberRequest }) {
   );
 }
 
+/** What the timeline reads: never the request's text, so the admin panel
+ * (ADR-0127) can show it too. */
+export type TimelineFields = Pick<MemberRequest, "timezone" | "tracked" | "steps" | "pauses" | "late_minutes" | "late_reason" | "excused">;
+
 /** The minute-level timeline and the waits of a request. */
-export function RequestTimeline({ r }: { r: MemberRequest }) {
+export function RequestTimeline({ r }: { r: TimelineFields }) {
+  const headingId = useId();
   const zoned = (iso: string) => formatZoned(iso, r.timezone);
   const steps = r.steps ?? [];
   const pauses = r.pauses ?? [];
   return (
-    <section aria-labelledby="mreq-timeline" className="rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-      <h2 id="mreq-timeline" className="text-sm font-semibold">{tmr.timeline}</h2>
+    <section aria-labelledby={headingId} className="rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+      <h2 id={headingId} className="text-sm font-semibold">{tmr.timeline}</h2>
       {!r.tracked && <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{tmr.untracked}</p>}
       <ol className="mt-2 space-y-1.5 text-sm">
         {steps.map((s, i) => (

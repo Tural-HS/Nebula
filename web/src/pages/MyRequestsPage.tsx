@@ -14,20 +14,24 @@ import {
   type RequestBox,
 } from "../api/memberRequests";
 import { ApiError } from "../api/client";
+import { useWorkspaces } from "../api/hooks";
+import { useMyRequestStats } from "../api/requestStats";
 import { useConfirm } from "../components/confirm-context";
 import { Layout } from "../components/Layout";
 import { DeadlineChips, MemberRequestStatus, RequestTimeline, TrackingActions } from "../components/MemberRequestTracking";
 import { NewMemberRequest } from "../components/NewMemberRequest";
+import { PeriodPicker, StatsTable } from "../components/RequestStatsView";
 import { useToast } from "../components/toast-context";
-import { Button, EmptyState, ErrorState, FieldError, Label, Spinner, StatusBadge, Textarea } from "../components/ui";
+import { Button, EmptyState, ErrorState, FieldError, Label, Select, Spinner, StatusBadge, Textarea } from "../components/ui";
 import { t } from "../i18n";
 import { tf } from "../i18n-forms";
 import { tmr } from "../i18n-member-requests";
 import { cn } from "../lib/cn";
+import { defaultPeriod, type Period } from "../lib/requestStats";
 import { formatBytes, formatDateTime, formatRelative } from "../lib/format";
 
-type Tab = "inbox" | "sent" | "forms";
-const TABS: readonly Tab[] = ["inbox", "sent", "forms"];
+type Tab = "inbox" | "sent" | "forms" | "stats";
+const TABS: readonly Tab[] = ["inbox", "sent", "forms", "stats"];
 
 /**
  * /requests — "Tələblərim": requests sent to me and by me (ADR-0119), and the
@@ -42,14 +46,14 @@ export function MyRequestsPage() {
   const formsQ = useMyRequestsUnseen();
   const counts = countsQ.data;
   const forms = formsQ.data ?? 0;
-  const badge = { inbox: counts?.inbox_unseen ?? 0, sent: counts?.sent_unseen ?? 0, forms };
+  const badge = { inbox: counts?.inbox_unseen ?? 0, sent: counts?.sent_unseen ?? 0, forms, stats: 0 };
   // A bare /requests (the header link) opens where the news is: the first tab
   // with something unseen, else the inbox. Until both counts settle we show
   // nothing rather than flash the wrong tab.
   const explicit = TABS.includes(raw as Tab) ? (raw as Tab) : null;
   const settled = !countsQ.isPending && !formsQ.isPending;
   const tab: Tab = explicit ?? (TABS.find((k) => badge[k] > 0) ?? "inbox");
-  const label = { inbox: tmr.tabInbox, sent: tmr.tabSent, forms: tmr.tabForms };
+  const label = { inbox: tmr.tabInbox, sent: tmr.tabSent, forms: tmr.tabForms, stats: tmr.stats.mine };
   const tabsRef = useRef<HTMLDivElement>(null);
   const select = (next: Tab, focus = false) => {
     setParams({ tab: next }, { replace: true });
@@ -104,7 +108,7 @@ export function MyRequestsPage() {
             ))}
           </div>
           <div role="tabpanel" id={`req-panel-${tab}`} aria-labelledby={`req-tab-${tab}`}>
-            {!explicit && !settled ? <Spinner /> : tab === "forms" ? <FormRequests /> : <MemberRequests box={tab} />}
+            {!explicit && !settled ? <Spinner /> : tab === "forms" ? <FormRequests /> : tab === "stats" ? <MyStats /> : <MemberRequests box={tab} />}
           </div>
         </div>
       </div>
@@ -166,6 +170,41 @@ function MemberRequestRow({ r }: { r: MemberRequest }) {
         </span>
       </Link>
     </li>
+  );
+}
+
+/** The member's own request numbers (ADR-0127), one workspace at a time. */
+function MyStats() {
+  const id = useId();
+  const workspaces = (useWorkspaces().data ?? []).filter((w) => w.role !== "guest");
+  const [picked, setPicked] = useState("");
+  const current = workspaces.find((w) => w.slug === picked) ?? workspaces[0];
+  const ws = current?.slug ?? "";
+  const [period, setPeriod] = useState<Period | null>(null);
+  const p = period ?? defaultPeriod(current?.timezone);
+  const q = useMyRequestStats(ws, p.from, p.to);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-zinc-500 dark:text-zinc-400">{tmr.stats.mineHint}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        {workspaces.length > 1 && (
+          <div>
+            <Label htmlFor={`${id}-ws`}>{tmr.stats.workspace}</Label>
+            <Select id={`${id}-ws`} value={ws} onChange={(e) => { setPicked(e.target.value); }}>
+              {workspaces.map((w) => <option key={w.slug} value={w.slug}>{w.name}</option>)}
+            </Select>
+          </div>
+        )}
+        <PeriodPicker value={p} onChange={setPeriod} tz={current?.timezone} />
+      </div>
+      {ws === "" ? null : q.isPending ? (
+        <Spinner />
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : (
+        <StatsTable stats={q.data} showTotal={false} />
+      )}
+    </div>
   );
 }
 
