@@ -246,7 +246,7 @@ function NotificationRow({ n, onOpen }: { n: AppNotification; onOpen: () => void
         )}
       >
         {request ? (
-          <span aria-hidden className="mt-0.5 shrink-0 text-base leading-5">{incoming ? "📨" : n.kind === "request_done" ? "✅" : "💬"}</span>
+          <span aria-hidden className="mt-0.5 shrink-0 text-base leading-5">{requestIcon(n.kind)}</span>
         ) : (
           <span
             aria-hidden
@@ -278,4 +278,29 @@ function NotificationRow({ n, onOpen }: { n: AppNotification; onOpen: () => void
       </Link>
     </li>
   );
+}
+
+/** The icon of a request notification (ADR-0119, ADR-0126). */
+function requestIcon(kind: AppNotification["kind"]): string {
+  switch (kind) {
+    case "request":
+      return "📨";
+    case "request_done":
+    case "request_confirmed":
+      return "✅";
+    case "request_due_near":
+      return "⏰";
+    case "request_overdue":
+      return "⚠️";
+    case "request_waiting":
+      return "⏸️";
+    case "request_reopened":
+      return "↩️";
+    case "request_due_proposed":
+    case "request_due_changed":
+    case "request_proposal_answered":
+      return "📅";
+    default:
+      return "💬";
+  }
 }

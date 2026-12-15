@@ -1,11 +1,22 @@
-import { useState, type SyntheticEvent } from "react";
+import { useId, useState, type SyntheticEvent } from "react";
 
-import { MAX_DAYS_PER_YEAR, MAX_WEEKEND_DAYS, useCalendarApi, useWorkCalendar, type CalendarDay, type CalendarKind } from "../../api/calendar";
+import {
+  MAX_DAYS_PER_YEAR,
+  MAX_WEEKEND_DAYS,
+  useCalendarApi,
+  useSetWorkHours,
+  useWorkCalendar,
+  useWorkHours,
+  type CalendarDay,
+  type CalendarKind,
+  type WorkHours,
+} from "../../api/calendar";
 import { useWorkspace } from "../../api/hooks";
 import { useToast } from "../../components/toast-context";
 import { Button, ErrorState, Input, Label, Select, Spinner } from "../../components/ui";
 import { t } from "../../i18n";
 import { tc } from "../../i18n-calendar";
+import { tmr } from "../../i18n-member-requests";
 import { tw } from "../../i18n-workdays";
 import { todayIn } from "../../lib/calendar";
 import { cn } from "../../lib/cn";
@@ -36,6 +47,7 @@ function WorkCalendar({ ws }: { ws: string }) {
       ) : (
         <>
           <WeekendCard key={cal.data.weekend_days.join(",")} ws={ws} initial={cal.data.weekend_days} />
+          <WorkHoursSection ws={ws} />
           <Card label={tw.days}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto text-sm font-semibold">{tw.days}</h2>
@@ -86,6 +98,44 @@ function WeekendCard({ ws, initial }: { ws: string; initial: number[] }) {
       >
         {t.save}
       </Button>
+    </Card>
+  );
+}
+
+/** The working day (ADR-0126): request deadlines count these hours. */
+function WorkHoursSection({ ws }: { ws: string }) {
+  const q = useWorkHours(ws);
+  if (!q.data) return null;
+  return <WorkHoursCard key={q.data.start + q.data.end} ws={ws} initial={q.data} />;
+}
+
+function WorkHoursCard({ ws, initial }: { ws: string; initial: WorkHours }) {
+  const save = useSetWorkHours(ws);
+  const fb = useFeedback();
+  const [h, setH] = useState(initial);
+  const id = useId();
+  const changed = h.start !== initial.start || h.end !== initial.end;
+  return (
+    <Card label={tmr.workHours}>
+      <h2 className="mb-2 text-sm font-semibold">{tmr.workHours}</h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <Label htmlFor={`${id}-start`}>{tmr.workStart}</Label>
+          <Input id={`${id}-start`} type="time" step={60} value={h.start} onChange={(e) => { setH({ ...h, start: e.target.value }); }} />
+        </div>
+        <div>
+          <Label htmlFor={`${id}-end`}>{tmr.workEnd}</Label>
+          <Input id={`${id}-end`} type="time" step={60} value={h.end} onChange={(e) => { setH({ ...h, end: e.target.value }); }} />
+        </div>
+        <Button
+          variant="primary"
+          disabled={!changed || save.isPending || h.start === "" || h.end === ""}
+          onClick={() => { save.mutate(h, { onSuccess: fb.ok(), onError: fb.fail }); }}
+        >
+          {t.save}
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{tmr.workHoursHint}</p>
     </Card>
   );
 }

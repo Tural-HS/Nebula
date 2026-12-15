@@ -65,3 +65,27 @@ export function useCalendarApi(ws: string) {
     }),
   };
 }
+
+/** The workspace's working day (ADR-0126), "HH:MM" each. */
+export interface WorkHours {
+  start: string;
+  end: string;
+}
+
+export const useWorkHours = (ws: string) =>
+  useQuery({
+    enabled: ws !== "",
+    queryKey: [...calKey(ws), "work-hours"],
+    queryFn: () => api<WorkHours>("GET", base(ws) + "/work-hours"),
+  });
+
+export function useSetWorkHours(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (h: WorkHours) => api<WorkHours>("PUT", base(ws) + "/work-hours", h),
+    onSuccess: (h) => {
+      qc.setQueryData([...calKey(ws), "work-hours"], h);
+      return qc.invalidateQueries({ queryKey: ["member-requests", "due-suggestions", ws] });
+    },
+  });
+}

@@ -23,6 +23,7 @@ import { tcy } from "../i18n-cycle";
 import { ti } from "../i18n-import";
 import { tm } from "../i18n-mobile";
 import { tc } from "../i18n-calendar";
+import { tps } from "../i18n-passive";
 import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
@@ -70,7 +71,7 @@ const VIEW_ICON = { table: "☰", board: "▥", calendar: "📅" } as const;
 
 /** Every filter back to "any" (search and view settings stay). */
 function clearFilters(): Partial<PageState> {
-  return { assignee: "", due: "", approval: "", blocked: false, sla: "", status: [], fields: {} };
+  return { assignee: "", due: "", approval: "", blocked: false, sla: "", status: [], fields: {}, state: "" };
 }
 
 export function ItemsPage() {
@@ -437,6 +438,15 @@ export function ItemsPage() {
       <option value="mine">{tap.filter.mine}</option>
     </Select>
   );
+  // Active items by default; the archive of passive ones, or both (ADR-0131).
+  const stateSelect = (className: string) => (
+    <Select aria-label={tps.filter} value={state.state} onChange={(e) => { applyState({ state: e.target.value === "passive" || e.target.value === "all" ? e.target.value : "" }); }}
+      className={cn(className, state.state && "ring-brand-500")}>
+      <option value="">{tps.active}</option>
+      <option value="passive">{tps.archive}</option>
+      <option value="all">{tps.all}</option>
+    </Select>
+  );
   const blockedCheck = (
     <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
       <input type="checkbox" className="size-4 accent-brand-600" checked={state.blocked} onChange={(e) => { applyState({ blocked: e.target.checked }); }} />
@@ -669,6 +679,7 @@ export function ItemsPage() {
               {/* grows into the row's free space, so a wrapped toolbar has no gap on the first row */}
               {searchBox("w-44 min-w-32 max-w-sm grow xl:w-60")}
               {filtersMenu}
+              {stateSelect("max-w-44")}
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 {view !== "calendar" && sortSelect("max-w-44")}
                 {view === "table" && columnPicker(false)}
@@ -706,6 +717,7 @@ export function ItemsPage() {
           <Dialog variant="sheet" open={sheet} onClose={() => { setSheet(false); }} title={tm.filtersSheet}>
             <div className="flex flex-col gap-4">
               <SheetGroup label={tv.views}>{viewSwitcher}</SheetGroup>
+              <SheetGroup label={tps.filter}>{stateSelect("")}</SheetGroup>
               <SheetGroup label={t.assignee}>{assigneeSelect("")}</SheetGroup>
               <SheetGroup label={t.dueFilter}>{dueSelect("")}</SheetGroup>
               <SheetGroup label={tap.filter.label}>{approvalSelect("")}</SheetGroup>
@@ -774,7 +786,7 @@ export function ItemsPage() {
             <ErrorState error={items.error} onRetry={() => void items.refetch()} />
           ) : all.length === 0 && Object.keys(state.fields).length === 0 && state.status.length === 0 ? (
             <EmptyState>
-              {filterCount > 0 || state.q ? (
+              {filterCount > 0 || state.q || state.state ? (
                 <>
                   <p>{t.noItemsFiltered}</p>
                   <Button className="mt-3" onClick={() => { applyState({ ...clearFilters(), q: "" }); }}>{tlg.clearFilters}</Button>

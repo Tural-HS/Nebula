@@ -34,6 +34,7 @@ func (s *Store) RenewDoneItems(ctx context.Context) (int, error) {
 		JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
 		CROSS JOIN LATERAL jsonb_array_elements(r.reminders) AS rule
 		JOIN items i ON i.workspace_id = r.workspace_id AND i.project_id = r.project_id AND i.deleted_at IS NULL
+			AND i.passive_at IS NULL -- ADR-0131
 		JOIN statuses st ON st.id = i.status_id AND st.category <> 'canceled'
 		WHERE COALESCE(rule->>'renew_from', '') <> '' AND COALESCE(rule->>'done', '') <> ''
 		  AND i.fields->>(rule->>'status_field') = rule->>'done'

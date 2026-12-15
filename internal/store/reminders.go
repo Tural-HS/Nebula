@@ -157,10 +157,11 @@ func (s *Store) runDateReminder(ctx context.Context, projectID uuid.UUID) (int, 
 			return err
 		}
 		// Every item of the project, open or closed: a customer whose
-		// monthly payment is "done" is still a customer. Deleted items no.
+		// monthly payment is "done" is still a customer. Deleted and
+		// passive (ADR-0131) items no.
 		// The text comparison never casts, so an odd stored value is skipped.
 		rows, err := tx.Query(ctx, `SELECT i.id, i.fields->>$3 FROM items i
-			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL
+			WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL AND i.passive_at IS NULL
 			  AND jsonb_typeof(i.fields->$3) = 'string' AND length(i.fields->>$3) = 10
 			  AND right(i.fields->>$3, 5) = ANY($4)
 			ORDER BY i.number LIMIT $5`, wsID, projectID, key, anniversaryDays(today), maxRemindersPerDay)

@@ -2,7 +2,7 @@
 // URL is the single source of truth, so every state (saved view or not) is a
 // shareable link; a saved view (ADR-0014) is a named preset of this state.
 
-import type { DueFilter, ItemFilters, ItemSort, SlaFilter } from "../api/hooks";
+import type { DueFilter, ItemFilters, ItemSort, ItemState, SlaFilter } from "../api/hooks";
 import type { FieldDefinition, FieldValue, Member, SavedView, StatusCategory, ViewConfig } from "../api/types";
 import { t } from "../i18n";
 import { tv } from "../i18n-views";
@@ -36,12 +36,15 @@ export interface PageState {
   sla: SlaFilter;
   /** Status category (ADR-0065): "" or todo/in_progress/done/canceled. */
   category: "" | StatusCategory;
+  /** Active (""), the passive archive or both (ADR-0131). Part of the link, not of saved views. */
+  state: ItemState;
 }
 
 export type ApprovalFilter = "" | "pending" | "mine";
 const APPROVAL: readonly ApprovalFilter[] = ["pending", "mine"];
 const SLA: readonly SlaFilter[] = ["breached", "at_risk"];
 const CATEGORY: readonly StatusCategory[] = ["todo", "in_progress", "done", "canceled"];
+const STATES: readonly ItemState[] = ["passive", "all"];
 
 /** Built-in table columns; custom fields are "field.<key>". */
 export const BUILTIN_COLUMNS = ["key", "title", "type", "status", "assignee", "due_date", "created_at", "updated_at"] as const;
@@ -58,7 +61,7 @@ const FIELD_KEY = /^[a-z][a-z0-9_]{0,62}$/;
 const COLUMN = /^(key|title|type|status|assignee|due_date|created_at|updated_at|field\.[a-z][a-z0-9_]{0,62})$/;
 
 /** URL parameters that make up the page state (others, like item, are kept). */
-const STATE_PARAMS = ["view", "q", "assignee", "due", "category", "status", "cols", "sort", "group", "date", "approval", "blocked", "sla"];
+const STATE_PARAMS = ["view", "q", "assignee", "due", "category", "status", "cols", "sort", "group", "date", "approval", "blocked", "sla", "state"];
 
 export const isFieldColumn = (c: string) => c.startsWith("field.");
 export const fieldKey = (c: string) => c.slice("field.".length);
@@ -67,7 +70,7 @@ const splitList = (v: string | null) => (v ? v.split(",").map((s) => s.trim()).f
 const uniqSorted = (xs: string[]) => [...new Set(xs)].sort();
 
 export function emptyState(): PageState {
-  return { mode: "table", q: "", assignee: "", due: "", status: [], fields: {}, columns: [...DEFAULT_COLUMNS], sort: "number", group: "status", date: "", approval: "", blocked: false, sla: "", category: "" };
+  return { mode: "table", q: "", assignee: "", due: "", status: [], fields: {}, columns: [...DEFAULT_COLUMNS], sort: "number", group: "status", date: "", approval: "", blocked: false, sla: "", category: "", state: "" };
 }
 
 /** Reads the page state from the URL, ignoring anything malformed. */
@@ -92,6 +95,7 @@ export function readState(p: URLSearchParams): PageState {
   s.blocked = p.get("blocked") === "true";
   s.sla = SLA.find((x) => x === p.get("sla")) ?? "";
   s.category = CATEGORY.find((c) => c === p.get("category")) ?? "";
+  s.state = STATES.find((x) => x === p.get("state")) ?? "";
   return s;
 }
 
@@ -117,6 +121,7 @@ export function writeState(s: PageState, base: URLSearchParams = new URLSearchPa
   if (s.approval) p.set("approval", s.approval);
   if (s.blocked) p.set("blocked", "true");
   if (s.sla) p.set("sla", s.sla);
+  if (s.state) p.set("state", s.state);
   return p;
 }
 
@@ -162,7 +167,7 @@ export function viewFromState(s: PageState): { kind: Mode; config: ViewConfig } 
 
 /** The list filters for the API (the debounced search replaces s.q). */
 export function filtersOf(s: PageState, q: string): ItemFilters {
-  return { q, assignee: s.assignee, due: s.due, ...(s.category ? { category: s.category } : {}), status: s.status, fields: s.fields, sort: s.sort, ...(s.approval ? { approval: s.approval } : {}), ...(s.blocked ? { blocked: true } : {}), ...(s.sla ? { sla: s.sla } : {}) };
+  return { q, assignee: s.assignee, due: s.due, ...(s.category ? { category: s.category } : {}), status: s.status, fields: s.fields, sort: s.sort, ...(s.approval ? { approval: s.approval } : {}), ...(s.blocked ? { blocked: true } : {}), ...(s.sla ? { sla: s.sla } : {}), ...(s.state ? { state: s.state } : {}) };
 }
 
 /**

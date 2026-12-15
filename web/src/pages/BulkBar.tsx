@@ -5,10 +5,12 @@ import { BulkFailedError, bulkItemText, postBulk, useBulkItems, type BulkChange,
 import { api, ApiError, path } from "../api/client";
 import { keys } from "../api/hooks";
 import type { FieldDefinition, FieldValue, Item, ItemType, Member, Status } from "../api/types";
+import { PassiveDialog } from "../components/PassiveDialog";
 import { useToast } from "../components/toast-context";
 import { Button, Dialog, Input, Select } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
+import { tps } from "../i18n-passive";
 import { undoPlan } from "../lib/bulkUndo";
 import { errorText } from "../lib/errors";
 import { removeEach, type RemoveFailure } from "../lib/strictRemove";
@@ -54,6 +56,11 @@ export function BulkBar({ ws, project, projectKey, selected, types, assignable, 
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState<number | null>(null); // items done so far, while running
   const [removeFailed, setRemoveFailed] = useState<{ failed: RemoveFailure[]; removed: number } | null>(null);
+  // Active / passive (ADR-0131): each button acts on the selected items not
+  // yet in that state.
+  const [passiveFor, setPassiveFor] = useState<boolean | null>(null);
+  const toPassive = selected.filter((it) => !it.passive);
+  const toActive = selected.filter((it) => it.passive);
   const editable = [...fields.values()].filter((f) => !f.archived && f.next_number == null && BULK_FIELD_TYPES.has(f.type));
   const def = fields.get(fieldKey);
   const statusNames = commonStatusNames(types, selected);
@@ -200,6 +207,12 @@ export function BulkBar({ ws, project, projectKey, selected, types, assignable, 
           {def && <Button type="submit" disabled={busy}>{tc.apply}</Button>}
         </form>
       )}
+      {toPassive.length > 0 && (
+        <Button disabled={busy} onClick={() => { setPassiveFor(true); }}>{tps.makePassive}</Button>
+      )}
+      {toActive.length > 0 && (
+        <Button disabled={busy} onClick={() => { setPassiveFor(false); }}>{tps.makeActive}</Button>
+      )}
       {strictRemove && (
         <Button variant="danger" disabled={busy} onClick={() => { setConfirmRemove(true); }}>{t.delete}</Button>
       )}
@@ -208,6 +221,10 @@ export function BulkBar({ ws, project, projectKey, selected, types, assignable, 
       )}
       <Button className="ml-auto" onClick={onClear} disabled={busy}>{tc.clearSelection}</Button>
 
+      {passiveFor !== null && (
+        <PassiveDialog ws={ws} project={project} items={passiveFor ? toPassive : toActive} passive={passiveFor} open
+          onClose={() => { setPassiveFor(null); }} onDone={onClear} />
+      )}
       <Dialog open={confirmDelete} onClose={() => { setConfirmDelete(false); }} title={tc.bulkDeleteTitle(selected.length)}>
         <p className="text-sm">{tc.confirmBulkDelete(selected.length)}</p>
         <div className="mt-4 flex flex-wrap justify-end gap-2">

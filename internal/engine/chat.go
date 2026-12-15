@@ -65,6 +65,10 @@ func RenderChat(ev store.Event, c ChatContext) string {
 		lines = append(lines, fmt.Sprintf("🗑️ %s%s silindi — %s", ref, title, who))
 	case store.ActionItemRestored:
 		lines = append(lines, fmt.Sprintf("♻️ %s%s bərpa edildi — %s", ref, title, who))
+	case store.ActionItemDeactivated:
+		lines = append(lines, fmt.Sprintf("📦 %s%s passiv edildi — %s", ref, title, who))
+	case store.ActionItemReactivated:
+		lines = append(lines, fmt.Sprintf("♻️ %s%s yenidən aktiv edildi — %s", ref, title, who))
 	case "item.updated":
 		lines = append(lines, c.itemUpdated(ev, ref, title, who)...)
 	case "comment.created":
