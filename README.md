@@ -48,6 +48,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Son tarixdən iş günü ilə xatırlatma (məs. ödənişdən 2 iş günü əvvəl, bazar və bayramlar sayılmır): [ADR-0124](docs/adr/0124-due-date-workday-reminders.md)
 - "Ödədi"nin ilk işarəsi ödəniş günüdür: söndür-yandır gecikmə yazmır: [ADR-0125](docs/adr/0125-paid-first-tick.md)
 - Layihənin maili yalnız öz ünvanına (məs. MD → Elmar, bizeyaz@-a yox), xatırlatma maili birbaşa: [ADR-0129](docs/adr/0129-project-mail-only.md)
+- Toplu status dəyişikliyi status adı ilə (müxtəlif növlü sətirlərdə hər biri öz "Aktiv"inə keçir): [ADR-0130](docs/adr/0130-bulk-status-by-name.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
