@@ -23,6 +23,25 @@ export interface RequestStatsRow {
   resolution_median: number | null;
   resolution_avg: number | null;
   paused_minutes: number;
+  /** Waits of the resolves (ADR-0128). */
+  pauses: number;
+  response_in_norm: number;
+  response_measured: number;
+  /** First responses within the kind's norm, of those measured. */
+  response_pct: number | null;
+  /** Resolves not reopened. */
+  quality_pct: number | null;
+  /** The weighted "Ümumi bal"; empty below min_resolved resolves. */
+  score: number | null;
+}
+
+/** The score's weights (percent, sum 100) and response norms (working minutes). */
+export interface ScoreSettings {
+  on_time_weight: number;
+  response_weight: number;
+  quality_weight: number;
+  urgent_response_min: number;
+  normal_response_min: number;
 }
 
 export interface RequestStats {
@@ -31,6 +50,8 @@ export interface RequestStats {
   timezone: string;
   total: RequestStatsRow;
   rows: RequestStatsRow[];
+  score_settings: ScoreSettings;
+  min_resolved: number;
 }
 
 /** One request of a person's list: times and lateness, never its text. */
@@ -86,6 +107,27 @@ export const useStatsRequests = (ws: string, user: string, from: string, to: str
       api<{ requests: StatsRequest[] }>("GET", path`/workspaces/${ws}/member-requests/stats/users/${user}/requests` + range(from, to))
         .then((r) => r.requests),
   });
+
+const scoreKey = (ws: string) => ["ws", ws, "request-score-settings"] as const;
+
+export const useScoreSettings = (ws: string) =>
+  useQuery({
+    enabled: ws !== "",
+    queryKey: scoreKey(ws),
+    queryFn: () => api<ScoreSettings>("GET", path`/workspaces/${ws}/member-requests/score-settings`),
+  });
+
+/** Admins change the weights and norms; every score is recomputed (ADR-0128). */
+export function useSetScoreSettings(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ScoreSettings) => api<ScoreSettings>("PUT", path`/workspaces/${ws}/member-requests/score-settings`, body),
+    onSuccess: (data) => {
+      qc.setQueryData(scoreKey(ws), data);
+      return qc.invalidateQueries({ queryKey: statsKey(ws) });
+    },
+  });
+}
 
 /** An admin marks a late resolve excused, or takes it back (ADR-0126). */
 export function useExcuseRequest(ws: string) {

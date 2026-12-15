@@ -1,6 +1,6 @@
 import { apiAs, authFile, expect, seedWorkspace, test, type Seed } from "./fixtures";
 
-// The request performance panel (ADR-0127): alice (admin) sends bob two
+// The request performance panel (ADR-0127, ADR-0128): alice (admin) sends bob two
 // tracked requests through the API; bob resolves one. Alice sees bob's row,
 // his requests with their timeline (never the text) and downloads the Excel
 // file; bob sees only his own numbers and not the admin panel.
@@ -35,7 +35,8 @@ test.describe("admin", () => {
     await page.goto(`/w/${seed.ws}/settings/request-stats`);
     await expect(page.getByRole("heading", { name: "Tələb göstəriciləri" })).toBeVisible();
     const bob = page.locator(`tr[data-member="${seed.bobId}"]`);
-    await expect(bob.getByRole("cell")).toHaveText(["2", "1", "1", "0", "100 %", /^\d+:\d\d$/, /^\d+:\d\d$/, /^\d+:\d\d$/, /^\d+:\d\d$/]);
+    // One resolve: too little data for the score (ADR-0128); no waits.
+    await expect(bob.getByRole("cell")).toHaveText(["2", "1", "1", "0", "100 %", "az məlumat", /^\d+:\d\d$/, /^\d+:\d\d$/, /^\d+:\d\d$/, /^\d+:\d\d$/, "—"]);
     await expect(page.locator("tfoot tr[data-total]")).toContainText("Cəmi");
 
     await bob.getByRole("button", { name: "Bob Developer" }).click();
@@ -45,6 +46,16 @@ test.describe("admin", () => {
     await list.locator("[data-stats-request] summary").first().click();
     await expect(list.locator("[data-step=sent]").first()).toBeVisible();
     await expect(page.getByText(secret)).toHaveCount(0);
+
+    // The score's weights: saved, and they stay after a reload.
+    const card = page.getByRole("region", { name: "Ümumi bal" });
+    await card.getByLabel("Vaxtında həll, %").fill("50");
+    await expect(card.getByRole("button", { name: "Yadda saxla" })).toBeDisabled();
+    await card.getByLabel("Keyfiyyət, %").fill("30");
+    await card.getByRole("button", { name: "Yadda saxla" }).click();
+    await expect(page.getByText("Bal ayarları saxlanıldı")).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Ümumi bal" }).getByLabel("Keyfiyyət, %")).toHaveValue("30");
 
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Excel-ə ixrac" }).click();

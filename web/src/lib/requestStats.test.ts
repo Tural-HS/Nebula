@@ -6,7 +6,7 @@ import { formatPct, periodRange, sortRows } from "./requestStats";
 const row = (name: string, patch: Partial<RequestStatsRow> = {}): RequestStatsRow => ({
   user_id: name, display_name: name, received: 0, resolved: 0, open: 0, overdue_now: 0, on_time: 0, late: 0, excused: 0,
   reopened: 0, on_time_pct: null, response_median: null, response_avg: null, resolution_median: null, resolution_avg: null,
-  paused_minutes: 0, ...patch,
+  paused_minutes: 0, pauses: 0, response_in_norm: 0, response_measured: 0, response_pct: null, quality_pct: null, score: null, ...patch,
 });
 
 describe("request stats helpers", () => {

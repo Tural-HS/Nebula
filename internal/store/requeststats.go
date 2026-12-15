@@ -59,23 +59,33 @@ func (p StatsPeriod) bounds(loc *time.Location) (time.Time, time.Time) {
 // RequestStatsRow is one person's numbers. Percentages and times are nil
 // when there is nothing to measure. Times are working minutes.
 type RequestStatsRow struct {
-	UserID          uuid.UUID `json:"user_id"`
-	DisplayName     string    `json:"display_name"`
-	Received        int       `json:"received"`
-	Resolved        int       `json:"resolved"`
-	Open            int       `json:"open"`
-	OverdueNow      int       `json:"overdue_now"`
-	OnTime          int       `json:"on_time"`
-	Late            int       `json:"late"`
-	Excused         int       `json:"excused"`
-	Reopened        int       `json:"reopened"`
-	OnTimePct       *float64  `json:"on_time_pct"`
-	ResponseMedian  *int      `json:"response_median"`
-	ResponseAvg     *int      `json:"response_avg"`
-	ResolutionMed   *int      `json:"resolution_median"`
-	ResolutionAvg   *int      `json:"resolution_avg"`
-	PausedMinutes   int       `json:"paused_minutes"`
-	responses, ress []int
+	UserID         uuid.UUID `json:"user_id"`
+	DisplayName    string    `json:"display_name"`
+	Received       int       `json:"received"`
+	Resolved       int       `json:"resolved"`
+	Open           int       `json:"open"`
+	OverdueNow     int       `json:"overdue_now"`
+	OnTime         int       `json:"on_time"`
+	Late           int       `json:"late"`
+	Excused        int       `json:"excused"`
+	Reopened       int       `json:"reopened"`
+	OnTimePct      *float64  `json:"on_time_pct"`
+	ResponseMedian *int      `json:"response_median"`
+	ResponseAvg    *int      `json:"response_avg"`
+	ResolutionMed  *int      `json:"resolution_median"`
+	ResolutionAvg  *int      `json:"resolution_avg"`
+	PausedMinutes  int       `json:"paused_minutes"`
+	// Pauses counts the waits of the resolves (ADR-0128, admins see them).
+	Pauses int `json:"pauses"`
+	// Score parts (ADR-0128): first responses within the kind's norm out
+	// of those measured, resolves not reopened, and the weighted score
+	// (empty below MinScoredResolves resolves).
+	ResponseInNorm   int      `json:"response_in_norm"`
+	ResponseMeasured int      `json:"response_measured"`
+	ResponsePct      *float64 `json:"response_pct"`
+	QualityPct       *float64 `json:"quality_pct"`
+	Score            *float64 `json:"score"`
+	responses, ress  []int
 }
 
 // RequestStats is the panel: the period, the totals and one row per member.
@@ -85,6 +95,10 @@ type RequestStats struct {
 	Timezone string            `json:"timezone"`
 	Total    RequestStatsRow   `json:"total"`
 	Rows     []RequestStatsRow `json:"rows"`
+	// Settings are the weights and norms the scores used; MinResolved is
+	// the fewest resolves that get a score.
+	Settings    ScoreSettings `json:"score_settings"`
+	MinResolved int           `json:"min_resolved"`
 }
 
 // statReq is one tracked request with what the numbers need.
@@ -198,9 +212,10 @@ func inRange(t *time.Time, start, end time.Time) bool {
 }
 
 // add counts one request into a row.
-func (row *RequestStatsRow) add(r *statReq, c worktime.Clock, start, end, now time.Time) {
+func (row *RequestStatsRow) add(r *statReq, c worktime.Clock, set ScoreSettings, start, end, now time.Time) {
 	if !r.created.Before(start) && r.created.Before(end) {
 		row.Received++
+		row.scoreResponse(r, c, set, now)
 		if fr := r.firstResponse(); fr != nil {
 			row.responses = append(row.responses, int(c.Between(r.created, *fr)/time.Minute))
 		}
@@ -228,17 +243,16 @@ func (row *RequestStatsRow) add(r *statReq, c worktime.Clock, start, end, now ti
 		paused := r.pausedWork(c, *r.done)
 		row.ress = append(row.ress, int((c.Between(r.created, *r.done)-paused)/time.Minute))
 		row.PausedMinutes += int(paused / time.Minute)
+		row.Pauses += len(r.pauses)
 	}
 }
 
-// finish computes the percentages and times.
-func (row *RequestStatsRow) finish() {
-	if row.Resolved > 0 {
-		v := float64(row.OnTime) * 100 / float64(row.Resolved)
-		row.OnTimePct = &v
-	}
+// finish computes the percentages, times and the score.
+func (row *RequestStatsRow) finish(set ScoreSettings) {
+	row.OnTimePct = pct(row.OnTime, row.Resolved)
 	row.ResponseMedian, row.ResponseAvg = medianAvg(row.responses)
 	row.ResolutionMed, row.ResolutionAvg = medianAvg(row.ress)
+	row.score(set)
 }
 
 // medianAvg of working minutes; the median of an even count is the mean of
@@ -268,8 +282,13 @@ func (s *Store) RequestStatsFor(ctx context.Context, wsID uuid.UUID, p StatsPeri
 	if err != nil {
 		return RequestStats{}, err
 	}
+	set, err := s.GetScoreSettings(ctx, wsID)
+	if err != nil {
+		return RequestStats{}, err
+	}
 	start, end := p.bounds(c.Loc)
-	out := RequestStats{From: p.From.Format(time.DateOnly), To: p.To.Format(time.DateOnly), Timezone: c.Loc.String(), Rows: []RequestStatsRow{}}
+	out := RequestStats{From: p.From.Format(time.DateOnly), To: p.To.Format(time.DateOnly), Timezone: c.Loc.String(),
+		Rows: []RequestStatsRow{}, Settings: set, MinResolved: MinScoredResolves}
 	// Every active member who may receive requests has a row, zeros included.
 	mrows, err := s.pool.Query(ctx, `SELECT u.id, u.display_name FROM workspace_members m
 		JOIN users u ON u.id = m.user_id AND u.is_active
@@ -298,13 +317,13 @@ func (s *Store) RequestStatsFor(ctx context.Context, wsID uuid.UUID, p StatsPeri
 		if !ok {
 			continue // left the workspace or became a guest
 		}
-		members[i].add(r, c, start, end, now)
-		out.Total.add(r, c, start, end, now)
+		members[i].add(r, c, set, start, end, now)
+		out.Total.add(r, c, set, start, end, now)
 	}
 	for i := range members {
-		members[i].finish()
+		members[i].finish(set)
 	}
-	out.Total.finish()
+	out.Total.finish(set)
 	out.Rows = members
 	return out, nil
 }

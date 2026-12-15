@@ -11,13 +11,14 @@ import { RequestStatsPage } from "./RequestStatsPage";
 
 vi.mock("./SettingsLayout", () => ({
   SettingsLayout: ({ children }: { children: (ws: string) => ReactNode }) => <main>{children("acme")}</main>,
+  Card: ({ children, label }: { children: ReactNode; label?: string }) => <section aria-label={label}>{children}</section>,
 }));
 
 // Synthetic data only.
 const row = (id: string, name: string, patch: Partial<RequestStatsRow> = {}): RequestStatsRow => ({
   user_id: id, display_name: name, received: 0, resolved: 0, open: 0, overdue_now: 0, on_time: 0, late: 0, excused: 0,
   reopened: 0, on_time_pct: null, response_median: null, response_avg: null, resolution_median: null, resolution_avg: null,
-  paused_minutes: 0, ...patch,
+  paused_minutes: 0, pauses: 0, response_in_norm: 0, response_measured: 0, response_pct: null, quality_pct: null, score: null, ...patch,
 });
 const request: StatsRequest = {
   id: "r1", sender: { id: "a", display_name: "Alice" }, recipient: { id: "b", display_name: "Bob" }, kind: "urgent",
@@ -29,6 +30,7 @@ const request: StatsRequest = {
   pauses: [],
 };
 
+const settings = { on_time_weight: 60, response_weight: 20, quality_weight: 20, urgent_response_min: 30, normal_response_min: 120 };
 let calls: { method: string; url: string; body: unknown }[];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -38,12 +40,19 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     calls.push({ method, url, body: init?.body ? JSON.parse(init.body as string) as unknown : null });
     if (method === "POST") return Promise.resolve(new Response(null, { status: 204 }));
+    if (url.endsWith("/score-settings")) {
+      return Promise.resolve(json(method === "PUT" ? JSON.parse(init?.body as string) as unknown : settings));
+    }
     if (url.includes("/stats/users/")) return Promise.resolve(json({ requests: [request] }));
     if (url.includes("/member-requests/stats")) {
       return Promise.resolve(json({
         from: "2031-03-01", to: "2031-03-31", timezone: "Asia/Baku",
         total: row("", "", { received: 5, resolved: 3, on_time_pct: 66.667 }),
-        rows: [row("a", "Alice", { received: 1, on_time_pct: 100, response_median: 75 }), row("b", "Bob", { received: 4, resolved: 3, on_time_pct: 50, response_median: 30 })],
+        rows: [
+          row("a", "Alice", { received: 6, resolved: 6, on_time_pct: 100, response_median: 75, response_pct: 50, quality_pct: 100, score: 90, pauses: 2, paused_minutes: 95 }),
+          row("b", "Bob", { received: 4, resolved: 3, on_time_pct: 50, response_median: 30 }),
+        ],
+        score_settings: settings, min_resolved: 5,
       }));
     }
     if (url.endsWith("/workspaces/acme")) return Promise.resolve(json({ id: "w", slug: "acme", name: "Acme", role: "admin", timezone: "Asia/Baku" }));
@@ -83,6 +92,14 @@ describe("RequestStatsPage", () => {
     fireEvent.click(within(header).getByRole("button"));
     expect(header.getAttribute("aria-sort")).toBe("ascending");
     expect(names()).toEqual(["Bob", "Alice", "Cəmi"]);
+    // The score: Alice's with its parts, too little data for Bob; admins see the waits.
+    const alice = screen.getByRole("button", { name: "Alice" }).closest("tr") as HTMLElement;
+    const score = alice.querySelector("[data-col=score]");
+    expect(score?.textContent).toBe("90 %");
+    expect(score?.getAttribute("title")).toBe("Vaxtında 100 % · reaksiya normada 50 % · keyfiyyət 100 %");
+    expect(alice.querySelector("[data-col=paused_minutes]")?.textContent).toBe("1:35");
+    expect(alice.querySelector("[data-col=paused_minutes]")?.getAttribute("title")).toBe("2 fasilə");
+    expect((bob as HTMLElement).querySelector("[data-col=score]")?.textContent).toBe("az məlumat");
     // The default period is this month, sent as from/to.
     expect(calls.some((c) => /\/member-requests\/stats\?from=\d{4}-\d{2}-01&to=/.test(c.url))).toBe(true);
   });
@@ -108,5 +125,22 @@ describe("RequestStatsPage", () => {
     fireEvent.change(screen.getByLabelText("Dövr"), { target: { value: "custom" } });
     fireEvent.change(screen.getByLabelText("Başlanğıc"), { target: { value: "2031-01-05" } });
     await waitFor(() => { expect(calls.some((c) => c.url.includes("from=2031-01-05"))).toBe(true); });
+  });
+
+  it("admins change the score weights only when they add up to 100", async () => {
+    renderPage();
+    const card = await screen.findByRole("region", { name: "Ümumi bal" });
+    const onTime = await within(card).findByLabelText("Vaxtında həll, %");
+    const save = within(card).getByRole("button", { name: "Yadda saxla" });
+    fireEvent.change(onTime, { target: { value: "50" } });
+    expect(within(card).getByText("Çəkilərin cəmi: 90 (100 olmalıdır)")).toBeTruthy();
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(card).getByLabelText("Keyfiyyət, %"), { target: { value: "30" } });
+    fireEvent.change(within(card).getByLabelText("Təcili: reaksiya norması (iş dəqiqəsi)"), { target: { value: "45" } });
+    fireEvent.click(save);
+    await waitFor(() => { expect(calls.some((c) => c.method === "PUT")).toBe(true); });
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      on_time_weight: 50, response_weight: 20, quality_weight: 30, urgent_response_min: 45, normal_response_min: 120,
+    });
   });
 });
