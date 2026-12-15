@@ -2,7 +2,7 @@
 
 - Status: Qəbul edilib
 - Tarix: 2026-12-15
-- Miqrasiya: 00081
+- Miqrasiya: 00085
 - Əsas: [ADR-0119](0119-member-requests.md) (üzvlər arası tələb), [ADR-0027](0027-working-day-calendar.md) (iş təqvimi),
   [ADR-0068](0068-digest-days-off-and-ahead.md) (istirahət günləri; FinTez-də yalnız bazar), [ADR-0045](0045-sla-targets.md) (SLA "riskdə"/"pozulub")
 
@@ -37,7 +37,7 @@ bal hesabı ADR-0128-dir.
 
 ## Nəticələr
 
-- Miqrasiya 00081: `workspaces` və `member_requests`-ə sütunlar (sabit standartla — yalnız metadata), status
+- Miqrasiya 00085: `workspaces` və `member_requests`-ə sütunlar (sabit standartla — yalnız metadata), status
   CHECK-i dəyişir (`member_requests` bir dəfə yoxlanır, yüzlərlə sətir), iki yeni cədvəl, köhnə tələblərin
   tarixçəsi doldurulur, bildiriş növləri CHECK-i genişlənir. Geri qaytarmada `accepted`/`waiting` → `open`,
   `confirmed` → `done`, yeni bildirişlər silinir.

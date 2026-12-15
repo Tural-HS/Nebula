@@ -298,7 +298,7 @@ func TestMemberRequestTracking(t *testing.T) {
 	})
 }
 
-// Migration 00081 on requests sent before it: untracked, their known times
+// Migration 00085 on requests sent before it: untracked, their known times
 // become the timeline, the unknown ones stay empty; down and up again keep
 // them.
 func TestMemberRequestTrackingMigration(t *testing.T) {
