@@ -16,6 +16,8 @@ import { ItemEvidenceButton } from "../components/Evidence";
 import { FieldEditor } from "../components/FieldEditor";
 import { LinksSection } from "../components/Links";
 import { PeriodTabs } from "../components/Periods";
+import { PassiveBadge } from "../components/PassiveBadge";
+import { PassiveDialog } from "../components/PassiveDialog";
 import { KeyFacts } from "../components/KeyFacts";
 import { CallOutcome } from "../components/CallOutcome";
 import { isPhoneField } from "../lib/phone";
@@ -28,6 +30,7 @@ import { WatchControl } from "../components/Watchers";
 import { Avatar, Button, Dialog, DueChip, ErrorState, Select, Spinner, StatusBadge, touchField } from "../components/ui";
 import { t } from "../i18n";
 import { tap } from "../i18n-approvals";
+import { tps } from "../i18n-passive";
 import { approvalErrorCode, approvalErrorText, isLocked } from "../lib/approvals";
 import { cn } from "../lib/cn";
 import { formatDateTime } from "../lib/format";
@@ -204,6 +207,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const me = useMe();
   const [title, setTitle] = useState(item.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [passiveOpen, setPassiveOpen] = useState(false);
   const [due, setDue] = useState(item.due_date ?? "");
   // The drawer stays open beside the list: a change made elsewhere (a table
   // cell, the calendar, another person) must show here, and leaving a field
@@ -310,6 +314,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
         <span className="flex min-w-0 items-center gap-2 self-center text-sm">
           <span className="shrink-0 font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">{item.key}</span>
           <span className="truncate rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-600 max-sm:hidden dark:bg-zinc-800 dark:text-zinc-300">{item.type.name}</span>
+          {item.passive && <PassiveBadge title={item.passive_at ? `${tps.since(formatDateTime(item.passive_at))}. ${tps.badgeTitle}` : undefined} />}
           {nav && nav.total > 1 && (
             <span className="flex shrink-0 items-center gap-0.5" role="group" aria-label={tlg.listNav}>
               <Button variant="ghost" className="px-2" disabled={nav.prev === null} aria-label={tlg.prevItem} title={`${tlg.prevItem} (K)`} onClick={() => { if (nav.prev !== null) nav.go(nav.prev); }}>
@@ -324,6 +329,10 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
         </span>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           <WatchControl ws={ws} project={project} n={item.number} isAdmin={isAdmin} />
+          {/* Active / passive (ADR-0131): members and admins, reversible. */}
+          {canEdit && (
+            <Button onClick={() => { setPassiveOpen(true); }}>{item.passive ? tps.makeActive : tps.makePassive}</Button>
+          )}
           {isAdmin && <ItemEvidenceButton ws={ws} project={project} n={item.number} />}
           {/* Destructive, so not the most visible button (ADR-0050): in the "…" menu. */}
           {canEditContent && !strict && (
@@ -337,6 +346,9 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
         <CloseButton onClose={onClose} />
       </div>
       <PeriodTabs ws={ws} project={project} n={item.number} />
+      {passiveOpen && (
+        <PassiveDialog ws={ws} project={project} items={[item]} passive={!item.passive} open onClose={() => { setPassiveOpen(false); }} />
+      )}
       <Dialog open={confirmDelete} onClose={() => { setConfirmDelete(false); }} title={t.deleteItemTitle(item.key)}>
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t.deleteItemBody}</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">

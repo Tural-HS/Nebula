@@ -75,3 +75,67 @@ func writeBulkError(w http.ResponseWriter, be *store.BulkError) {
 		"items":   be.Items,
 	}})
 }
+
+// passiveRoutes: make items passive or active again (ADR-0131), with the
+// linked items of other projects the caller confirmed. Members and admins.
+func (a *api) passiveRoutes(r chi.Router) {
+	member := r.With(requireRole(store.RoleMember))
+	member.Post("/items/passive/linked", a.passiveLinked)
+	member.Post("/items/passive", a.setPassive)
+}
+
+// passiveLinked lists what a state change would offer to change too. It
+// reads only; POST because the selection can be long.
+func (a *api) passiveLinked(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Items   []int64 `json:"items"`
+		Passive *bool   `json:"passive"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	if body.Passive == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "passive is required")
+		return
+	}
+	out, err := a.store.PassiveLinked(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, body.Items, *body.Passive, viewer(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (a *api) setPassive(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Items   []store.BulkTarget   `json:"items"`
+		Linked  []store.LinkedTarget `json:"linked"`
+		Passive *bool                `json:"passive"`
+	}
+	if !a.decode(w, r, &body) {
+		return
+	}
+	if body.Passive == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "passive is required")
+		return
+	}
+	ws, proj, actor := workspaceFrom(r), projectFrom(r), principal(r).UserID
+	res, err := a.store.SetPassive(r.Context(), store.SetPassiveParams{
+		WorkspaceID: ws.ID, ProjectID: proj.ID, ActorID: actor, Viewer: viewer(r),
+		Passive: *body.Passive, Items: body.Items, Linked: body.Linked,
+	})
+	var be *store.BulkError
+	if errors.As(err, &be) {
+		writeBulkError(w, be)
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.logger.InfoContext(r.Context(), "item state change",
+		"bulk_id", res.BulkID, "workspace_id", ws.ID, "project_id", proj.ID, "actor_id", actor,
+		"passive", *body.Passive, "items", len(body.Items), "linked", len(body.Linked), "changed", res.Changed,
+		"request_id", middleware.GetReqID(r.Context()))
+	writeJSON(w, http.StatusOK, res)
+}

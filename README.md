@@ -52,6 +52,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Tələblər üzrə ümumi bal: 60/20/20 (vaxtında, normada reaksiya, keyfiyyət), çəkilər və normalar admin ayarı, 5-dən az həlldə "az məlumat", adminə fasilələr: [ADR-0128](docs/adr/0128-request-score.md)
 - Layihənin maili yalnız öz ünvanına (məs. MD → Elmar, bizeyaz@-a yox), xatırlatma maili birbaşa: [ADR-0129](docs/adr/0129-project-mail-only.md)
 - Toplu status dəyişikliyi status adı ilə (müxtəlif növlü sətirlərdə hər biri öz "Aktiv"inə keçir): [ADR-0130](docs/adr/0130-bulk-status-by-name.md)
+- Qeydi aktiv/passiv etmək: passivlər əsas cədvəldən və avtomatikadan çıxır, "Arxiv (passiv)" filtri ilə görünür, əlaqəli qeydlər təsdiqlə birlikdə: [ADR-0131](docs/adr/0131-active-passive-items.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

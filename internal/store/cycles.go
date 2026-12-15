@@ -430,6 +430,7 @@ func loadCycleItems(ctx context.Context, q querier, wsID, projectID uuid.UUID) (
 	rows, err := q.Query(ctx, `SELECT `+cycleItemCols+`
 		FROM items i JOIN statuses s ON s.id = i.status_id
 		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL
+		  AND i.passive_at IS NULL -- passive items are out of the cycle (ADR-0131)
 		ORDER BY i.number LIMIT $3`, wsID, projectID, maxCycleItems+1)
 	if err != nil {
 		return nil, err
@@ -602,7 +603,8 @@ func closePeriodTx(ctx context.Context, tx pgx.Tx, wsID, projectID, actorID uuid
 	}
 	snap, err := tx.Exec(ctx, `INSERT INTO period_snapshots (workspace_id, close_id, item_id, number, title, status_id, assignee_id, fields)
 		SELECT i.workspace_id, $3, i.id, i.number, i.title, i.status_id, i.assignee_id, i.fields
-		FROM items i WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL`, wsID, projectID, out.ID)
+		FROM items i WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.deleted_at IS NULL
+		  AND i.passive_at IS NULL`, wsID, projectID, out.ID)
 	if err != nil {
 		return PeriodClose{}, err
 	}

@@ -57,6 +57,7 @@ export const terr = {
     not_a_delegate: "Bugün bu kişi adına karar veremezsiniz: vekili siz değilsiniz veya kişi izinde değil.",
     not_an_approver: "Bu talebin onaylayıcısı değilsiniz.",
     not_found: "Aranan nesne bulunamadı: silinmiş, taşınmış veya erişiminiz yok.",
+    not_linked: "Bu kayıt seçilenlerle bağlı değil ya da onu görme izniniz yok.",
     not_signed: "Bu webhook imzalanmıyor. Gizli anahtarı değiştirmek için URL'yi değiştirin.",
     period_closed: "Bu dönem zaten kapandı, değiştirilemez.",
     project_approvers_too_few: "Bu projede seçilen onaylayıcı sayısı iş akışının gerektirdiğinden az. Bir yönetici proje ayarlarından onaylayıcıları güncellemelidir.",

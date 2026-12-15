@@ -57,6 +57,7 @@ export const terr = {
     not_a_delegate: "You cannot decide on this person's behalf today: you are not their delegate, or they are not absent.",
     not_an_approver: "You are not an approver of this request.",
     not_found: "The requested object was not found: it was deleted, moved, or you do not have access to it.",
+    not_linked: "This record is not linked to the selected ones, or you cannot see it.",
     not_signed: "This webhook is not signed. To change the secret key, change the URL.",
     period_closed: "This period is already closed and cannot be changed.",
     project_approvers_too_few: "This project has fewer selected approvers than the workflow requires. An admin must update the approvers in the project settings.",

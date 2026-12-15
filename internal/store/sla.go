@@ -379,7 +379,7 @@ func (s *Store) EmitSLA(ctx context.Context, limit int) (int, error) {
 				WHERE q.item_id IN (
 					SELECT c.item_id FROM item_sla c
 					JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL
-					JOIN items i ON i.id = c.item_id AND i.deleted_at IS NULL
+					JOIN items i ON i.id = c.item_id AND i.deleted_at IS NULL AND i.passive_at IS NULL
 					JOIN projects p ON p.id = i.project_id AND p.archived_at IS NULL
 					JOIN project_sla_policies sp ON sp.project_id = i.project_id
 					WHERE c.resolved_at IS NULL AND `+sc.done+due+` IS NOT NULL

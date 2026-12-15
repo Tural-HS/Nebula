@@ -2,6 +2,7 @@ import type { FieldDefinition, Member, Status } from "../api/types";
 import { t } from "../i18n";
 import { tap } from "../i18n-approvals";
 import { tlg } from "../i18n-ledger";
+import { tps } from "../i18n-passive";
 import { valueType } from "./formula";
 import { operatorText, pickedChoices } from "./columnFilter";
 import { formatDate } from "./format";
@@ -38,6 +39,7 @@ export function filterChips(
   if (s.due) out.push({ key: "due", label: `${t.dueFilter}: ${DUE_LABEL()[s.due]}`, clear: { due: "" } });
   if (s.approval) out.push({ key: "approval", label: s.approval === "mine" ? tap.filter.mine : tap.filter.pending, clear: { approval: "" } });
   if (s.blocked) out.push({ key: "blocked", label: tlg.blockedChip, clear: { blocked: false } });
+  if (s.state) out.push({ key: "state", label: tps.chip(s.state === "passive" ? tps.archive : tps.all), clear: { state: "" } });
   if (s.sla) out.push({ key: "sla", label: s.sla === "breached" ? tlg.queue.sla_breached : tlg.queue.sla_at_risk, clear: { sla: "" } });
   if (s.status.length > 0) {
     // Statuses of several item types can share a name: list it once.
