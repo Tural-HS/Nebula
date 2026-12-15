@@ -144,7 +144,12 @@ func (s *Store) FanOut(ctx context.Context, e Event) (webhooks, rules int, err e
 		// (ADR-0081), not only chat.
 		if e.Action == ActionOverdueDigest {
 			var mailed bool
-			if err := tx.QueryRow(ctx, `SELECT notify_email IS NOT NULL FROM workspaces WHERE id = $1`, e.WorkspaceID).Scan(&mailed); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			// A mail-only project (ADR-0129) gets its own lines even when
+			// the workspace has no notification address.
+			if err := tx.QueryRow(ctx, `SELECT notify_email IS NOT NULL OR EXISTS (SELECT 1 FROM project_rules r
+					JOIN projects p ON p.id = r.project_id AND p.archived_at IS NULL
+					WHERE r.workspace_id = w.id AND r.mail_only AND r.remind_email IS NOT NULL)
+				FROM workspaces w WHERE w.id = $1`, e.WorkspaceID).Scan(&mailed); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
 			if mailed {
@@ -230,6 +235,9 @@ type EmailJob struct {
 	// approval request to its approvers, or a rule's send_email marked
 	// direct. It bypasses the notification address and the daily mail.
 	Direct bool `json:"direct,omitempty"`
+	// ProjectID: the project the mail is about (ADR-0129). Mail of a
+	// project marked mail_only goes only to its own reminder address.
+	ProjectID *uuid.UUID `json:"project_id,omitempty"`
 }
 
 // EnqueueDirectEmail queues mail for its own recipients, sent right away even
@@ -237,6 +245,15 @@ type EmailJob struct {
 func (s *Store) EnqueueDirectEmail(ctx context.Context, wsID uuid.UUID, to []string, subject, body, dedupeKey string) error {
 	j := emailPayload(wsID, to, subject, body)
 	j.Direct = true
+	return enqueueJob(ctx, s.pool, JobSendEmail, j, 8, dedupeKey)
+}
+
+// EnqueueProjectEmail queues mail about an item of projectID (ADR-0129): it
+// goes to the notification address like EnqueueEmail, unless the project
+// keeps its mail to its own address.
+func (s *Store) EnqueueProjectEmail(ctx context.Context, wsID, projectID uuid.UUID, to []string, subject, body, dedupeKey string) error {
+	j := emailPayload(wsID, to, subject, body)
+	j.ProjectID = &projectID
 	return enqueueJob(ctx, s.pool, JobSendEmail, j, 8, dedupeKey)
 }
 

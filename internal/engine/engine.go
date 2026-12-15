@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -233,26 +235,38 @@ func (e *Engine) dateReminderMail(ctx context.Context, j store.Job) error {
 		return err
 	}
 	subject, body := dateRemindersMail(lines, slug, e.PublicURL)
-	return e.Store.EnqueueEmail(ctx, m.WorkspaceID, []string{m.To}, truncate(subject, 300), body, fmt.Sprintf("drs:%d", j.ID))
+	// The project's own reminder address gets it right away, never the
+	// notification address or the daily mail (ADR-0129).
+	return e.Store.EnqueueDirectEmail(ctx, m.WorkspaceID, []string{m.To}, truncate(subject, 300), body, fmt.Sprintf("drs:%d", j.ID))
 }
 
 // anniversaryMail sends one day's yearly dates (e.g. customers' birthdays)
 // as one message to the workspace's notification address (ADR-0078); without
-// one, nothing is mailed (the app and Mattermost still have them).
+// one, nothing is mailed (the app and Mattermost still have them). Items of a
+// mail-only project (ADR-0129) go to that project's address instead.
 func (e *Engine) anniversaryMail(ctx context.Context, j store.Job) error {
 	m, err := decode[store.AnniversaryMail](j)
 	if err != nil {
 		return err
 	}
 	addr, err := e.Store.NotifyEmail(ctx, m.WorkspaceID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && addr == nil) {
-		return nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
 	}
+	only, err := e.Store.MailOnlyProjects(ctx, m.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	var items []store.Item
-	var dates []string
+	if addr == nil && len(only) == 0 {
+		return nil
+	}
+	type group struct {
+		items []store.Item
+		dates []string
+	}
+	var ws group
+	own := map[string]*group{}
+	var order []string
 	for _, l := range m.Items {
 		it, err := e.Store.ItemByID(ctx, m.WorkspaceID, l.ItemID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -261,22 +275,52 @@ func (e *Engine) anniversaryMail(ctx context.Context, j store.Job) error {
 		if err != nil {
 			return err
 		}
-		items = append(items, it)
-		dates = append(dates, l.Date)
+		g := &ws
+		if to, ok := only[projectKeyOf(it.Key)]; ok {
+			if to == nil {
+				continue
+			}
+			if g, ok = own[*to]; !ok {
+				g = &group{}
+				own[*to] = g
+				order = append(order, *to)
+			}
+		}
+		g.items = append(g.items, it)
+		g.dates = append(g.dates, l.Date)
 	}
-	if len(items) == 0 {
+	if len(ws.items) == 0 && len(order) == 0 {
 		return nil
 	}
 	slug, err := e.Store.WorkspaceSlug(ctx, m.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	subject, body := anniversariesMail(items, dates, m.FieldName, m.On, slug, e.PublicURL)
+	for _, to := range order {
+		g := own[to]
+		subject, body := anniversariesMail(g.items, g.dates, m.FieldName, m.On, slug, e.PublicURL)
+		if err := e.Store.EnqueueDirectEmail(ctx, m.WorkspaceID, []string{to}, truncate(subject, 300), body,
+			fmt.Sprintf("ans:%d:%s", j.ID, to)); err != nil {
+			return err
+		}
+	}
+	if addr == nil || len(ws.items) == 0 {
+		return nil
+	}
+	subject, body := anniversariesMail(ws.items, ws.dates, m.FieldName, m.On, slug, e.PublicURL)
 	return e.Store.EnqueueEmail(ctx, m.WorkspaceID, []string{*addr}, truncate(subject, 300), body, fmt.Sprintf("ans:%d", j.ID))
 }
 
+// projectKeyOf returns "MD" of an item key "MD-12".
+func projectKeyOf(key string) string {
+	p, _, _ := strings.Cut(key, "-")
+	return p
+}
+
 // overdueDigestMail mails the daily due/overdue digest to the workspace's
-// notification address (ADR-0081); without one, nothing is mailed.
+// notification address (ADR-0081); without one, nothing is mailed. The lines
+// of a mail-only project (ADR-0129) are left out of it and go, as the
+// project's own daily mail, to its address right away.
 func (e *Engine) overdueDigestMail(ctx context.Context, j store.Job) error {
 	p, err := decode[struct {
 		EventID int64 `json:"event_id"`
@@ -292,17 +336,109 @@ func (e *Engine) overdueDigestMail(ctx context.Context, j store.Job) error {
 		return err
 	}
 	addr, err := e.Store.NotifyEmail(ctx, ev.WorkspaceID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && addr == nil) {
-		return nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
 	}
+	only, err := e.Store.MailOnlyProjects(ctx, ev.WorkspaceID)
 	if err != nil {
 		return err
 	}
+	rest, own := splitDigest(ev.Payload, only)
+	for _, key := range sortedKeys(own) {
+		pe := ev
+		pe.Payload = own[key]
+		subject, body := overdueDigestMail(pe, e.PublicURL)
+		if body == "" {
+			continue
+		}
+		if err := e.Store.EnqueueDirectEmail(ctx, ev.WorkspaceID, []string{*only[key]}, truncate(key+" · "+subject, 300), body,
+			fmt.Sprintf("odm:%d:%s", j.ID, key)); err != nil {
+			return err
+		}
+	}
+	if addr == nil {
+		return nil
+	}
+	ev.Payload = rest
 	subject, body := overdueDigestMail(ev, e.PublicURL)
 	if body == "" {
 		return nil
 	}
 	return e.Store.EnqueueEmail(ctx, ev.WorkspaceID, []string{*addr}, truncate(subject, 300), body, fmt.Sprintf("odm:%d", j.ID))
+}
+
+// digestLists are the overdue digest's lists with their total and
+// per-project count keys (store.EmitOverdueDigests).
+var digestLists = [...][3]string{
+	{"items", "total", "by_project"},
+	{"today", "today_total", "today_by_project"},
+	{"ahead", "ahead_total", "ahead_by_project"},
+}
+
+// splitDigest takes the lines of mail-only projects (ADR-0129) out of an
+// overdue digest payload: rest is the workspace's part, own holds one
+// payload per mail-only project that has an address and lines of its own.
+// Totals follow the per-project counts, so "…və daha N" stays right.
+func splitDigest(payload map[string]any, only map[string]*string) (map[string]any, map[string]map[string]any) {
+	own := map[string]map[string]any{}
+	if len(only) == 0 {
+		return payload, own
+	}
+	rest := maps.Clone(payload)
+	for _, l := range digestLists {
+		list, total, by := l[0], l[1], l[2]
+		counts, _ := payload[by].(map[string]any)
+		restCounts := map[string]any{}
+		restTotal := 0.0
+		for k, v := range counts {
+			n, _ := v.(float64)
+			addr, mine := only[k]
+			if !mine {
+				restCounts[k] = v
+				restTotal += n
+				continue
+			}
+			if addr == nil || n == 0 {
+				continue
+			}
+			if own[k] == nil {
+				own[k] = map[string]any{}
+			}
+			own[k][total] = n
+			own[k][by] = map[string]any{k: v}
+		}
+		restList := []any{}
+		entries, _ := payload[list].([]any)
+		for _, x := range entries {
+			it, _ := x.(map[string]any)
+			k := str(it["project"])
+			if _, mine := only[k]; !mine {
+				restList = append(restList, x)
+				continue
+			}
+			if o := own[k]; o != nil {
+				l, _ := o[list].([]any)
+				o[list] = append(l, x)
+			}
+		}
+		if _, ok := payload[list]; ok {
+			rest[list], rest[total], rest[by] = restList, restTotal, restCounts
+		}
+	}
+	for _, o := range own {
+		for _, f := range []string{"date", "timezone", "ahead_dates"} {
+			if v, ok := payload[f]; ok {
+				o[f] = v
+			}
+		}
+	}
+	return rest, own
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := slices.Collect(maps.Keys(m))
+	slices.Sort(keys)
+	return keys
 }
 
 // ---------------------------------------------------------------------------
@@ -748,12 +884,13 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 		}
 		subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(Render(a.Subject, item, rule.Name, ev.WorkspaceSlug))
 		body := Render(a.Body, item, rule.Name, ev.WorkspaceSlug)
-		enqueue := e.Store.EnqueueEmail
+		key := fmt.Sprintf("em:%s:%d:%d", rule.ID, ev.ID, i)
 		if a.Direct {
-			enqueue = e.Store.EnqueueDirectEmail // ADR-0096
+			err = e.Store.EnqueueDirectEmail(ctx, wsID, to, truncate(subject, 300), body, key) // ADR-0096
+		} else {
+			err = e.Store.EnqueueProjectEmail(ctx, wsID, item.ProjectID, to, truncate(subject, 300), body, key) // ADR-0129
 		}
-		if err := enqueue(ctx, wsID, to, truncate(subject, 300), body,
-			fmt.Sprintf("em:%s:%d:%d", rule.ID, ev.ID, i)); err != nil {
+		if err != nil {
 			return err
 		}
 	}
@@ -896,6 +1033,21 @@ func (e *Engine) sendEmail(ctx context.Context, j store.Job) error {
 		if !active {
 			e.Logger.Info("email of an archived or deleted workspace dropped", "job_id", j.ID, "workspace_id", wsID)
 			return nil
+		}
+	}
+	// A mail-only project's mail (ADR-0129) goes only to the project's own
+	// address, right away; without one it is not mailed.
+	if wsID != uuid.Nil && !m.Account && !m.Direct && m.ProjectID != nil {
+		pm, err := e.Store.ProjectMailOf(ctx, wsID, *m.ProjectID)
+		if err != nil {
+			return err
+		}
+		if pm.MailOnly {
+			if pm.Address == nil {
+				e.Logger.Info("email of a mail-only project without an address dropped", "job_id", j.ID, "project_id", *m.ProjectID)
+				return nil
+			}
+			m.To, m.Direct = []string{*pm.Address}, true
 		}
 	}
 	// One notification address (ADR-0078): every mail but account mail and

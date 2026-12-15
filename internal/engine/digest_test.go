@@ -159,3 +159,37 @@ func TestApprovalRequestMail(t *testing.T) {
 		t.Fatalf("body without requester or link %q", body)
 	}
 }
+
+// ADR-0129: a mail-only project's lines leave the workspace's digest and
+// make its own; one without an address is dropped from both.
+func TestSplitDigest(t *testing.T) {
+	addr := "pay@example.com"
+	entry := func(p string) map[string]any { return map[string]any{"key": p + "-1", "project": p} }
+	payload := map[string]any{
+		"date": "2026-12-15", "timezone": "Asia/Baku",
+		"items": []any{entry("MD"), entry("OPS"), entry("X")}, "total": 7.0,
+		"by_project": map[string]any{"MD": 3.0, "OPS": 2.0, "X": 2.0},
+		"today":      []any{entry("OPS")}, "today_total": 1.0, "today_by_project": map[string]any{"OPS": 1.0},
+	}
+	rest, own := splitDigest(payload, map[string]*string{"MD": &addr, "X": nil})
+	if len(own) != 1 || own["MD"] == nil {
+		t.Fatalf("own: %v", own)
+	}
+	md := own["MD"]
+	if md["total"] != 3.0 || len(md["items"].([]any)) != 1 || md["date"] != "2026-12-15" || md["today"] != nil {
+		t.Fatalf("MD payload: %v", md)
+	}
+	if rest["total"] != 2.0 || len(rest["items"].([]any)) != 1 || rest["today_total"] != 1.0 || len(rest["today"].([]any)) != 1 {
+		t.Fatalf("rest: %v", rest)
+	}
+	if _, ok := rest["ahead"]; ok {
+		t.Fatalf("rest grew an ahead list: %v", rest)
+	}
+	if len(payload["items"].([]any)) != 3 || payload["total"] != 7.0 {
+		t.Fatalf("payload changed: %v", payload)
+	}
+	same, none := splitDigest(payload, nil)
+	if len(none) != 0 || same["total"] != 7.0 {
+		t.Fatalf("no mail-only projects: %v %v", same, none)
+	}
+}
