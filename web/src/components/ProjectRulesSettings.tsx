@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, path } from "../api/client";
-import { useFields, useProjectRules, useProjects, type ProjectRules, type ReminderRule, type SummaryItem } from "../api/hooks";
+import { useFields, useProjectRules, useProjects, type FlagReminder, type ProjectRules, type ReminderRule, type SummaryItem } from "../api/hooks";
 import type { FieldDefinition } from "../api/types";
 import { tp } from "../i18n-project";
 import { tlg } from "../i18n-ledger";
@@ -16,6 +16,7 @@ const MAX_COMPLETE = 5;
 const MAX_LATE = 10;
 const MAX_SUMMARY = 6;
 const MAX_REMINDERS = 5;
+const MAX_FLAG_FIELDS = 5; // store.maxFlagFields (ADR-0133)
 
 // Fields a summary entry can total: numbers, money and number formulas.
 const summable = (f: FieldDefinition) => f.type === "number" || f.type === "money" || (f.type === "formula" && f.options.formula?.result_type === "number");
@@ -87,6 +88,10 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const [remindEmail, setRemindEmail] = useState(current.remind_email ?? "");
   const [mailOnly, setMailOnly] = useState(current.mail_only ?? false);
   const [grace, setGrace] = useState(current.grace_days == null ? "" : String(current.grace_days));
+  const [flagFields, setFlagFields] = useState<string[]>(current.flag_reminder?.fields ?? []);
+  const [flagNotify, setFlagNotify] = useState<FlagReminder["notify"]>(current.flag_reminder?.notify ?? "assignee");
+  const flagOut: FlagReminder | null = flagFields.length > 0 ? { fields: flagFields, notify: flagNotify } : null;
+  const remindsAnything = reminders.length > 0 || flagOut !== null;
   const graceValue = graceOut(grace);
   const projects = useProjects(ws);
   const dates = fields.filter((f) => f.type === "date");
@@ -99,7 +104,8 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
     || remindProject !== (current.remind_project ?? "")
     || remindEmail.trim() !== (current.remind_email ?? "")
     || mailOnly !== (current.mail_only ?? false)
-    || graceValue !== (current.grace_days ?? null);
+    || graceValue !== (current.grace_days ?? null)
+    || JSON.stringify(flagOut) !== JSON.stringify(current.flag_reminder ?? null);
   const numbers = fields.filter(summable);
   const setRow = (i: number, patch: Partial<SummaryItem>) => { setSummary(summary.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const save = useMutation({
@@ -125,6 +131,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           remind_email: remindEmail.trim() || null,
           mail_only: mailOnly,
           grace_days: graceValue ?? null,
+          flag_reminder: flagOut,
           queues: JSON.stringify(queues) === JSON.stringify([...DEFAULT_QUEUES]) ? [] : queues,
           summary: summary.filter((r) => r.label.trim() && r.field).map((r) => ({ label: r.label.trim(), field: r.field, ...(r.minus ? { minus: r.minus } : {}), ...(r.unit ? { unit: r.unit } : {}) })),
         });
@@ -164,6 +171,17 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
           placeholder={String(DEFAULT_GRACE_DAYS)} value={grace} aria-invalid={graceValue === undefined || undefined}
           onChange={(e) => { setGrace(e.target.value); }} />
       </label>
+      <Picker legend={tp.rules.flagReminder} hint={tp.rules.flagReminderHint} options={fields.filter((f) => f.type === "boolean")}
+        picked={flagFields} max={MAX_FLAG_FIELDS} onChange={setFlagFields} />
+      {flagFields.length > 0 && (
+        <label className="block text-sm">
+          <span className="mb-1 block text-zinc-600 dark:text-zinc-400">{tp.rules.flagNotify}</span>
+          <Select value={flagNotify} className="w-64" onChange={(e) => { setFlagNotify(e.target.value === "viewers" ? "viewers" : "assignee"); }}>
+            <option value="assignee">{tp.rules.flagNotifyAssignee}</option>
+            <option value="viewers">{tp.rules.flagNotifyViewers}</option>
+          </Select>
+        </label>
+      )}
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{tp.rules.reminders} ({reminders.length}/{MAX_REMINDERS})</legend>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.remindersHint}</p>
@@ -232,7 +250,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
         {reminders.length < MAX_REMINDERS && (
           <Button type="button" onClick={() => { setReminders([...reminders, { field: "", days: 7 }]); }}>+ {tp.rules.reminderAdd}</Button>
         )}
-        {reminders.length > 0 && (
+        {(reminders.length > 0 || flagOut?.notify === "viewers") && (
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-600 dark:text-zinc-400">{tp.rules.remindProject}</span>
             <Select value={remindProject} className="w-64" onChange={(e) => { setRemindProject(e.target.value); }}>
@@ -241,7 +259,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
             </Select>
           </label>
         )}
-        {(reminders.length > 0 || mailOnly) && (
+        {(remindsAnything || mailOnly) && (
           <label className="block text-sm">
             <span className="mb-1 block text-zinc-600 dark:text-zinc-400">{tp.rules.remindEmail}</span>
             <Input type="email" value={remindEmail} maxLength={254} className="w-64" placeholder="team@example.com"
@@ -249,7 +267,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
             <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.remindEmailHint}</span>
           </label>
         )}
-        {(reminders.length > 0 || mailOnly) && (
+        {(remindsAnything || mailOnly) && (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 accent-brand-600" checked={mailOnly} onChange={(e) => { setMailOnly(e.target.checked); }} />
             <span>

@@ -264,6 +264,11 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 				add(&viewers[i], NotifyAnniversary)
 			}
 		case EventDateReminder:
+			// A flag reminder may go to the item's assignee only (ADR-0133).
+			if mode, _ := e.Payload["notify"].(string); mode == FlagNotifyAssignee {
+				add(assignee, NotifyDateReminder)
+				break
+			}
 			notify := payloadUUID(e.Payload["notify_project_id"])
 			if notify == nil {
 				break

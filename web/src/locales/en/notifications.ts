@@ -19,7 +19,7 @@ export const tn = {
   assigned: "Assigned to you",
   overdue: "Due date passed",
   anniversary: "🎂 Birthday today",
-  dateReminder: "⏳ Date reminder",
+  dateReminder: "⏳ Reminder",
   documentReady: "📄 Document ready (signed)",
   open: "Open",
   soundOn: "Notification sound: on",

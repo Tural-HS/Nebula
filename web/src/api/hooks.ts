@@ -444,6 +444,15 @@ export interface ProjectRules {
   grace_days?: number | null;
   /** "month": the counters count this month's list (ADR-0069). */
   queue_scope?: "" | "month";
+  /** Boolean fields announced every day until ticked (ADR-0133); null = none. */
+  flag_reminder?: FlagReminder | null;
+}
+
+/** Daily reminder of unticked boolean fields (ADR-0133). */
+export interface FlagReminder {
+  fields: string[];
+  /** Who gets the in-app notification: the item's assignee, or the viewers like date reminders. */
+  notify: "assignee" | "viewers";
 }
 
 /** A date field announced `days` before its date (ADR-0069). */

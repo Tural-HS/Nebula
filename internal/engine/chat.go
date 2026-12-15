@@ -89,6 +89,10 @@ func RenderChat(ev store.Event, c ChatContext) string {
 	case "workspace.overdue_digest":
 		return c.overdueDigest(ev)
 	case store.EventDateReminder:
+		if str(ev.Payload["kind"]) == store.ReminderKindFlags {
+			lines = append(lines, fmt.Sprintf("⚠️ %s%s — %s", ref, title, flagReminderTail(str(ev.Payload["field_name"]))))
+			break
+		}
 		lines = append(lines, fmt.Sprintf("⏳ %s%s — %s", ref, title, dateReminderTail(ev.Payload)))
 	case store.EventDocumentReady:
 		how := "avtomatik təsdiqləndi"
@@ -425,6 +429,11 @@ func dateReminderTail(p map[string]any) string {
 	return fmt.Sprintf("%s: %s (%s)", escapeChat(str(p["field_name"])), escapeChat(dotDate(str(p["date"]))), daysLeft(int(left)))
 }
 
+// flagReminderTail renders "aktivləşdirilməyib: SMS Radar, Portal" (ADR-0133).
+func flagReminderTail(names string) string {
+	return "aktivləşdirilməyib: " + escapeChat(names)
+}
+
 // daysLeft words a reminder's distance to its date; a renewal still open
 // after the date (ADR-0071) counts the days past it.
 func daysLeft(n int) string {
@@ -505,14 +514,27 @@ type reminderLine struct {
 // one line per item with its date, days left and a link.
 func dateRemindersMail(lines []reminderLine, wsSlug, publicURL string) (string, string) {
 	subject := fmt.Sprintf("⏳ Tarix xatırlatmaları (%d)", len(lines))
+	heading := "Tarix xatırlatmaları:"
+	if lines[0].line.Kind == store.ReminderKindFlags {
+		// A flag run (ADR-0133) has only flag lines.
+		subject = fmt.Sprintf("⚠️ Aktivləşdirilməyib (%d)", len(lines))
+		heading = "Aktivləşdirilməyib (hər gün, işarələnənə qədər):"
+	}
 	if len(lines) == 1 {
 		l := lines[0]
 		subject = fmt.Sprintf("⏳ %s: %s %s — %s", l.line.FieldName, l.item.Key, l.item.Title, dotDate(l.line.Date))
+		if l.line.Kind == store.ReminderKindFlags {
+			subject = fmt.Sprintf("⚠️ %s %s — aktivləşdirilməyib: %s", l.item.Key, l.item.Title, l.line.FieldName)
+		}
 	}
 	var b strings.Builder
-	b.WriteString("Tarix xatırlatmaları:\n\n")
+	b.WriteString(heading + "\n\n")
 	for _, l := range lines {
-		fmt.Fprintf(&b, "• %s %s — %s: %s (%s)\n", l.item.Key, l.item.Title, l.line.FieldName, dotDate(l.line.Date), daysLeft(l.line.DaysLeft))
+		if l.line.Kind == store.ReminderKindFlags {
+			fmt.Fprintf(&b, "• %s %s — aktivləşdirilməyib: %s\n", l.item.Key, l.item.Title, l.line.FieldName)
+		} else {
+			fmt.Fprintf(&b, "• %s %s — %s: %s (%s)\n", l.item.Key, l.item.Title, l.line.FieldName, dotDate(l.line.Date), daysLeft(l.line.DaysLeft))
+		}
 		project, num, _ := strings.Cut(l.item.Key, "-")
 		if n, err := strconv.ParseInt(num, 10, 64); err == nil {
 			if u := ItemURL(publicURL, wsSlug, store.ItemLabel{ProjectKey: project, Number: n}); u != "" {
