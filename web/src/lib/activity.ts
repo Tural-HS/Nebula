@@ -52,6 +52,8 @@ export function describe(a: Activity, lookup: Lookup): Line[] {
     }
     case "item.deleted":
       return [{ text: t.act.deleted }];
+    case "item.restored":
+      return [{ text: t.act.restored }];
     case "item.overdue":
       return [{ text: t.act.overdue(typeof a.data.days_overdue === "number" ? a.data.days_overdue : 0) }];
     case "item.late":

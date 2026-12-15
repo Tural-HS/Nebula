@@ -157,6 +157,7 @@ func (a *api) activeProjectRoutes(r chi.Router) {
 	a.slaRoutes(r)
 	a.projectApproverRoutes(r)
 	a.documentRoutes(r)
+	a.deletedRoutes(r)
 }
 
 // ---------------------------------------------------------------------------

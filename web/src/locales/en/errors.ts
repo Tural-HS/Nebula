@@ -73,6 +73,7 @@ export const terr = {
     cancel_window: "An item can be cancelled only on the day it was created.",
     cancel_document_first: "This register entry belongs to a document. Cancel the document; the entry is cancelled with it.",
     strict_cancel_no_delete: "Items of this project are not deleted. You can cancel one on the day it was created.",
+    strict_cancel_no_restore: "Items of this project are cancelled, not deleted: there is nothing to restore.",
     rule_limit_reached: "The number of automation rules has reached its limit (50). Delete the ones you no longer need.",
     rule_name_taken: "A rule with this name already exists. Choose another name.",
     self_approval: "You cannot approve or reject your own request.",

@@ -8,6 +8,7 @@ import { documentHoldersQuery, useLetterBlanks } from "../api/documents";
 import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
+import { DeletedArchive } from "../components/DeletedArchive";
 import { RelatedProjects } from "../components/RelatedProjects";
 import { Layout } from "../components/Layout";
 import { useToast } from "../components/toast-context";
@@ -298,6 +299,8 @@ export function ItemsPage() {
   const today = todayIn(workspace.data?.timezone);
   // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
+  // Any other project's archive lists soft-deleted items (ADR-0132), admins only.
+  const deletedView = isAdmin && projectData !== undefined && !projectData.strict_cancel && params.get("deleted") === "1";
   const strictRemove = projectData?.strict_cancel && canEdit && !archiveView
     ? (it: Item) => removeTarget(it, types.data, workspace.data?.timezone, today)
     : undefined;
@@ -601,10 +604,18 @@ export function ItemsPage() {
               </Link>
             ))
           )}
-          {isAdmin && projectData?.strict_cancel && (
-            <Button onClick={() => { applyState({ category: archiveView ? "" : "canceled" }); }}>
-              {archiveView ? t.deletedArchiveBack : t.deletedArchive}
-            </Button>
+          {/* Every project has a deleted archive for admins: a strict project's is
+              its cancelled list (ADR-0121), any other's the soft-deleted items (ADR-0132). */}
+          {isAdmin && projectData && (
+            projectData.strict_cancel ? (
+              <Button onClick={() => { applyState({ category: archiveView ? "" : "canceled" }); }}>
+                {archiveView ? t.deletedArchiveBack : t.deletedArchive}
+              </Button>
+            ) : (
+              <Button aria-pressed={deletedView} onClick={() => { setParam("deleted", deletedView ? null : "1"); }}>
+                {deletedView ? t.deletedArchiveBack : t.deletedArchive}
+              </Button>
+            )
           )}
           {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
           {canEdit && typeButtons?.map((ty) => (
@@ -622,6 +633,7 @@ export function ItemsPage() {
     >
       <div className="flex h-full flex-col">
         <RelatedProjects ws={ws} project={project} />
+        {deletedView ? <DeletedArchive ws={ws} project={project} /> : (<>
         <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />
         {projectData?.description && (
           // What the project is for, in one line (the full text on hover):
@@ -849,9 +861,10 @@ export function ItemsPage() {
             </div>
           )}
         </div>
+        </>)}
       </div>
 
-      {openItem !== null && (
+      {openItem !== null && !deletedView && (
         <Suspense fallback={null}>
           <ItemDrawer ws={ws} project={project} n={openItem} canEdit={canEdit} isAdmin={isAdmin} onClose={() => { setParam("item", null); }} nav={drawerNav} />
         </Suspense>

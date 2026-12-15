@@ -73,6 +73,7 @@ export const terr = {
     cancel_window: "Kayıt yalnızca oluşturulduğu gün iptal edilebilir.",
     cancel_document_first: "Bu kayıt bir belgeye bağlı. Belgeyi iptal edin, kayıt da onunla birlikte iptal edilir.",
     strict_cancel_no_delete: "Bu projenin kayıtları silinmez. Oluşturulduğu gün iptal edebilirsiniz.",
+    strict_cancel_no_restore: "Bu projenin kayıtları silinmez, iptal edilir: geri yüklenecek bir şey yok.",
     rule_limit_reached: "Otomasyon kuralı sayısı sınıra ulaştı (50). Gereksiz olanları silin.",
     rule_name_taken: "Bu adda bir kural zaten var. Başka bir ad seçin.",
     self_approval: "Kendi talebinizi onaylayamaz veya reddedemezsiniz.",
