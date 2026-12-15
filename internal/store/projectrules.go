@@ -18,7 +18,24 @@ const (
 	maxReminders      = 5
 	maxReminderDays   = 60
 	maxRenewClear     = 20
+	maxFlagFields     = 5
 )
+
+// Flag reminder recipients of the in-app notification (ADR-0133).
+const (
+	FlagNotifyAssignee = "assignee" // the item's assignee only
+	FlagNotifyViewers  = "viewers"  // the viewers of RemindProject, like date reminders
+)
+
+// FlagReminder (ADR-0133) announces every day each open item whose item
+// type carries one of Fields (boolean) and has it not ticked, until all are
+// ticked, e.g. a contract's "SMS Radar" and "Portal registration". It goes
+// to webhooks subscribed to item.date_reminder, to RemindEmail and in the
+// app to Notify.
+type FlagReminder struct {
+	Fields []string `json:"fields"`
+	Notify string   `json:"notify"`
+}
 
 // ReminderRule announces items `Days` before the date in their date field
 // Field (ADR-0069), e.g. a KASKO end date seven days ahead. Field
@@ -122,6 +139,9 @@ type ProjectRules struct {
 	// GraceDays (ADR-0120): days after the due date that do not count as
 	// late for risk and item.late; nil = DefaultGraceDays.
 	GraceDays *int `json:"grace_days"`
+	// FlagReminder (ADR-0133): daily reminder of unticked boolean fields;
+	// nil = none.
+	FlagReminder *FlagReminder `json:"flag_reminder"`
 }
 
 // ReportConfig names the fields of the report panel: the plan (e.g. monthly
@@ -140,9 +160,9 @@ var queueKeys = map[string]bool{"all": true, "mine": true, "overdue": true, "app
 // GetProjectRules returns the project's rules (empty lists when none).
 func (s *Store) GetProjectRules(ctx context.Context, wsID, projectID uuid.UUID) (ProjectRules, error) {
 	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}, Reminders: []ReminderRule{}}
-	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email, periods, grace_days, mail_only
+	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email, periods, grace_days, mail_only, flag_reminder
 		FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
-		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail, &out.Periods, &out.GraceDays, &out.MailOnly)
+		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail, &out.Periods, &out.GraceDays, &out.MailOnly, &out.FlagReminder)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -199,6 +219,9 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 	if err := s.checkReminders(ctx, wsID, in.Reminders, in.RemindProject); err != nil {
 		return ProjectRules{}, err
 	}
+	if err := s.checkFlagReminder(ctx, wsID, in.FlagReminder, in.RemindProject); err != nil {
+		return ProjectRules{}, err
+	}
 	if in.RemindEmail != nil {
 		addr, err := mail.ParseAddress(strings.TrimSpace(*in.RemindEmail))
 		if err != nil || len(addr.Address) > 254 || addr.Address == "" {
@@ -238,21 +261,22 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO project_rules (project_id, workspace_id, complete_fields, late_fields, summary, queues, report,
-				reminders, remind_project, queue_scope, remind_email, periods, updated_by, grace_days, mail_only)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $13, $8, $14, $15)
+				reminders, remind_project, queue_scope, remind_email, periods, updated_by, grace_days, mail_only, flag_reminder)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $13, $8, $14, $15, $16)
 			ON CONFLICT (project_id) DO UPDATE SET complete_fields = EXCLUDED.complete_fields,
 				late_fields = EXCLUDED.late_fields, summary = EXCLUDED.summary, queues = EXCLUDED.queues,
 				report = EXCLUDED.report, reminders = EXCLUDED.reminders, remind_project = EXCLUDED.remind_project,
 				queue_scope = EXCLUDED.queue_scope, remind_email = EXCLUDED.remind_email, periods = EXCLUDED.periods,
-				updated_by = EXCLUDED.updated_by, grace_days = EXCLUDED.grace_days, mail_only = EXCLUDED.mail_only`,
+				updated_by = EXCLUDED.updated_by, grace_days = EXCLUDED.grace_days, mail_only = EXCLUDED.mail_only,
+				flag_reminder = EXCLUDED.flag_reminder`,
 			projectID, wsID, in.CompleteFields, in.LateFields, in.Summary, in.Queues, in.Report, nullUUID(actorID),
-			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail, in.Periods, in.GraceDays, in.MailOnly); err != nil {
+			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail, in.Periods, in.GraceDays, in.MailOnly, in.FlagReminder); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project_rules.updated",
 			map[string]any{"complete_fields": in.CompleteFields, "late_fields": in.LateFields, "summary": in.Summary, "queues": in.Queues, "report": in.Report,
 				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope, "remind_email": in.RemindEmail, "periods": in.Periods,
-				"grace_days": in.GraceDays, "mail_only": in.MailOnly})
+				"grace_days": in.GraceDays, "mail_only": in.MailOnly, "flag_reminder": in.FlagReminder})
 	})
 	if err != nil {
 		return ProjectRules{}, err
@@ -303,6 +327,35 @@ func (s *Store) checkReminders(ctx context.Context, wsID uuid.UUID, rules []Remi
 		return err
 	}
 	if err := s.checkRuleFields(ctx, wsID, "reminders", statusKeys, maxReminders, FieldSelect); err != nil {
+		return err
+	}
+	if project != nil {
+		var ok bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL)`,
+			*project, wsID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return invalid("remind_project", "must be an active project of this workspace")
+		}
+	}
+	return nil
+}
+
+// checkFlagReminder: 1 to maxFlagFields distinct active boolean fields and
+// a known recipient; "viewers" needs the same live project as date
+// reminders (checked there when RemindProject is set).
+func (s *Store) checkFlagReminder(ctx context.Context, wsID uuid.UUID, f *FlagReminder, project *uuid.UUID) error {
+	if f == nil {
+		return nil
+	}
+	if len(f.Fields) == 0 {
+		return invalid("flag_reminder.fields", "must list 1 to %d boolean fields", maxFlagFields)
+	}
+	if f.Notify != FlagNotifyAssignee && f.Notify != FlagNotifyViewers {
+		return invalid("flag_reminder.notify", `must be "assignee" or "viewers"`)
+	}
+	if err := s.checkRuleFields(ctx, wsID, "flag_reminder.fields", f.Fields, maxFlagFields, FieldBoolean); err != nil {
 		return err
 	}
 	if project != nil {

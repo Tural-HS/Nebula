@@ -20,7 +20,7 @@ export const tn = {
   assigned: "Назначено вам",
   overdue: "Срок истёк",
   anniversary: "🎂 Сегодня день рождения",
-  dateReminder: "⏳ Напоминание о дате",
+  dateReminder: "⏳ Напоминание",
   documentReady: "📄 Документ готов (с подписью)",
   open: "Открыть",
   soundOn: "Звук уведомлений: вкл.",

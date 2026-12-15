@@ -105,6 +105,14 @@ func (e *Engine) Tick(ctx context.Context) {
 	} else if n > 0 {
 		e.Logger.Info("date due reminders emitted", "count", n)
 	}
+	// Unticked boolean fields, every day until ticked (ADR-0133).
+	if n, err := e.Store.EmitFlagReminders(ctx); err != nil {
+		if ctx.Err() == nil {
+			e.Logger.Error("flag reminders", "error", err)
+		}
+	} else if n > 0 {
+		e.Logger.Info("flag reminders emitted", "count", n)
+	}
 	// One combined notification mail a day (ADR-0081).
 	if n, err := e.Store.FlushMailDigests(ctx); err != nil {
 		if ctx.Err() == nil {

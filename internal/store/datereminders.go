@@ -207,6 +207,9 @@ type DateReminderLine struct {
 	FieldName string    `json:"field_name"`
 	Date      string    `json:"date"`
 	DaysLeft  int       `json:"days_left"`
+	// Kind ReminderKindFlags (ADR-0133): FieldName lists the unticked
+	// fields and Date is the day of the run.
+	Kind string `json:"kind,omitempty"`
 }
 
 // WorkspaceSlug returns a workspace's slug (for links in emails).

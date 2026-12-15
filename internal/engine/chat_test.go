@@ -285,3 +285,32 @@ func TestRenderChatDocumentReady(t *testing.T) {
 		t.Errorf("auto approve: %q", got)
 	}
 }
+
+// A flag reminder (ADR-0133) names the unticked fields; a date reminder
+// keeps its date line.
+func TestRenderChatFlagReminder(t *testing.T) {
+	c := ChatContext{Item: &store.ItemLabel{Key: "REY-7", ProjectKey: "REY", Number: 7, Title: "Ad Soyad"}}
+	ev := store.Event{Action: store.EventDateReminder, EntityType: "item", Source: "system", WorkspaceSlug: "acme",
+		Payload: payload(t, `{"kind": "flags", "field": "#flags", "field_name": "SMS Radar, Portal *qeydiyyat*", "date": "2026-12-15", "days_left": 0}`)}
+	if got := RenderChat(ev, c); !strings.HasPrefix(got, "⚠️ REY-7") || !strings.Contains(got, `aktivləşdirilməyib: SMS Radar, Portal \*qeydiyyat\*`) {
+		t.Errorf("flags: %q", got)
+	}
+	ev.Payload = payload(t, `{"field": "kasko_end", "field_name": "KASKO bitmə", "date": "2026-12-22", "days_left": 7}`)
+	if got := RenderChat(ev, c); !strings.Contains(got, "KASKO bitmə: 22.12.2026 (7 gün qalıb)") {
+		t.Errorf("date: %q", got)
+	}
+}
+
+func TestDateRemindersMailFlags(t *testing.T) {
+	it := func(key, title string) store.Item { return store.Item{Key: key, Title: title} }
+	one := []reminderLine{{item: it("REY-7", "Ad Soyad"), line: store.DateReminderLine{FieldName: "SMS Radar", Date: "2026-12-15", Kind: store.ReminderKindFlags}}}
+	subject, body := dateRemindersMail(one, "acme", "")
+	if subject != "⚠️ REY-7 Ad Soyad — aktivləşdirilməyib: SMS Radar" || !strings.Contains(body, "• REY-7 Ad Soyad — aktivləşdirilməyib: SMS Radar\n") {
+		t.Fatalf("one: %q %q", subject, body)
+	}
+	two := append(one, reminderLine{item: it("REY-9", "Başqa"), line: store.DateReminderLine{FieldName: "SMS Radar, Portalda qeydiyyat", Date: "2026-12-15", Kind: store.ReminderKindFlags}})
+	subject, body = dateRemindersMail(two, "acme", "")
+	if subject != "⚠️ Aktivləşdirilməyib (2)" || !strings.Contains(body, "REY-9 Başqa — aktivləşdirilməyib: SMS Radar, Portalda qeydiyyat") {
+		t.Fatalf("two: %q %q", subject, body)
+	}
+}

@@ -15,7 +15,7 @@ export const tn = {
   assigned: "Size atandı",
   overdue: "Bitiş tarihi geçti",
   anniversary: "🎂 Bugün doğum günü",
-  dateReminder: "⏳ Tarih hatırlatması",
+  dateReminder: "⏳ Hatırlatma",
   documentReady: "📄 Belge hazır (imzalı)",
   open: "Aç",
   soundOn: "Bildirim sesi: açık",
