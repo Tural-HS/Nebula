@@ -17,6 +17,11 @@ function act(action: string, data: Record<string, unknown> = {}, extra: Partial<
 }
 
 suite("describe", () => {
+  it("renders active / passive changes, with the items they came with (ADR-0131)", () => {
+    expect(describe(act("item.deactivated"), lookup)).toEqual([{ text: "passiv etdi" }]);
+    expect(describe(act("item.reactivated", { linked_from: ["REY-2", 3] }), lookup)).toEqual([{ text: "yenidən aktiv etdi (REY-2 ilə birlikdə)" }]);
+  });
+
   it("renders form submissions and messages to the requester (ADR-0032)", () => {
     expect(describe(act("item.created", { form_id: "f1", key: "OPS-1" }), lookup)).toEqual([{ text: "tapşırığı formadan yaratdı" }]);
     expect(describe(act("item.created", { key: "OPS-1" }), lookup)[0]?.text).not.toBe("tapşırığı formadan yaratdı");
@@ -50,6 +55,7 @@ suite("describe", () => {
       { text: "QA-2 silindiyi üçün əlaqə silindi" },
     ]);
     expect(describe(act("link.added", { type: "nonsense" }), lookup)).toEqual([{ text: "əlaqə əlavə etdi: ? ?" }]);
+    expect(describe(act("item.restored", { deleted_at: "2026-12-14T10:00:00Z" }), lookup)).toEqual([{ text: "tapşırığı bərpa etdi" }]);
   });
 
   it("renders a parent change with item keys (ADR-0021)", () => {

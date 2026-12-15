@@ -53,6 +53,26 @@ export function notificationLead(n: Pick<AppNotification, "kind" | "actor_name">
       return tmr.notify.replied(actor);
     case "request_done":
       return tmr.notify.done(actor);
+    case "request_accepted":
+      return tmr.notifyTrack.accepted(actor);
+    case "request_due_proposed":
+      return tmr.notifyTrack.dueProposed(actor);
+    case "request_proposal_answered":
+      return tmr.notifyTrack.proposalAnswered(actor);
+    case "request_due_changed":
+      return tmr.notifyTrack.dueChanged(actor);
+    case "request_waiting":
+      return tmr.notifyTrack.waiting(actor);
+    case "request_resumed":
+      return tmr.notifyTrack.resumed(actor);
+    case "request_reopened":
+      return tmr.notifyTrack.reopened(actor);
+    case "request_confirmed":
+      return tmr.notifyTrack.confirmed(actor);
+    case "request_due_near":
+      return tmr.notifyTrack.dueNear;
+    case "request_overdue":
+      return tmr.notifyTrack.overdue;
   }
 }
 

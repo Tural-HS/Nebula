@@ -67,6 +67,7 @@ func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 					d.status_field, d.pending
 				FROM due d
 				JOIN items i ON i.workspace_id = d.workspace_id AND i.project_id = d.project_id AND i.deleted_at IS NULL
+					AND i.passive_at IS NULL -- ADR-0131
 				JOIN statuses st ON st.id = i.status_id
 				LEFT JOIN period_cycles pc ON pc.project_id = i.project_id
 				-- The due date column, or a strict YYYY-MM-DD text, so the cast never fails on an odd value.

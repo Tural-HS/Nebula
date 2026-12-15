@@ -77,7 +77,13 @@ var watchedChanges = []struct{ change, kind string }{
 // Imported items never dispatch (ADR-0011), so they never notify either.
 func notifiable(e Event) bool {
 	if e.EntityType == EntityMemberRequest {
-		return e.Action == EventRequestCreated || e.Action == EventRequestReplied || e.Action == EventRequestDone
+		switch e.Action {
+		case EventRequestCreated, EventRequestReplied, EventRequestDone, EventRequestAccepted, EventRequestDueProposed,
+			EventRequestProposalAnswered, EventRequestDueChanged, EventRequestWaiting, EventRequestResumed,
+			EventRequestReopened, EventRequestConfirmed, EventRequestDueNear, EventRequestOverdue:
+			return true
+		}
+		return false
 	}
 	if e.EntityType != "item" || e.Source == "import" {
 		return false

@@ -105,6 +105,7 @@ func (a *api) routes(r chi.Router) {
 		a.serviceTokenRoutes(r)
 		a.documentTemplateRoutes(r)
 		a.memberRequestWorkspaceRoutes(r)
+		a.requestStatsRoutes(r)
 		r.Get("/members", a.listMembers)
 		r.With(requireRole(store.RoleAdmin)).Post("/members", a.addMember)
 		r.With(requireRole(store.RoleAdmin)).Patch("/members/{userID}", a.updateMemberRole)
@@ -151,12 +152,14 @@ func (a *api) activeProjectRoutes(r chi.Router) {
 	a.projectSettingsRoutes(r)
 	a.viewRoutes(r)
 	a.bulkRoutes(r)
+	a.passiveRoutes(r)
 	a.approvalRoutes(r)
 	a.itemEvidenceRoutes(r)
 	a.formProjectRoutes(r)
 	a.slaRoutes(r)
 	a.projectApproverRoutes(r)
 	a.documentRoutes(r)
+	a.deletedRoutes(r)
 }
 
 // ---------------------------------------------------------------------------
@@ -653,6 +656,12 @@ func parseItemFilters(w http.ResponseWriter, r *http.Request) (store.ListItemsPa
 	default:
 		writeError(w, http.StatusBadRequest, "bad_request", "blocked must be true or false")
 		return store.ListItemsParams{}, false
+	}
+	// Active items by default; the archive of passive items, or both
+	// (ADR-0131). A sub-item list shows every state unless asked.
+	p.State = q.Get("state") // validated by the store
+	if p.State == "" && p.ParentNumber != nil {
+		p.State = store.StateAll
 	}
 	p.SLA = q.Get("sla")           // validated by the store
 	p.Category = q.Get("category") // validated by the store (ADR-0065)

@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MemberRequest } from "../api/memberRequests";
+import { ConfirmProvider } from "../components/confirm";
 import { ToastProvider } from "../components/toast";
 import { MemberRequestPage, MyRequestsPage } from "./MyRequestsPage";
 
@@ -27,6 +28,23 @@ const req = (patch: Partial<MemberRequest> = {}): MemberRequest => ({
   unseen: true,
   created_at: "2026-12-14T09:00:00Z",
   updated_at: "2026-12-14T09:00:00Z",
+  timezone: "Asia/Baku",
+  kind: "normal",
+  tracked: true,
+  due_at: "2026-12-16T05:00:00Z",
+  effective_due_at: "2026-12-16T05:00:00Z",
+  proposed_due_at: null,
+  first_seen_at: null,
+  accepted_at: null,
+  confirmed_at: null,
+  waiting_since: null,
+  reopen_count: 0,
+  overdue: false,
+  late_minutes: null,
+  late_reason: null,
+  excused: false,
+  steps: [],
+  pauses: [],
   ...patch,
 });
 
@@ -63,12 +81,28 @@ beforeEach(() => {
         ] }));
       if (url.endsWith("/workspaces/acme/member-requests") && method === "POST")
         return Promise.resolve(json(req({ id: "r2", box: "sent", unseen: false }), 201));
+      if (url.includes("/workspaces/acme/member-requests/stats/me")) {
+        const zero = { received: 0, resolved: 0, open: 0, overdue_now: 0, on_time: 0, late: 0, excused: 0, reopened: 0, on_time_pct: null,
+          response_median: null, response_avg: null, resolution_median: null, resolution_avg: null, paused_minutes: 0 };
+        const mine = { ...zero, user_id: "u-me", display_name: "Mən", received: 3, resolved: 2, on_time: 2, on_time_pct: 100, resolution_median: 90 };
+        return Promise.resolve(json({ from: "2031-03-01", to: "2031-03-31", timezone: "Asia/Baku", total: mine, rows: [mine] }));
+      }
       if (url.includes("/me/member-requests/counts")) return Promise.resolve(json({ inbox_open: 1, inbox_unseen: inboxUnseen, sent_unseen: 0 }));
       if (url.includes("/me/member-requests?box=inbox")) return Promise.resolve(json({ requests: [current], next_cursor: null }));
       if (url.includes("/me/member-requests?box=sent")) return Promise.resolve(json({ requests: [], next_cursor: null }));
+      if (url.endsWith("/workspaces/acme/member-requests/due-suggestions"))
+        return Promise.resolve(json({ urgent: "2026-12-14T13:00:00Z", normal: "2026-12-16T09:00:00Z", work_hours: { start: "09:00", end: "18:00" }, timezone: "Asia/Baku" }));
       if (url.endsWith("/me/member-requests/r1/seen")) return Promise.resolve(json(null, 204));
+      const step = /\/me\/member-requests\/r1\/(accept|wait|resume|confirm|reopen|due|proposal)$/.exec(url)?.[1];
+      if (step) {
+        const next = { accept: "accepted", wait: "waiting", resume: "accepted", confirm: "confirmed", reopen: "accepted" }[step as "accept"] as MemberRequest["status"] | undefined;
+        current = { ...current, ...(next ? { status: next } : {}), steps: [...(current.steps ?? []), { action: "accepted", at: "2026-12-14T10:01:00Z", actor_id: "u-me", actor_name: "Mən", due_at: null, prev_due_at: null }] };
+        return Promise.resolve(json(current));
+      }
       if (url.endsWith("/me/member-requests/r1/answer")) {
-        const a = body as { reply?: string; done?: boolean };
+        const a = body as { reply?: string; done?: boolean; late_reason?: string };
+        if (a.done && current.overdue && !a.late_reason)
+          return Promise.resolve(json({ error: { code: "validation_failed", message: "give a reason", field: "late_reason" } }, 422));
         current = { ...current, unseen: false, ...(a.reply ? { reply: a.reply, replied_at: "2026-12-14T10:00:00Z" } : {}),
           ...(a.done ? { status: "done" as const, done_at: "2026-12-14T10:00:00Z" } : {}) };
         return Promise.resolve(json(current));
@@ -95,6 +129,7 @@ function renderAt(path: string) {
   return render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
+        <ConfirmProvider>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/requests" element={<MyRequestsPage />} />
@@ -102,6 +137,7 @@ function renderAt(path: string) {
           </Routes>
           <Where />
         </MemoryRouter>
+        </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -154,7 +190,7 @@ describe("My requests: member requests (ADR-0119)", () => {
     fireEvent.click(send);
     await waitFor(() => { expect(screen.getByTestId("where").textContent).toBe("/requests?tab=sent"); });
     const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/workspaces/acme/member-requests"));
-    expect(post?.body).toEqual({ recipient_id: "u-elmar", body: "Hesabat nə vaxt hazır olacaq?", item_key: "MAH-31" });
+    expect(post?.body).toEqual({ recipient_id: "u-elmar", body: "Hesabat nə vaxt hazır olacaq?", item_key: "MAH-31", kind: "normal" });
     expect(await screen.findByText("Tələb göndərildi")).toBeTruthy();
   });
 
@@ -183,5 +219,70 @@ describe("My requests: member requests (ADR-0119)", () => {
     expect(screen.getByText("Mən cavab verdi")).toBeTruthy();
     expect(screen.queryByLabelText("Cavabınız")).toBeNull();
     expect(screen.getByRole("button", { name: "Geri götür" })).toBeTruthy();
+  });
+});
+
+describe("My requests: tracking (ADR-0126)", () => {
+  it("suggests the kind's deadline in Baku time and sends an edited one", async () => {
+    renderAt("/requests");
+    fireEvent.click(await screen.findByRole("button", { name: /Yeni tələb yarat/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Yeni tələb" });
+    const due = within(dialog).getByLabelText<HTMLInputElement>("Son tarix");
+    await waitFor(() => { expect(due.value).toBe("2026-12-16T13:00"); }); // normal: 09:00Z = 13:00 Baku
+    fireEvent.change(within(dialog).getByLabelText("Növ"), { target: { value: "urgent" } });
+    await waitFor(() => { expect(due.value).toBe("2026-12-14T17:00"); });
+    expect(within(dialog).getByText(/iş vaxtı 09:00–18:00/)).toBeTruthy();
+    fireEvent.change(due, { target: { value: "2026-12-15T11:30" } });
+    fireEvent.change(within(dialog).getByLabelText("Kimə"), { target: { value: "u-elmar" } });
+    fireEvent.change(within(dialog).getByLabelText("Tələb"), { target: { value: "Təcili sual" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Göndər" }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/workspaces/acme/member-requests"))).toBe(true); });
+    const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/workspaces/acme/member-requests"));
+    expect(post?.body).toEqual({ recipient_id: "u-elmar", body: "Təcili sual", kind: "urgent", due_at: "2026-12-15T07:30:00.000Z" });
+  });
+
+  it("the recipient accepts, and the timeline shows each step to the minute", async () => {
+    current = req({ steps: [{ action: "sent", at: "2026-12-14T09:00:00Z", actor_id: "u-elmar", actor_name: "Direktor", due_at: "2026-12-16T05:00:00Z", prev_due_at: null }] });
+    renderAt("/requests/m/r1");
+    expect(await screen.findByText(/Son tarix: 16 dek 2026, 09:00/)).toBeTruthy();
+    const timeline = screen.getByRole("region", { name: "Tarixçə" });
+    expect(within(timeline).getByText("14 dek 2026, 13:00")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Qəbul et" }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/r1/accept"))).toBe(true); });
+    expect(await within(timeline).findByText("Qəbul edildi")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Məlumat gözləyirəm/ })).toBeTruthy();
+  });
+
+  it("an overdue resolve asks for the late reason before Bitdi", async () => {
+    current = req({ status: "accepted", overdue: true, unseen: false });
+    renderAt("/requests/m/r1");
+    expect(await screen.findByText("Gecikir")).toBeTruthy();
+    const done = screen.getByRole("button", { name: /Bitdi/ });
+    expect((done as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Gecikmə səbəbi"), { target: { value: "Bank gec cavab verdi" } });
+    fireEvent.click(done);
+    await waitFor(() => { expect(calls.some((c) => c.url.endsWith("/r1/answer"))).toBe(true); });
+    expect(calls.find((c) => c.url.endsWith("/r1/answer"))?.body).toEqual({ done: true, late_reason: "Bank gec cavab verdi" });
+  });
+
+  it("the sender confirms a resolved request, or reopens it after asking", async () => {
+    current = req({ box: "sent", unseen: false, status: "done", done_at: "2026-12-14T10:00:00Z" });
+    renderAt("/requests/m/r1");
+    expect(await screen.findByRole("button", { name: /Təsdiq et/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Geri götür" })).toBeNull(); // resolved: part of the record
+    fireEvent.click(screen.getByRole("button", { name: /Yenidən aç/ }));
+    const ask = await screen.findByRole("dialog", { name: "Yenidən aç" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Yenidən aç" }));
+    await waitFor(() => { expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/r1/reopen"))).toBe(true); });
+  });
+  it("shows my own numbers on the Göstəricilərim tab", async () => {
+    renderAt("/requests?tab=stats");
+    const me = await screen.findByRole("rowheader", { name: "Mən" });
+    const tr = me.closest("tr") as HTMLElement;
+    expect(within(tr).getByText("1:30")).toBeTruthy();
+    expect(within(tr).getByText("100 %")).toBeTruthy();
+    expect(screen.queryByText("Cəmi")).toBeNull();
+    expect(calls.some((c) => c.url.includes("/workspaces/acme/member-requests/stats/me?from="))).toBe(true);
+    expect(calls.some((c) => /\/member-requests\/stats\?/.test(c.url))).toBe(false);
   });
 });

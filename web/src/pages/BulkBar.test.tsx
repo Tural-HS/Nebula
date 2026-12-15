@@ -9,6 +9,7 @@ import type { Item, ItemType, Status } from "../api/types";
 import { ToastProvider } from "../components/toast";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
+import { tps } from "../i18n-passive";
 import { BulkBar } from "./BulkBar";
 
 const open: Status = { id: "s-open", name: "Hazırlanır", category: "todo" };
@@ -114,6 +115,20 @@ describe("BulkBar strict Sil", () => {
     expect(await screen.findByText(tc.strictDeleteNone)).toBeTruthy();
     expect(screen.queryByRole("button", { name: tc.strictDeleteAction(1) })).toBeNull();
     expect(patches).toHaveLength(0);
+  });
+});
+
+describe("BulkBar active / passive (ADR-0131)", () => {
+  it("offers each state change for the selected items not yet in it", async () => {
+    const passive = { ...item(2), passive: true, passive_at: "2026-12-14T09:00:00Z" };
+    setup([item(1), passive]);
+    const bar = screen.getByRole("toolbar");
+    fireEvent.click(within(bar).getByRole("button", { name: tps.makePassive }));
+    expect(await screen.findByRole("dialog", { name: tps.titlePassive(1) })).toBeTruthy();
+    cleanup();
+    setup([passive]);
+    expect(within(screen.getByRole("toolbar")).queryByRole("button", { name: tps.makePassive })).toBeNull();
+    expect(within(screen.getByRole("toolbar")).getByRole("button", { name: tps.makeActive })).toBeTruthy();
   });
 });
 

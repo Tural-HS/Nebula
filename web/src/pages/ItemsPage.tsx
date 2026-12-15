@@ -8,6 +8,7 @@ import { documentHoldersQuery, useLetterBlanks } from "../api/documents";
 import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
+import { DeletedArchive } from "../components/DeletedArchive";
 import { RelatedProjects } from "../components/RelatedProjects";
 import { Layout } from "../components/Layout";
 import { useToast } from "../components/toast-context";
@@ -22,6 +23,7 @@ import { tcy } from "../i18n-cycle";
 import { ti } from "../i18n-import";
 import { tm } from "../i18n-mobile";
 import { tc } from "../i18n-calendar";
+import { tps } from "../i18n-passive";
 import { monthOf, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
@@ -69,7 +71,7 @@ const VIEW_ICON = { table: "☰", board: "▥", calendar: "📅" } as const;
 
 /** Every filter back to "any" (search and view settings stay). */
 function clearFilters(): Partial<PageState> {
-  return { assignee: "", due: "", approval: "", blocked: false, sla: "", status: [], fields: {} };
+  return { assignee: "", due: "", approval: "", blocked: false, sla: "", status: [], fields: {}, state: "" };
 }
 
 export function ItemsPage() {
@@ -298,6 +300,15 @@ export function ItemsPage() {
   const today = todayIn(workspace.data?.timezone);
   // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
+  // Any other project's archive lists soft-deleted items (ADR-0132), admins only.
+  const deletedView = isAdmin && projectData !== undefined && !projectData.strict_cancel && params.get("deleted") === "1";
+  // Every project has a deleted archive for admins: a strict project's is its
+  // cancelled list (ADR-0121), any other's the soft-deleted items (ADR-0132).
+  const archiveToggle = isAdmin && projectData
+    ? projectData.strict_cancel
+      ? { on: archiveView, run: () => { applyState({ category: archiveView ? "" : "canceled" }); } }
+      : { on: deletedView, run: () => { setParam("deleted", deletedView ? null : "1"); } }
+    : null;
   const strictRemove = projectData?.strict_cancel && canEdit && !archiveView
     ? (it: Item) => removeTarget(it, types.data, workspace.data?.timezone, today)
     : undefined;
@@ -425,6 +436,15 @@ export function ItemsPage() {
       <option value="">{tap.filter.all}</option>
       <option value="pending">{tap.filter.pending}</option>
       <option value="mine">{tap.filter.mine}</option>
+    </Select>
+  );
+  // Active items by default; the archive of passive ones, or both (ADR-0131).
+  const stateSelect = (className: string) => (
+    <Select aria-label={tps.filter} value={state.state} onChange={(e) => { applyState({ state: e.target.value === "passive" || e.target.value === "all" ? e.target.value : "" }); }}
+      className={cn(className, state.state && "ring-brand-500")}>
+      <option value="">{tps.active}</option>
+      <option value="passive">{tps.archive}</option>
+      <option value="all">{tps.all}</option>
     </Select>
   );
   const blockedCheck = (
@@ -583,7 +603,7 @@ export function ItemsPage() {
           {compact || !wideHeader ? (
             // Phones and screens below 2xl: the project links share one menu,
             // so the header never wraps and the project name stays readable.
-            links.length > 0 && (
+            (links.length > 0 || (compact && archiveToggle)) && (
               <Popover label={<span aria-hidden>⋯</span>} summaryLabel={tm.moreActions} align="right">
                 <nav aria-label={tm.moreActions} className="flex flex-col">
                   {links.map((l) => (
@@ -591,6 +611,12 @@ export function ItemsPage() {
                       {l.label}
                     </Link>
                   ))}
+                  {/* Phones have no room for one more header button. */}
+                  {compact && archiveToggle && (
+                    <button type="button" aria-pressed={archiveToggle.on} onClick={archiveToggle.run} className={cn(HEADER_LINK, "min-h-11 text-left")}>
+                      {archiveToggle.on ? t.deletedArchiveBack : t.deletedArchive}
+                    </button>
+                  )}
                 </nav>
               </Popover>
             )
@@ -601,9 +627,9 @@ export function ItemsPage() {
               </Link>
             ))
           )}
-          {isAdmin && projectData?.strict_cancel && (
-            <Button onClick={() => { applyState({ category: archiveView ? "" : "canceled" }); }}>
-              {archiveView ? t.deletedArchiveBack : t.deletedArchive}
+          {archiveToggle && !compact && (
+            <Button aria-pressed={archiveToggle.on} onClick={archiveToggle.run}>
+              {archiveToggle.on ? t.deletedArchiveBack : t.deletedArchive}
             </Button>
           )}
           {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
@@ -622,6 +648,7 @@ export function ItemsPage() {
     >
       <div className="flex h-full flex-col">
         <RelatedProjects ws={ws} project={project} />
+        {deletedView ? <DeletedArchive ws={ws} project={project} /> : (<>
         <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />
         {projectData?.description && (
           // What the project is for, in one line (the full text on hover):
@@ -652,6 +679,7 @@ export function ItemsPage() {
               {/* grows into the row's free space, so a wrapped toolbar has no gap on the first row */}
               {searchBox("w-44 min-w-32 max-w-sm grow xl:w-60")}
               {filtersMenu}
+              {stateSelect("max-w-44")}
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 {view !== "calendar" && sortSelect("max-w-44")}
                 {view === "table" && columnPicker(false)}
@@ -689,6 +717,7 @@ export function ItemsPage() {
           <Dialog variant="sheet" open={sheet} onClose={() => { setSheet(false); }} title={tm.filtersSheet}>
             <div className="flex flex-col gap-4">
               <SheetGroup label={tv.views}>{viewSwitcher}</SheetGroup>
+              <SheetGroup label={tps.filter}>{stateSelect("")}</SheetGroup>
               <SheetGroup label={t.assignee}>{assigneeSelect("")}</SheetGroup>
               <SheetGroup label={t.dueFilter}>{dueSelect("")}</SheetGroup>
               <SheetGroup label={tap.filter.label}>{approvalSelect("")}</SheetGroup>
@@ -757,7 +786,7 @@ export function ItemsPage() {
             <ErrorState error={items.error} onRetry={() => void items.refetch()} />
           ) : all.length === 0 && Object.keys(state.fields).length === 0 && state.status.length === 0 ? (
             <EmptyState>
-              {filterCount > 0 || state.q ? (
+              {filterCount > 0 || state.q || state.state ? (
                 <>
                   <p>{t.noItemsFiltered}</p>
                   <Button className="mt-3" onClick={() => { applyState({ ...clearFilters(), q: "" }); }}>{tlg.clearFilters}</Button>
@@ -849,9 +878,10 @@ export function ItemsPage() {
             </div>
           )}
         </div>
+        </>)}
       </div>
 
-      {openItem !== null && (
+      {openItem !== null && !deletedView && (
         <Suspense fallback={null}>
           <ItemDrawer ws={ws} project={project} n={openItem} canEdit={canEdit} isAdmin={isAdmin} onClose={() => { setParam("item", null); }} nav={drawerNav} />
         </Suspense>

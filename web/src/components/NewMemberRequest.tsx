@@ -3,14 +3,15 @@ import { useNavigate } from "react-router";
 
 import { ApiError } from "../api/client";
 import { useMe, useMembers, useWorkspaces } from "../api/hooks";
-import { useSendMemberRequest } from "../api/memberRequests";
+import { useDueSuggestions, useSendMemberRequest, type RequestKind } from "../api/memberRequests";
 import { tmr } from "../i18n-member-requests";
+import { fromZonedInput, toZonedInput } from "../lib/zonedTime";
 import { useToast } from "./toast-context";
 import { Button, Dialog, FieldError, Input, Label, Select, Textarea } from "./ui";
 
 const MAX_TEXT = 4000;
 /** Fields that show their own error under them; any other error shows at the bottom. */
-const FIELDS = ["recipient_id", "body", "item_key"];
+const FIELDS = ["recipient_id", "body", "item_key", "kind", "due_at"];
 
 /**
  * "Yeni tələb yarat" (ADR-0119): pick a workspace (only when there are
@@ -36,6 +37,13 @@ function NewMemberRequestForm({ onDone }: { onDone: () => void }) {
   const [recipient, setRecipient] = useState("");
   const [body, setBody] = useState("");
   const [itemKey, setItemKey] = useState("");
+  const [kind, setKind] = useState<RequestKind>("normal");
+  // The deadline follows the kind's suggestion until the sender edits it (ADR-0126).
+  const [dueEdited, setDueEdited] = useState("");
+  const suggestions = useDueSuggestions(workspace);
+  const tz = suggestions.data?.timezone;
+  const suggested = suggestions.data ? toZonedInput(suggestions.data[kind], tz) : "";
+  const due = dueEdited || suggested;
   const send = useSendMemberRequest();
   const toast = useToast();
   const navigate = useNavigate();
@@ -44,7 +52,14 @@ function NewMemberRequestForm({ onDone }: { onDone: () => void }) {
   const submit = () => {
     const key = itemKey.trim();
     send.mutate(
-      { workspace, recipient_id: recipient, body, ...(key ? { item_key: key } : {}) },
+      {
+        workspace,
+        recipient_id: recipient,
+        body,
+        kind,
+        ...(key ? { item_key: key } : {}),
+        ...(dueEdited ? { due_at: fromZonedInput(dueEdited, tz) ?? undefined } : {}),
+      },
       {
         onSuccess: () => {
           toast("success", tmr.sent);
@@ -105,6 +120,32 @@ function NewMemberRequestForm({ onDone }: { onDone: () => void }) {
         />
         <FieldError error={send.error} field="body" />
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor={`${id}-kind`}>{tmr.kind}</Label>
+          <Select id={`${id}-kind`} value={kind} onChange={(e) => { setKind(e.target.value as RequestKind); setDueEdited(""); }}>
+            <option value="normal">{tmr.kindNormal}</option>
+            <option value="urgent">{tmr.kindUrgent}</option>
+          </Select>
+          <FieldError error={send.error} field="kind" />
+        </div>
+        <div>
+          <Label htmlFor={`${id}-due`}>{tmr.due}</Label>
+          <Input
+            id={`${id}-due`}
+            type="datetime-local"
+            step={60}
+            value={due}
+            onChange={(e) => { setDueEdited(e.target.value); }}
+          />
+          <FieldError error={send.error} field="due_at" />
+        </div>
+      </div>
+      {suggestions.data && (
+        <p className="-mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          {tmr.dueHint(suggestions.data.work_hours.start, suggestions.data.work_hours.end)}
+        </p>
+      )}
       <div>
         <Label htmlFor={`${id}-item`}>{tmr.itemKey}</Label>
         <Input

@@ -127,7 +127,11 @@ export interface ItemFilters {
   blocked?: boolean;
   /** Open SLA targets past due or in their last quarter (ADR-0045). */
   sla?: SlaFilter;
+  /** Active items (the default), the archive of passive ones, or both (ADR-0131). */
+  state?: ItemState;
 }
+
+export type ItemState = "" | "passive" | "all";
 
 export type SlaFilter = "" | "breached" | "at_risk";
 
@@ -148,6 +152,7 @@ export function itemsQueryString(f: ItemFilters, cursor: string | null): string 
   if (f.approval) p.set("approval", f.approval);
   if (f.blocked) p.set("blocked", "true");
   if (f.sla) p.set("sla", f.sla);
+  if (f.state) p.set("state", f.state);
   if (cursor) p.set("cursor", cursor);
   return p.toString();
 }
@@ -219,7 +224,7 @@ export interface QueueCounts {
  * left out of the request (and of the cache key).
  */
 export const useQueueCounts = (ws: string, project: string, filters: ItemFilters, enabled = true) => {
-  const base: ItemFilters = { q: filters.q, assignee: "", ...(filters.status ? { status: filters.status } : {}), ...(filters.fields ? { fields: filters.fields } : {}) };
+  const base: ItemFilters = { q: filters.q, assignee: "", ...(filters.status ? { status: filters.status } : {}), ...(filters.fields ? { fields: filters.fields } : {}), ...(filters.state ? { state: filters.state } : {}) };
   return useQuery({
     enabled,
     queryKey: [...keys.items(ws, project), "queue-counts", base],

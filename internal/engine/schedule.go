@@ -54,6 +54,14 @@ func (e *Engine) Tick(ctx context.Context) {
 			break
 		}
 	}
+	// Member request deadlines (ADR-0126): "near" and "overdue" to the recipient.
+	if n, err := e.Store.EmitMemberRequestDeadlines(ctx, overdueBatch); err != nil {
+		if ctx.Err() == nil {
+			e.Logger.Error("member request deadlines", "error", err)
+		}
+	} else if n > 0 {
+		e.Logger.Info("member request deadline notices", "count", n)
+	}
 	// Recurring items first: a new item due today should be in today's digest.
 	if n, err := e.Store.EmitRecurrences(ctx, recurrenceBatch); err != nil {
 		if ctx.Err() == nil {

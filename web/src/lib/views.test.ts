@@ -60,6 +60,17 @@ describe("page state in the URL", () => {
     expect(readState(p)).toEqual({ ...s, status: [S1, S2] });
   });
 
+  it("keeps the active / passive state in the link (ADR-0131)", () => {
+    for (const st of ["passive", "all"] as const) {
+      const p = writeState({ ...emptyState(), state: st });
+      expect(p.get("state")).toBe(st);
+      expect(readState(p).state).toBe(st);
+      expect(filtersOf(readState(p), "").state).toBe(st);
+    }
+    expect(readState(new URLSearchParams("state=deleted")).state).toBe("");
+    expect(filtersOf(emptyState(), "").state).toBeUndefined();
+  });
+
   it("writes nothing for the default state", () => {
     expect(writeState(emptyState()).toString()).toBe("");
     expect(hasState(new URLSearchParams("saved=x&item=3"))).toBe(false);

@@ -785,6 +785,13 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 	if err != nil {
 		return err
 	}
+	// A passive item (ADR-0131) is out of every scheduled step: rules on
+	// the scheduler's events (overdue, late, a monthly reset) do not run for
+	// it, even if queued before it was made passive. A person's edit still
+	// runs its rules.
+	if item.Passive && ev.Source == "system" {
+		return nil
+	}
 
 	// Conditions see the item as it was at the event, not as it is now:
 	// another rule may already have changed it.
