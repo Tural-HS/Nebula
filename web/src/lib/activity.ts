@@ -53,6 +53,8 @@ export function describe(a: Activity, lookup: Lookup): Line[] {
     }
     case "item.deleted":
       return [{ text: t.act.deleted }];
+    case "item.restored":
+      return [{ text: t.act.restored }];
     case "item.deactivated":
     case "item.reactivated": {
       // ADR-0131: a linked item changed with others says which.

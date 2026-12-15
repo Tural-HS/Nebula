@@ -55,6 +55,7 @@ suite("describe", () => {
       { text: "QA-2 silindiyi üçün əlaqə silindi" },
     ]);
     expect(describe(act("link.added", { type: "nonsense" }), lookup)).toEqual([{ text: "əlaqə əlavə etdi: ? ?" }]);
+    expect(describe(act("item.restored", { deleted_at: "2026-12-14T10:00:00Z" }), lookup)).toEqual([{ text: "tapşırığı bərpa etdi" }]);
   });
 
   it("renders a parent change with item keys (ADR-0021)", () => {

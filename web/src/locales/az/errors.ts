@@ -74,6 +74,7 @@ export const terr = {
     cancel_window: "Qeydi yalnız yaradıldığı gün ləğv etmək olar.",
     cancel_document_first: "Bu reyestr qeydi sənədə bağlıdır. Sənədi ləğv edin, qeyd də onunla birlikdə ləğv olunacaq.",
     strict_cancel_no_delete: "Bu layihədə qeydlər silinmir. Yaradıldığı gün ləğv edə bilərsiniz.",
+    strict_cancel_no_restore: "Bu layihədə qeydlər silinmir, ləğv edilir: bərpa ediləcək silinmiş qeyd yoxdur.",
     rule_limit_reached: "Avtomatlaşdırma qaydalarının sayı limitə çatıb (50). Lazımsızları silin.",
     rule_name_taken: "Bu adda qayda artıq var. Başqa ad seçin.",
     self_approval: "Öz sorğunuzu təsdiqləyə və ya rədd edə bilməzsiniz.",

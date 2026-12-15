@@ -53,6 +53,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Layihənin maili yalnız öz ünvanına (məs. MD → Elmar, bizeyaz@-a yox), xatırlatma maili birbaşa: [ADR-0129](docs/adr/0129-project-mail-only.md)
 - Toplu status dəyişikliyi status adı ilə (müxtəlif növlü sətirlərdə hər biri öz "Aktiv"inə keçir): [ADR-0130](docs/adr/0130-bulk-status-by-name.md)
 - Qeydi aktiv/passiv etmək: passivlər əsas cədvəldən və avtomatikadan çıxır, "Arxiv (passiv)" filtri ilə görünür, əlaqəli qeydlər təsdiqlə birlikdə: [ADR-0131](docs/adr/0131-active-passive-items.md)
+- Hər layihədə "Silinənlər arxivi" (adminlər): kim, nə vaxt sildi, "Bərpa et" öz nömrəsi ilə: [ADR-0132](docs/adr/0132-deleted-archive-everywhere.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
