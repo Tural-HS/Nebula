@@ -2,7 +2,7 @@
 
 - Status: Qəbul edilib
 - Tarix: 2026-12-15
-- Miqrasiya: 00082
+- Miqrasiya: 00086
 - Əsas: [ADR-0126](0126-tracked-member-requests.md) (izlənən tələblər), [ADR-0127](0127-request-performance-panel.md) (panel)
 
 ## Kontekst
@@ -29,7 +29,7 @@ fasilənin müddətini görür).
 
 ## Nəticələr
 
-- Miqrasiya 00082: `workspaces`-ə beş sütun (sabit standartla — yalnız metadata) və iki CHECK (bir neçə sətir
+- Miqrasiya 00086: `workspaces`-ə beş sütun (sabit standartla — yalnız metadata) və iki CHECK (bir neçə sətir
   yoxlanır). Geri qaytarma sütunları silir.
 - Bal ilk ay sınaqdır; çəkilər və normalar real məlumata baxıb dəyişdirilə bilər — dəyişiklik bütün dövrlərə aid olur.
 - Gecikmə səbəbi və üzrlü sayma qaydası dəyişmir (ADR-0126).
