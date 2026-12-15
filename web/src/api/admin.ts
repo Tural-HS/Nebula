@@ -128,7 +128,7 @@ export interface Condition {
 }
 
 export interface RuleAction {
-  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked" | "issue_document" | "delete_linked";
+  type: "set_status" | "set_assignee" | "set_field" | "send_email" | "copy_fields" | "create_linked" | "issue_document" | "delete_linked" | "warn_documents";
   status_id?: string;
   user_id?: string | null;
   key?: string;

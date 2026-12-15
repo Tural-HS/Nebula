@@ -84,4 +84,14 @@ export const tdoc = {
   letterHidePreview: "Önizləməni gizlət",
   letterPreviewNote: "İmzasız: çap edib əl ilə imzalayın",
   letterDownload: (format: string) => `Məktubu ${format} kimi yüklə`,
+  // Issue dialog with a validity period (ADR-0134).
+  issueTitle: (name: string) => name,
+  issueStart: "Başlanğıc",
+  issueEnd: "Bitmə tarixi",
+  issueMonths: (n: number) => `${String(n)} ay`,
+  issueDuration: "Müddət",
+  issueCustomerDefault: (n: number) => `Müştərinin müddəti: ${String(n)} ay`,
+  issueEndAfterStart: "Bitmə tarixi başlanğıcdan sonra olmalıdır",
+  issueSubmit: "Yarat",
+  issueCancel: "Ləğv et",
 };

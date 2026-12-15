@@ -133,6 +133,7 @@ export const t = {
   system: "System",
   someone: "Someone",
   unknownPerson: "unknown user",
+  systemAuthor: "Nebula (automatic)",
   act: {
     created: "created the item",
     deleted: "deleted the item",

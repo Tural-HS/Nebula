@@ -34,15 +34,19 @@ type CommentAuthor struct {
 // Comment is a message on an item. Deleted comments stay in threads as
 // tombstones (Body nil) so replies and history keep their context.
 type Comment struct {
-	ID        uuid.UUID      `json:"id"`
-	ItemID    uuid.UUID      `json:"item_id"`
-	Author    *CommentAuthor `json:"author"`
-	Body      *string        `json:"body"`
-	Mentions  []uuid.UUID    `json:"mentions"`
-	Edited    bool           `json:"edited"`
-	Deleted   bool           `json:"deleted"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	ID       uuid.UUID      `json:"id"`
+	ItemID   uuid.UUID      `json:"item_id"`
+	Author   *CommentAuthor `json:"author"`
+	Body     *string        `json:"body"`
+	Mentions []uuid.UUID    `json:"mentions"`
+	Edited   bool           `json:"edited"`
+	Deleted  bool           `json:"deleted"`
+	// System: written by Nebula itself, e.g. a document warning (ADR-0134).
+	// People are never deleted (only deactivated), so no author means the
+	// system.
+	System    bool      `json:"system"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // parseMentions returns distinct mentioned user IDs in order of appearance.
@@ -194,6 +198,7 @@ func scanComment(row pgx.Row) (Comment, error) {
 	if authorID != nil && authorName != nil {
 		c.Author = &CommentAuthor{ID: *authorID, DisplayName: *authorName}
 	}
+	c.System = authorID == nil
 	c.Deleted = deletedAt != nil
 	if !c.Deleted {
 		c.Body = &body

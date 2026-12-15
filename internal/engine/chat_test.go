@@ -314,3 +314,16 @@ func TestDateRemindersMailFlags(t *testing.T) {
 		t.Fatalf("two: %q %q", subject, body)
 	}
 }
+
+// A customer in the risk project with a document in force (ADR-0134).
+func TestRenderChatDocumentValidWarning(t *testing.T) {
+	c := ChatContext{Item: &store.ItemLabel{Key: "RSK-3", ProjectKey: "RSK", Number: 3, Title: "Ad Soyad"}}
+	ev := store.Event{Action: store.EventDocumentValidWarning, EntityType: "item", Source: "system", WorkspaceSlug: "acme",
+		Payload: payload(t, `{"template": "Etibarnamə", "until": "2027-03-05", "days_left": 80}`)}
+	got := RenderChat(ev, c)
+	for _, want := range []string{"RSK-3", "05.03.2027 tarixinə qədər", "80 gün qalıb", "Avtomatik ləğv edilmir"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+}

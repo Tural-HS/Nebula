@@ -86,4 +86,14 @@ export const tdoc = {
   letterHidePreview: "Скрыть предпросмотр",
   letterPreviewNote: "Без подписи: распечатайте и подпишите от руки",
   letterDownload: (format: string) => `Скачать письмо как ${format}`,
+  // Issue dialog with a validity period (ADR-0134).
+  issueTitle: (name: string) => name,
+  issueStart: "Начало",
+  issueEnd: "Дата окончания",
+  issueMonths: (n: number) => `${String(n)} мес.`,
+  issueDuration: "Срок",
+  issueCustomerDefault: (n: number) => `Срок клиента: ${String(n)} мес.`,
+  issueEndAfterStart: "Дата окончания должна быть позже начала",
+  issueSubmit: "Создать",
+  issueCancel: "Отмена",
 } satisfies Messages["documents"];

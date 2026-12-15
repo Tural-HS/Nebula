@@ -864,6 +864,18 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 		}
 	}
 
+	// warn_documents (ADR-0134): a customer who falls into the risk project
+	// with a document still in force; after create_linked, so the new risk
+	// entry gets the warning.
+	for _, a := range rule.Actions {
+		if a.Type != store.ActionWarnDocuments || isCycleReset(ev) {
+			continue
+		}
+		if err := e.warnDocuments(actx, log, wsID, rule, item, a); err != nil {
+			return err
+		}
+	}
+
 	// issue_document (ADR-0097): documents from a template, e.g. the month's
 	// power of attorney when its payment is completed. It runs with the job's
 	// context, not actx: an issued (and approved) document is an origin of

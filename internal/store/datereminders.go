@@ -78,6 +78,16 @@ func (s *Store) EmitDateDueReminders(ctx context.Context) (int, error) {
 				  -- A due date reminder skips closed and paid items (ADR-0124).
 				  AND (d.field <> '`+ReminderDueDate+`' OR (st.category NOT IN ('done', 'canceled')
 					AND (pc.paid_field IS NULL OR COALESCE(i.fields->pc.paid_field, 'null'::jsonb) <> 'true'::jsonb)))
+				  -- An issued document that was cancelled, or that a newer live
+				  -- one of its series (template, source, holder) follows, is
+				  -- not announced (ADR-0134): its holder is covered.
+				  AND NOT EXISTS (SELECT 1 FROM document_issues di WHERE di.item_id = i.id
+					AND (st.category = 'canceled' OR EXISTS (SELECT 1 FROM document_issues n
+						JOIN items ni ON ni.id = n.item_id AND ni.deleted_at IS NULL
+						JOIN statuses ns ON ns.id = ni.status_id AND ns.category <> 'canceled'
+						WHERE n.workspace_id = di.workspace_id AND n.template_id = di.template_id
+						  AND n.source_item_id = di.source_item_id AND n.holder_item_id IS NOT DISTINCT FROM di.holder_item_id
+						  AND n.item_id <> di.item_id AND (ni.created_at, ni.id) > (i.created_at, i.id))))
 				  AND (CASE WHEN d.status_field = '' THEN v.due >= d.today
 					ELSE st.category NOT IN ('done', 'canceled') AND (COALESCE(i.fields->>d.status_field, '') <> d.done
 						OR NOT EXISTS (SELECT 1 FROM date_reminder_runs x

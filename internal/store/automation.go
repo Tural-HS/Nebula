@@ -218,6 +218,8 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			dup = autoIssueDedupe(a) // one per template
 		case ActionDeleteLinked:
 			dup += ":" + a.Project
+		case ActionWarnDocuments:
+			dup = autoIssueDedupe(a) // one per template
 		}
 		if a.Type != ActionSendEmail && seen[dup] {
 			return invalid(path, "duplicate %s action", a.Type)
@@ -317,8 +319,12 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 			if err := validateDeleteLinked(ctx, q, wsID, path, in.Trigger, a); err != nil {
 				return err
 			}
+		case ActionWarnDocuments:
+			if err := validateWarnDocuments(ctx, q, wsID, path, in.Trigger, a); err != nil {
+				return err
+			}
 		default:
-			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked, issue_document, delete_linked")
+			return invalid(path+".type", "must be one of set_status, set_assignee, set_field, send_email, copy_fields, create_linked, issue_document, delete_linked, warn_documents")
 		}
 	}
 	return nil

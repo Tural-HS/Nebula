@@ -86,4 +86,14 @@ export const tdoc = {
   letterHidePreview: "Hide preview",
   letterPreviewNote: "Unsigned: print it and sign by hand",
   letterDownload: (format: string) => `Download the letter as ${format}`,
+  // Issue dialog with a validity period (ADR-0134).
+  issueTitle: (name: string) => name,
+  issueStart: "Start",
+  issueEnd: "End date",
+  issueMonths: (n: number) => (n === 1 ? "1 month" : `${String(n)} months`),
+  issueDuration: "Duration",
+  issueCustomerDefault: (n: number) => `Customer's period: ${n === 1 ? "1 month" : `${String(n)} months`}`,
+  issueEndAfterStart: "The end date must be after the start",
+  issueSubmit: "Create",
+  issueCancel: "Cancel",
 } satisfies Messages["documents"];

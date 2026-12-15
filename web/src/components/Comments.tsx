@@ -93,7 +93,7 @@ function CommentRow({ comment: c, people, suggest, canEdit, canDelete, onSave, o
   onSave: (body: string) => void; onDelete: () => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const author = c.author?.display_name ?? t.unknownPerson;
+  const author = c.author?.display_name ?? (c.system ? t.systemAuthor : t.unknownPerson);
   return (
     <li className="flex gap-3">
       <Avatar name={author} size="md" />

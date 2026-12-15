@@ -104,7 +104,7 @@ function actionSummary(a: RuleAction, ctx: Ctx, fieldName: (key: string) => stri
     return `${label} (${copySummary(a.project, a.type === "create_linked" ? [a.key ?? ""] : a.fields, fieldName)})`;
   }
   if (a.type === "delete_linked") return `${label} (${a.project ?? ""})`;
-  if (a.type === "issue_document") {
+  if (a.type === "issue_document" || a.type === "warn_documents") {
     const name = ctx.templates.find((x) => x.id === a.template_id)?.name ?? "?";
     return `${label} (${name}${a.approve ? ", " + ta.issueAutoApproved : ""})`;
   }
@@ -201,6 +201,8 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
             : { type: "create_linked", project: a.project, fields: a.fields };
         case "delete_linked":
           return { type: "delete_linked", project: a.project };
+        case "warn_documents":
+          return { type: "warn_documents", template_id: a.template_id, ...(a.match ? { match: a.match } : {}), ...(a.project ? { project: a.project } : {}) };
         case "issue_document":
           return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}), ...(a.start_on ? { start_on: a.start_on } : {}), ...(a.start_from ? { start_from: a.start_from } : {}) };
       }
@@ -323,6 +325,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
                   <span className="mt-1 block">{ta.deleteLinkedHint}</span>
                 </label>
               )}
+              {a.type === "warn_documents" && <WarnDocumentsEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "issue_document" && <IssueDocumentEditor row={a} ctx={ctx} onChange={(patch) => { setActs(update(acts, i, patch)); }} />}
               {a.type === "send_email" && (
                 <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
@@ -522,6 +525,39 @@ function IssueDocumentEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; on
         </span>
       </label>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.issueHint}</p>
+    </div>
+  );
+}
+
+/** warn_documents (ADR-0134): template, source record and the project whose
+ * linked item gets the warning. */
+function WarnDocumentsEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onChange: (patch: Partial<ActRow>) => void }) {
+  return (
+    <div className="grid min-w-[min(18rem,100%)] flex-1 gap-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.issueTemplate}
+          <Select value={row.template_id} className="w-56" onChange={(e) => { onChange({ template_id: e.target.value }); }}>
+            <option value="">—</option>
+            {ctx.templates.map((x) => <option key={x.id} value={x.id}>{`${x.name} · ${x.project}`}</option>)}
+          </Select>
+        </label>
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.issueMatch}
+          <Select value={row.match} className="w-56" onChange={(e) => { onChange({ match: e.target.value }); }}>
+            <option value="">{ta.issueMatchSelf}</option>
+            {copyMatchFields(ctx.fields).map((f) => <option key={f.key} value={f.key}>{ta.copyMatch}: {f.name}</option>)}
+          </Select>
+        </label>
+        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+          {ta.copyProject}
+          <Select value={row.project} className="w-56" onChange={(e) => { onChange({ project: e.target.value }); }}>
+            <option value="">{ta.warnProjectSelf}</option>
+            {ctx.projects.map((p) => <option key={p.key} value={p.key}>{`${p.key} · ${p.name}`}</option>)}
+          </Select>
+        </label>
+      </div>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.warnDocumentsHint}</p>
     </div>
   );
 }

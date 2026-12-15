@@ -135,6 +135,7 @@ export const t = {
   system: "Система",
   someone: "Кто-то",
   unknownPerson: "неизвестный пользователь",
+  systemAuthor: "Nebula (автоматически)",
   act: {
     created: "создал(а) задачу",
     deleted: "удалил(а) задачу",

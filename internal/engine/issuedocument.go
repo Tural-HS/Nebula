@@ -43,3 +43,27 @@ func (e *Engine) issueDocuments(ctx context.Context, log *slog.Logger, wsID uuid
 	}
 	return nil
 }
+
+// warnDocuments runs one warn_documents action (ADR-0134). A retried job
+// finds the warning written and does nothing.
+func (e *Engine) warnDocuments(ctx context.Context, log *slog.Logger, wsID uuid.UUID, rule store.Rule, item store.Item, a store.Action) error {
+	log = log.With("action", store.ActionWarnDocuments)
+	got, err := e.Store.WarnValidDocuments(ctx, store.WarnDocumentsParams{
+		WorkspaceID: wsID, RuleID: rule.ID, RuleName: rule.Name, Trigger: item, Action: a,
+	})
+	var ve *store.ValidationError
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		log.Warn("warn_documents template is gone")
+		return nil
+	case errors.As(err, &ve):
+		log.Warn("warn_documents could not warn", "field", ve.Field, "reason", ve.Message)
+		return nil
+	case err != nil:
+		return err
+	}
+	for _, w := range got {
+		log.Info("warn_documents warned of documents in force", "target", w.ItemKey, "until", w.Until, "documents", len(w.Documents))
+	}
+	return nil
+}

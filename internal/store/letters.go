@@ -69,7 +69,7 @@ func validateLetterTemplate(ctx context.Context, q querier, wsID uuid.UUID, c te
 		"source_project":     strings.TrimSpace(in.SourceProject) != "",
 		"copy_fields":        len(in.CopyFields) > 0,
 		"holder_type_key":    strings.TrimSpace(in.HolderTypeKey) != "" || len(in.HolderFields) > 0,
-		"valid_months":       in.ValidMonths != nil || strings.TrimSpace(in.StartField) != "" || strings.TrimSpace(in.EndField) != "",
+		"valid_months":       in.ValidMonths != nil || strings.TrimSpace(in.StartField) != "" || strings.TrimSpace(in.EndField) != "" || strings.TrimSpace(in.MonthsField) != "",
 		"signed_status_ids":  len(in.SignedStatusIDs) > 0,
 		"uploaded_status_id": in.UploadedStatusID != nil,
 		"auto_approve":       in.AutoApprove,

@@ -15,6 +15,9 @@ export interface IssuableTemplate {
   holder_type_key: string;
   /** Holder fields the documents print: what the add-driver form asks (ADR-0101). */
   holder_form_fields: string[];
+  /** First day of a document issued now, and the customer's months (ADR-0134); null without a period, absent before v0.4.110. */
+  start?: string | null;
+  months?: number | null;
 }
 
 export interface HolderOption {
@@ -218,7 +221,8 @@ export function useDocumentMutations(ws: string, project: string, n: number) {
   };
   return {
     issue: useMutation({
-      mutationFn: (body: { template_id: string; holder: number | null }) => api<IssuedResponse>("POST", base(ws, project, n), body),
+      mutationFn: (body: { template_id: string; holder: number | null; end?: string }) =>
+        api<IssuedResponse>("POST", base(ws, project, n), body),
       onSuccess: refresh,
     }),
     render: useMutation({

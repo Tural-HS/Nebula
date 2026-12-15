@@ -132,6 +132,7 @@ export const t = {
   system: "Sistem",
   someone: "Biri",
   unknownPerson: "bilinmeyen kullanıcı",
+  systemAuthor: "Nebula (otomatik)",
   act: {
     created: "görevi oluşturdu",
     deleted: "görevi sildi",
