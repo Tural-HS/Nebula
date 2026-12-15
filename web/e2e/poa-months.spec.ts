@@ -81,7 +81,12 @@ test("issuing by hand: the customer's 3 months by default, buttons and a free en
   await dialog.getByRole("button", { name: "Yarat" }).click();
   await expect(dialog).toBeHidden();
 
-  // The new document opens with the chosen period.
+  // The new document opens; it runs from the start to the chosen end.
   await expect(page).toHaveURL(/\/p\/ETB\?item=\d+/);
-  await expect(page.getByText(paper(freeDay)).first()).toBeVisible();
+  const n = new URL(page.url()).searchParams.get("item") ?? "";
+  const alice = await apiAs("alice");
+  const doc = (await (await alice.get(`workspaces/${seed.ws}/projects/ETB/items/${n}`)).json()) as { fields: Record<string, unknown> };
+  await alice.dispose();
+  expect(doc.fields.valid_from).toBe(start);
+  expect(doc.fields.valid_until).toBe(freeDay);
 });
