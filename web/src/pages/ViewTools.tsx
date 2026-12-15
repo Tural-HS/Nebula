@@ -9,6 +9,7 @@ import { t } from "../i18n";
 import { tv } from "../i18n-views";
 import { cn } from "../lib/cn";
 import { valueType } from "../lib/formula";
+import { statusGroups } from "../lib/statusNames";
 import { BUILTIN_COLUMNS, columnHeader, DEFAULT_COLUMNS, MAX_COLUMNS, moveColumn, placeColumn, viewFromState, type PageState } from "../lib/views";
 import { useConfirm } from "../components/confirm-context";
 
@@ -416,15 +417,20 @@ export function FilterPicker({ statuses, fields, status, values, onStatus, onFie
       <fieldset>
         <legend className={cn("mb-1 text-xs font-medium text-zinc-600 dark:text-zinc-400", inline && "sr-only")}>{tv.statusFilter}</legend>
         <ul className="flex flex-col gap-1">
-          {statuses.map((s) => (
-            <li key={s.id}>
+          {/* One box per status name: item types have their own workflows,
+              so a name can stand for several statuses, all ticked together. */}
+          {statusGroups(statuses).map((g) => (
+            <li key={g.ids[0]}>
               <label className="flex items-center gap-2 pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
-                  checked={status.includes(s.id)}
-                  onChange={(e) => { onStatus(e.target.checked ? [...status, s.id] : status.filter((x) => x !== s.id)); }}
+                  checked={g.ids.some((id) => status.includes(id))}
+                  onChange={(e) => {
+                    const rest = status.filter((x) => !g.ids.includes(x));
+                    onStatus(e.target.checked ? [...rest, ...g.ids] : rest);
+                  }}
                 />
-                {s.name}
+                {g.name}
               </label>
             </li>
           ))}

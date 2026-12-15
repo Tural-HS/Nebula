@@ -243,3 +243,76 @@ func TestCalendarSavedView(t *testing.T) {
 		t.Fatalf("unknown kind: %d %s", r.Status, r.Raw)
 	}
 }
+
+// Two item types with their own workflows, each with its own "Active"
+// status (as a lease and a driver card in one register): a bulk status
+// change over both types gives every item its own type's status.
+func TestBulkStatusMixedTypes(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	lease := e.must(201, "alice", "POST", wfBase, map[string]any{"name": "Lease", "statuses": []map[string]any{
+		{"name": "New", "category": "todo"}, {"name": "Active", "category": "in_progress"}, {"name": "Closed", "category": "done"},
+	}}).Body
+	driver := e.must(201, "alice", "POST", wfBase, map[string]any{"name": "Driver", "statuses": []map[string]any{
+		{"name": "Active", "category": "todo"}, {"name": "Gone", "category": "done"},
+	}}).Body
+	e.must(201, "alice", "POST", wsBase+"/item-types", map[string]any{"key": "lease", "name": "Lease", "workflow_id": lease["id"]})
+	e.must(201, "alice", "POST", wsBase+"/item-types", map[string]any{"key": "driver", "name": "Driver", "workflow_id": driver["id"]})
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Lease one", "type": "lease"})
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Driver one", "type": "driver"})
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Lease two", "type": "lease"})
+	leaseActive, driverActive := statusID(t, lease, "Active"), statusID(t, driver, "Active")
+
+	t.Run("one status id for mixed types fails as a whole", func(t *testing.T) {
+		r := e.call("carol", "POST", bulkPath, map[string]any{"items": targets(1, 1, 2, 1, 3, 1), "status_id": driverActive})
+		if r.Status != 422 || len(bulkErrors(r)) != 2 || bulkErrors(r)[1] != "validation_failed" || bulkErrors(r)[3] != "validation_failed" {
+			t.Fatalf("shared status id: %d %s", r.Status, r.Raw)
+		}
+		if e.version("2") != 1 {
+			t.Fatal("item 2 changed although the bulk change failed")
+		}
+	})
+
+	t.Run("validation", func(t *testing.T) {
+		cases := map[string]map[string]any{
+			"some items only": {"items": []map[string]any{{"number": 1, "version": 1, "status_id": leaseActive}, {"number": 2, "version": 1}}},
+			"both forms":      {"items": []map[string]any{{"number": 1, "version": 1, "status_id": leaseActive}}, "status_id": leaseActive},
+			"with delete":     {"items": []map[string]any{{"number": 1, "version": 1, "status_id": leaseActive}}, "delete": true},
+		}
+		for name, body := range cases {
+			if r := e.call("alice", "POST", bulkPath, body); r.Status != 422 {
+				t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+			}
+		}
+		// A per-item status from the other type's workflow is refused for that item.
+		r := e.call("carol", "POST", bulkPath, map[string]any{"items": []map[string]any{
+			{"number": 1, "version": 1, "status_id": leaseActive}, {"number": 2, "version": 1, "status_id": leaseActive},
+		}})
+		if r.Status != 422 || len(bulkErrors(r)) != 1 || bulkErrors(r)[2] != "validation_failed" {
+			t.Fatalf("wrong workflow per item: %d %s", r.Status, r.Raw)
+		}
+	})
+
+	t.Run("per-item status ids", func(t *testing.T) {
+		res := e.must(200, "carol", "POST", bulkPath, map[string]any{"items": []map[string]any{
+			{"number": 1, "version": 1, "status_id": leaseActive},
+			{"number": 2, "version": 1, "status_id": driverActive},
+			{"number": 3, "version": 1, "status_id": leaseActive},
+		}}).Body
+		// Driver one starts in Active already: unchanged, no event.
+		if res["changed"] != 2.0 || res["unchanged"] != 1.0 {
+			t.Fatalf("bulk result: %v", res)
+		}
+		want := map[float64]string{1: leaseActive, 2: driverActive, 3: leaseActive}
+		for _, it := range res["items"].([]any) {
+			m := it.(map[string]any)
+			if m["status"].(map[string]any)["id"] != want[m["number"].(float64)] {
+				t.Fatalf("item %v: %v", m["number"], m["status"])
+			}
+		}
+		audit := e.must(200, "alice", "GET", wsBase+"/audit-log?limit=100&action=item.updated", nil).Raw
+		if n := strings.Count(audit, res["bulk_id"].(string)); n != 2 {
+			t.Fatalf("want 2 item.updated events tagged with the bulk id, got %d: %s", n, audit)
+		}
+	})
+}
