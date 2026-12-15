@@ -368,7 +368,7 @@ services:
   # ---------------------------------------------------------------------------------------------
   alloy:
     <<: [*hardening, *secrets-group]
-    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189}
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9}
     # uid 0 without any capability (no DAC override): reads host /proc, /sys and cgroups read-only;
     # gid 473 = the image's alloy group that owns /var/lib/alloy.
     user: "0:473"
