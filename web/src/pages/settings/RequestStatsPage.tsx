@@ -1,17 +1,20 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { useWorkspace } from "../../api/hooks";
-import { downloadRequestStats, useExcuseRequest, useRequestStats, useStatsRequests, type RequestStatsRow, type StatsRequest } from "../../api/requestStats";
+import {
+  downloadRequestStats, useExcuseRequest, useRequestStats, useScoreSettings, useSetScoreSettings, useStatsRequests,
+  type RequestStatsRow, type ScoreSettings, type StatsRequest,
+} from "../../api/requestStats";
 import { MemberRequestStatus, RequestTimeline } from "../../components/MemberRequestTracking";
 import { PeriodPicker, StatsTable } from "../../components/RequestStatsView";
 import { useToast } from "../../components/toast-context";
-import { Button, EmptyState, ErrorState, FieldError, Spinner } from "../../components/ui";
+import { Button, EmptyState, ErrorState, FieldError, Input, Label, Spinner } from "../../components/ui";
 import { tmr } from "../../i18n-member-requests";
 import { activeLocale } from "../../i18n/locale";
 import { defaultPeriod, type Period } from "../../lib/requestStats";
 import { formatWorkMinutes, formatZoned } from "../../lib/zonedTime";
-import { SettingsLayout } from "./SettingsLayout";
+import { Card, SettingsLayout } from "./SettingsLayout";
 
 /** /w/:ws/settings/request-stats — the request performance panel (ADR-0127), admins only. */
 export function RequestStatsPage() {
@@ -53,12 +56,75 @@ function Panel({ ws }: { ws: string }) {
       ) : q.data.rows.length === 0 ? (
         <EmptyState>{tmr.stats.noRows}</EmptyState>
       ) : (
-        <StatsTable stats={q.data} picked={picked?.user_id} onPick={(r) => { setPicked((p) => (p?.user_id === r.user_id ? null : r)); }} />
+        <StatsTable admin stats={q.data} picked={picked?.user_id} onPick={(r) => { setPicked((p) => (p?.user_id === r.user_id ? null : r)); }} />
       )}
       {picked && q.isSuccess && (
         <MemberRequests ws={ws} row={picked} period={period} tz={q.data.timezone} onClose={() => { setPicked(null); }} />
       )}
+      <ScoreSettingsCard ws={ws} />
     </div>
+  );
+}
+
+const SCORE_FIELDS = [
+  ["on_time_weight", tmr.stats.onTimeWeight, 0, 100],
+  ["response_weight", tmr.stats.responseWeight, 0, 100],
+  ["quality_weight", tmr.stats.qualityWeight, 0, 100],
+  ["urgent_response_min", tmr.stats.urgentNorm, 5, 1440],
+  ["normal_response_min", tmr.stats.normalNorm, 5, 1440],
+] as const;
+
+/** The score's weights and response norms (ADR-0128). */
+function ScoreSettingsCard({ ws }: { ws: string }) {
+  const q = useScoreSettings(ws);
+  return (
+    <Card label={tmr.stats.scoreTitle}>
+      <h2 className="text-sm font-semibold">{tmr.stats.scoreTitle}</h2>
+      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{tmr.stats.scoreHint}</p>
+      {q.isPending ? <Spinner /> : q.isError ? <ErrorState error={q.error} /> : <ScoreForm ws={ws} initial={q.data} />}
+    </Card>
+  );
+}
+
+function ScoreForm({ ws, initial }: { ws: string; initial: ScoreSettings }) {
+  const id = useId();
+  const [v, setV] = useState<Record<keyof ScoreSettings, string>>(() => ({
+    on_time_weight: String(initial.on_time_weight), response_weight: String(initial.response_weight),
+    quality_weight: String(initial.quality_weight), urgent_response_min: String(initial.urgent_response_min),
+    normal_response_min: String(initial.normal_response_min),
+  }));
+  const save = useSetScoreSettings(ws);
+  const toast = useToast();
+  const num = (k: keyof ScoreSettings) => Number.parseInt(v[k], 10);
+  const sum = num("on_time_weight") + num("response_weight") + num("quality_weight");
+  const valid = SCORE_FIELDS.every(([k, , min, max]) => Number.isInteger(num(k)) && num(k) >= min && num(k) <= max) && sum === 100;
+  return (
+    <form
+      className="mt-3 space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid) return;
+        save.mutate({
+          on_time_weight: num("on_time_weight"), response_weight: num("response_weight"), quality_weight: num("quality_weight"),
+          urgent_response_min: num("urgent_response_min"), normal_response_min: num("normal_response_min"),
+        }, { onSuccess: () => { toast("success", tmr.stats.saved); } });
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        {SCORE_FIELDS.map(([k, label, min, max]) => (
+          <div key={k}>
+            <Label htmlFor={`${id}-${k}`}>{label}</Label>
+            <Input id={`${id}-${k}`} type="number" inputMode="numeric" min={min} max={max} step={1} required value={v[k]}
+              onChange={(e) => { setV((old) => ({ ...old, [k]: e.target.value })); }} />
+          </div>
+        ))}
+      </div>
+      <p data-weight-sum className={sum === 100 ? "text-xs text-zinc-500 dark:text-zinc-400" : "text-xs font-medium text-red-700 dark:text-red-400"}>
+        {tmr.stats.weightSum(Number.isNaN(sum) ? 0 : sum)}
+      </p>
+      <FieldError error={save.error} />
+      <Button type="submit" variant="primary" disabled={!valid || save.isPending}>{tmr.stats.save}</Button>
+    </form>
   );
 }
 

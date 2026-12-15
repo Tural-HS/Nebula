@@ -27,7 +27,7 @@ export function periodRange(kind: Exclude<PeriodKind, "custom">, today: string):
 
 export type SortKey =
   | "display_name" | "received" | "resolved" | "open" | "overdue_now" | "on_time_pct"
-  | "response_median" | "response_avg" | "resolution_median" | "resolution_avg";
+  | "response_median" | "response_avg" | "resolution_median" | "resolution_avg" | "score" | "paused_minutes";
 
 /** Sorted rows; empty values (nothing to measure) always go last. */
 export function sortRows(rows: readonly RequestStatsRow[], key: SortKey, dir: "asc" | "desc"): RequestStatsRow[] {

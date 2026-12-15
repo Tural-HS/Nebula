@@ -314,8 +314,18 @@ func TestMemberRequestTrackingMigration(t *testing.T) {
 
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if err := database.Migrate(ctx, owner, "down", logger); err != nil {
-		t.Fatalf("down: %v", err)
+	// Step down past 00085 (later migrations first).
+	for {
+		var v int
+		if err := owner.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		if v < 85 {
+			break
+		}
+		if err := database.Migrate(ctx, owner, "down", logger); err != nil {
+			t.Fatalf("down from %d: %v", v, err)
+		}
 	}
 	var status string
 	if err := owner.QueryRow(ctx, `SELECT status FROM member_requests WHERE id = $1`, open).Scan(&status); err != nil || status != "open" {

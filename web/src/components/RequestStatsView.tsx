@@ -50,25 +50,57 @@ export function PeriodPicker({ value, onChange, tz }: { value: Period; onChange:
 
 const hm = (v: number | null) => (v == null ? "—" : formatWorkMinutes(v));
 
-const COLUMNS: { key: SortKey; label: string; cell: (r: RequestStatsRow) => string }[] = [
+interface Column {
+  key: SortKey;
+  label: string;
+  cell: (r: RequestStatsRow) => string;
+  title?: (r: RequestStatsRow) => string;
+}
+
+const pct = (v: number | null) => formatPct(v, activeLocale());
+
+/** "Ümumi bal" (ADR-0128): empty below the minimum resolves, with why. */
+const scoreColumn = (min: number): Column => ({
+  key: "score",
+  label: tmr.stats.score,
+  cell: (r) => (r.score == null && r.resolved < min ? tmr.stats.notEnough : pct(r.score)),
+  title: (r) => r.score == null && r.resolved < min
+    ? tmr.stats.notEnoughHint(min)
+    : tmr.stats.scoreParts(pct(r.on_time_pct), pct(r.response_pct), pct(r.quality_pct)),
+});
+
+const pausedColumn: Column = {
+  key: "paused_minutes",
+  label: tmr.stats.paused,
+  cell: (r) => (r.pauses === 0 ? "—" : formatWorkMinutes(r.paused_minutes)),
+  title: (r) => tmr.stats.pauseCount(r.pauses),
+};
+
+const COLUMNS: Column[] = [
   { key: "received", label: tmr.stats.received, cell: (r) => String(r.received) },
   { key: "resolved", label: tmr.stats.resolved, cell: (r) => String(r.resolved) },
   { key: "open", label: tmr.stats.open, cell: (r) => String(r.open) },
   { key: "overdue_now", label: tmr.stats.overdueNow, cell: (r) => String(r.overdue_now) },
-  { key: "on_time_pct", label: tmr.stats.onTimePct, cell: (r) => formatPct(r.on_time_pct, activeLocale()) },
+  {
+    key: "on_time_pct", label: tmr.stats.onTimePct, cell: (r) => pct(r.on_time_pct),
+    title: (r) => tmr.stats.onTimeBreakdown(r.on_time, r.late, r.excused),
+  },
   { key: "response_median", label: tmr.stats.responseMedian, cell: (r) => hm(r.response_median) },
   { key: "response_avg", label: tmr.stats.responseAvg, cell: (r) => hm(r.response_avg) },
   { key: "resolution_median", label: tmr.stats.resolutionMedian, cell: (r) => hm(r.resolution_median) },
   { key: "resolution_avg", label: tmr.stats.resolutionAvg, cell: (r) => hm(r.resolution_avg) },
 ];
 
-/** The numbers, one row per member, with a totals row; headers sort. */
-export function StatsTable({ stats, onPick, picked, showTotal = true }: {
+/** The numbers, one row per member, with a totals row; headers sort.
+ * Admins also see the waits (ADR-0128). */
+export function StatsTable({ stats, onPick, picked, showTotal = true, admin = false }: {
   stats: RequestStats;
   onPick?: (row: RequestStatsRow) => void;
   picked?: string;
   showTotal?: boolean;
+  admin?: boolean;
 }) {
+  const columns = [...COLUMNS.slice(0, 5), scoreColumn(stats.min_resolved), ...COLUMNS.slice(5), ...(admin ? [pausedColumn] : [])];
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "display_name", dir: "asc" });
   const rows = sortRows(stats.rows, sort.key, sort.dir);
   const toggle = (key: SortKey) => {
@@ -85,11 +117,11 @@ export function StatsTable({ stats, onPick, picked, showTotal = true }: {
   );
   return (
     <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-      <table className="w-full min-w-[56rem] text-sm">
+      <table className="w-full min-w-[64rem] text-sm">
         <thead className="text-xs text-zinc-500 dark:text-zinc-400">
           <tr className="border-b border-zinc-200 text-right dark:border-zinc-800">
             {head("display_name", tmr.stats.member, "pl-4 text-left")}
-            {COLUMNS.map((c) => head(c.key, c.label))}
+            {columns.map((c) => head(c.key, c.label))}
           </tr>
         </thead>
         <tbody>
@@ -103,8 +135,8 @@ export function StatsTable({ stats, onPick, picked, showTotal = true }: {
                   </button>
                 ) : r.display_name}
               </th>
-              {COLUMNS.map((c) => (
-                <td key={c.key} className="px-2 py-2" title={c.key === "on_time_pct" ? tmr.stats.onTimeBreakdown(r.on_time, r.late, r.excused) : undefined}>
+              {columns.map((c) => (
+                <td key={c.key} data-col={c.key} className="px-2 py-2" title={c.title?.(r)}>
                   {c.cell(r)}
                 </td>
               ))}
@@ -115,7 +147,7 @@ export function StatsTable({ stats, onPick, picked, showTotal = true }: {
           <tfoot>
             <tr data-total className="text-right font-semibold tabular-nums">
               <th scope="row" className="py-2 pr-2 pl-4 text-left">{tmr.stats.total}</th>
-              {COLUMNS.map((c) => <td key={c.key} className="px-2 py-2">{c.cell(stats.total)}</td>)}
+              {columns.map((c) => <td key={c.key} data-col={c.key} className="px-2 py-2" title={c.title?.(stats.total)}>{c.cell(stats.total)}</td>)}
             </tr>
           </tfoot>
         )}
