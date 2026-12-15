@@ -86,4 +86,14 @@ export const tdoc = {
   letterHidePreview: "Önizlemeyi gizle",
   letterPreviewNote: "İmzasız: yazdırıp elle imzalayın",
   letterDownload: (format: string) => `Mektubu ${format} olarak indir`,
+  // Issue dialog with a validity period (ADR-0134).
+  issueTitle: (name: string) => name,
+  issueStart: "Başlangıç",
+  issueEnd: "Bitiş tarihi",
+  issueMonths: (n: number) => `${String(n)} ay`,
+  issueDuration: "Süre",
+  issueCustomerDefault: (n: number) => `Müşterinin süresi: ${String(n)} ay`,
+  issueEndAfterStart: "Bitiş tarihi başlangıçtan sonra olmalı",
+  issueSubmit: "Oluştur",
+  issueCancel: "İptal",
 } satisfies Messages["documents"];

@@ -54,6 +54,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Toplu status dəyişikliyi status adı ilə (müxtəlif növlü sətirlərdə hər biri öz "Aktiv"inə keçir): [ADR-0130](docs/adr/0130-bulk-status-by-name.md)
 - Qeydi aktiv/passiv etmək: passivlər əsas cədvəldən və avtomatikadan çıxır, "Arxiv (passiv)" filtri ilə görünür, əlaqəli qeydlər təsdiqlə birlikdə: [ADR-0131](docs/adr/0131-active-passive-items.md)
 - Hər layihədə "Silinənlər arxivi" (adminlər): kim, nə vaxt sildi, "Bərpa et" öz nömrəsi ilə: [ADR-0132](docs/adr/0132-deleted-archive-everywhere.md)
+- Hər müştərinin öz etibarnamə müddəti (1/3/6/12 ay), əl ilə vermədə təqvim, qüvvədə olarkən təkrar verilməmə, RSK xəbərdarlığı: [ADR-0134](docs/adr/0134-per-customer-document-months.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

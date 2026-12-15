@@ -219,14 +219,14 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 		if err != nil {
 			return err
 		}
-		var startOn *time.Time
+		var paidOn *time.Time
+		var anchor *time.Time
 		if p.Action.StartFrom != "" && t.ValidMonths != nil {
 			if d, ok := anchorOf(p.Trigger.DueDate, p.Trigger.Fields, p.Action.StartFrom); ok {
-				s := scheduleStart(d, *t.ValidMonths, today)
-				startOn = &s
+				anchor = &d
 			}
 		} else if p.Action.StartOn != "" {
-			if startOn, err = switchedOnDay(ctx, tx, p.WorkspaceID, p.Trigger.ID, p.Action.StartOn); err != nil {
+			if paidOn, err = switchedOnDay(ctx, tx, p.WorkspaceID, p.Trigger.ID, p.Action.StartOn); err != nil {
 				return err
 			}
 		}
@@ -245,6 +245,19 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 			if err != nil {
 				return err
 			}
+			// The schedule-anchored start (ADR-0106) counts the source's own
+			// months (ADR-0134).
+			startOn := paidOn
+			var sched *schedule
+			if anchor != nil {
+				months, _, err := sourceMonths(ctx, tx, p.WorkspaceID, t, src.fields)
+				if err != nil {
+					return err
+				}
+				s := scheduleStart(*anchor, months, today)
+				startOn = &s
+				sched = &schedule{anchor: *anchor, today: today}
+			}
 			holders := []*issueSource{nil}
 			if triggerHolder != nil {
 				holders = []*issueSource{triggerHolder}
@@ -256,7 +269,7 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 				holders = append(holders, hs...)
 			}
 			for _, h := range holders {
-				got, done, err := s.autoIssueOne(ctx, tx, p, t, src, h, period, today, startOn)
+				got, done, err := s.autoIssueOne(ctx, tx, p, t, src, h, period, today, startOn, sched)
 				if err != nil {
 					return err
 				}
@@ -316,11 +329,23 @@ func autoHolders(ctx context.Context, tx pgx.Tx, src issueSource, holderType str
 // autoIssueOne issues the document of one (source, holder) unless this
 // period's one exists, and approves it if the action says so.
 func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t DocumentTemplate, src issueSource,
-	holder *issueSource, period string, today time.Time, startOn *time.Time) (AutoIssued, bool, error) {
+	holder *issueSource, period string, today time.Time, startOn *time.Time, sched *schedule) (AutoIssued, bool, error) {
 	var holderID *uuid.UUID
 	holderKey := "-"
 	if holder != nil {
 		holderID, holderKey = &holder.id, holder.id.String()
+	}
+	if sched != nil {
+		// No new document while the holder's current one still covers the
+		// paid period (ADR-0134): a 3-month power of attorney is not
+		// reissued on each monthly payment, and no number is spent.
+		end, err := seriesEnd(ctx, tx, p.WorkspaceID, t, src.id, holderID)
+		if err != nil {
+			return AutoIssued{}, false, err
+		}
+		if end != nil && !end.Before(sched.paidUntil()) {
+			return AutoIssued{}, false, nil
+		}
 	}
 	key := strings.Join([]string{t.ID.String(), p.Trigger.ID.String(), period, src.id.String(), holderKey}, ":")
 	// The lock and the check inside it keep a retried and a running job
@@ -367,20 +392,21 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 		}
 	}
 
+	var end *time.Time
 	if startOn != nil {
 		// The action dates the document from the trigger (the payment day),
 		// not from where the series left off.
 		start = *startOn
 	} else if p.Action.Holders == HoldersTrigger && prevID == nil {
 		// A holder added mid-period gets the source's own current document
-		// period, so it ends with the customer's.
-		if s, err := sourceCurrentStart(ctx, tx, p.WorkspaceID, t, src.id, today); err != nil {
+		// period, so it ends with the customer's, whatever its length.
+		if cur, err := sourceCurrentPeriod(ctx, tx, p.WorkspaceID, t, src.id, today); err != nil {
 			return AutoIssued{}, false, err
-		} else if s != nil {
-			start = *s
+		} else if cur != nil {
+			start, end = cur.start, &cur.end
 		}
 	}
-	item, err := issueTx(ctx, tx, p.WorkspaceID, Viewer{}, t, src, holder, start, prevID)
+	item, err := issueTx(ctx, tx, p.WorkspaceID, Viewer{}, t, src, holder, start, end, prevID)
 	if err != nil {
 		return AutoIssued{}, false, err
 	}
@@ -670,10 +696,10 @@ func scheduleStart(anchor time.Time, months int, today time.Time) time.Time {
 //
 // The latest candidate wins; none: today.
 func ruleStartDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) (time.Time, error) {
-	if t.ValidMonths == nil {
-		return today, nil
+	months, ok, err := sourceMonths(ctx, q, wsID, t, src.fields)
+	if err != nil || !ok {
+		return today, err
 	}
-	months := *t.ValidMonths
 	rows, err := q.Query(ctx, `SELECT DISTINCT coalesce(a->>'match', ''), coalesce(a->>'start_on', ''), coalesce(a->>'start_from', '')
 		FROM automation_rules r, jsonb_array_elements(r.actions) a
 		WHERE r.workspace_id = $1 AND r.is_enabled AND a->>'type' = $2 AND a->>'template_id' = $3
@@ -804,9 +830,24 @@ func triggerAsHolder(ctx context.Context, tx pgx.Tx, p AutoIssueParams, t Docume
 	return parent, &h, nil
 }
 
-// sourceCurrentStart is the start of the source's own (holder-less) latest
-// live document of the template while it is still valid today; nil if none.
-func sourceCurrentStart(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, t DocumentTemplate, srcID uuid.UUID, today time.Time) (*time.Time, error) {
+// docPeriod is a document's first and last day.
+type docPeriod struct{ start, end time.Time }
+
+// schedule is a schedule-anchored issue (ADR-0106): the installment's due
+// date and the workspace's today.
+type schedule struct{ anchor, today time.Time }
+
+// paidUntil is the next due date after the paid installment: the end of
+// its one-month period (the period covering today, for an old anchor). A
+// document valid through it needs no successor yet (ADR-0134).
+func (s schedule) paidUntil() time.Time {
+	return addMonths(scheduleStart(s.anchor, 1, s.today), 1)
+}
+
+// sourceCurrentPeriod is the period of the source's own (holder-less)
+// latest live document of the template while it is still valid today; nil
+// if none.
+func sourceCurrentPeriod(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, t DocumentTemplate, srcID uuid.UUID, today time.Time) (*docPeriod, error) {
 	if t.StartField == "" || t.EndField == "" {
 		return nil, nil //nolint:nilnil // the template keeps no period
 	}
@@ -826,8 +867,8 @@ func sourceCurrentStart(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, t Docume
 	endS, _ := fields[t.EndField].(string)
 	start, err1 := time.Parse(time.DateOnly, startS)
 	end, err2 := time.Parse(time.DateOnly, endS)
-	if err1 != nil || err2 != nil || end.Before(today) {
+	if err1 != nil || err2 != nil || end.Before(today) || !end.After(start) {
 		return nil, nil //nolint:nilnil // no usable current period
 	}
-	return &start, nil
+	return &docPeriod{start: start, end: end}, nil
 }

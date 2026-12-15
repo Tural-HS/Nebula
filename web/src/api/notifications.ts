@@ -29,6 +29,8 @@ export type NotificationKind =
   | "date_reminder"
   // A document approved automatically and ready to download (ADR-0097)
   | "document_ready"
+  // A customer in the risk project still holds a document in force (ADR-0134)
+  | "document_valid"
   // Member requests (ADR-0119): a new one to its recipient; a reply or
   // "done" to its sender. These have no item.
   | "request"

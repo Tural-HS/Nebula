@@ -107,6 +107,10 @@ func RenderChat(ev store.Event, c ChatContext) string {
 		}
 		lines = append(lines, fmt.Sprintf("📄 %s%s hazırdır: %s %s, imzalı sənəd yüklənə bilər", ref, title,
 			quote(str(ev.Payload["template"])), how))
+	case store.EventDocumentValidWarning:
+		left, _ := ev.Payload["days_left"].(float64)
+		lines = append(lines, fmt.Sprintf("⚠️ %s%s: müştərinin %s sənədi hələ qüvvədədir — %s tarixinə qədər (%s). Avtomatik ləğv edilmir",
+			ref, title, quote(str(ev.Payload["template"])), escapeChat(dotDate(str(ev.Payload["until"]))), daysLeft(int(left))))
 	case store.EventItemAnniversary:
 		lines = append(lines, fmt.Sprintf("🎂 Bu gün %s%s — %s", ref, title,
 			anniversaryTail(str(ev.Payload["field_name"]), str(ev.Payload["date"]), str(ev.Payload["on"]))))

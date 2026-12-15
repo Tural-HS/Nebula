@@ -15,6 +15,7 @@ export const tn = {
   anniversary: "🎂 Bu gün ad günüdür",
   dateReminder: "⏳ Xatırlatma",
   documentReady: "📄 Sənəd hazırdır (imzalı)",
+  documentValid: "⚠️ Etibarnamə hələ qüvvədədir",
   open: "Aç",
   soundOn: "Bildiriş səsi: açıq",
   soundOff: "Bildiriş səsi: bağlı",

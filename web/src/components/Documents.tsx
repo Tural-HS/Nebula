@@ -11,13 +11,14 @@ import { downloadAttachment } from "../api/attachments";
 import { ApiError, retryRateLimited } from "../api/client";
 import {
   documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
-  type DocumentFormat, type DocumentRef, type DocumentSource, type HolderOption, type IssuedResponse,
+  type DocumentFormat, type DocumentRef, type DocumentSource, type HolderOption, type IssuableTemplate, type IssuedResponse,
 } from "../api/documents";
 import { useFields, useItem, useItemTypes, useUpdateItem } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { missingText, paperDate } from "../lib/documents";
 import { CreateItemDialog } from "../pages/CreateItemDialog";
+import { IssueDialog } from "./IssueDialog";
 import { Button, ErrorState, Select, StatusBadge } from "./ui";
 import { useConfirm } from "./confirm-context";
 import { useToast } from "./toast-context";
@@ -274,6 +275,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
   const toast = useToast();
   const after = useAfterIssue(ws);
   const [holder, setHolder] = useState("");
+  // The template whose issue dialog is open (a template with a period, ADR-0134).
+  const [dialog, setDialog] = useState<IssuableTemplate | null>(null);
   if (!info.data) return null;
   const { templates } = info.data;
   const holders = info.data.holders.filter((h) => h.status.category !== "canceled");
@@ -302,6 +305,11 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
               variant="primary"
               disabled={m.issue.isPending}
               onClick={() => {
+                if (t.start) {
+                  m.issue.reset();
+                  setDialog(t);
+                  return;
+                }
                 m.issue.mutate(
                   { template_id: t.id, holder: holder && t.holder_type_key ? Number(holder) : null },
                   { onSuccess: (res) => { after(res, tdoc.created(res.item.key)); }, onError: (err) => { toast("error", errorText(err)); } },
@@ -312,6 +320,16 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             </Button>
           ))}
         </div>
+      )}
+      {dialog && (
+        <IssueDialog template={dialog} open pending={m.issue.isPending} error={m.issue.error}
+          onClose={() => { setDialog(null); }}
+          onIssue={(end) => {
+            m.issue.mutate(
+              { template_id: dialog.id, holder: holder && dialog.holder_type_key ? Number(holder) : null, end },
+              { onSuccess: (res) => { setDialog(null); after(res, tdoc.created(res.item.key)); } },
+            );
+          }} />
       )}
     </div>
   );

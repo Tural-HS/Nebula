@@ -283,6 +283,8 @@ export interface Comment {
   mentions: string[];
   edited: boolean;
   deleted: boolean;
+  /** Written by Nebula itself, e.g. a document warning (ADR-0134); absent before v0.4.110. */
+  system?: boolean;
   created_at: string;
   updated_at: string;
 }

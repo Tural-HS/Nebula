@@ -42,6 +42,10 @@ const (
 	// ADR-0097: a document was approved automatically and is ready; to
 	// every member (not guests) who can see the document's project.
 	NotifyDocumentReady = "document_ready"
+	// ADR-0134: a customer in the risk project still holds a document in
+	// force; to every member (not guests) who can see the warned item's
+	// project.
+	NotifyDocumentValid = "document_valid"
 )
 
 const (
@@ -91,7 +95,8 @@ func notifiable(e Event) bool {
 	switch e.Action {
 	case TriggerItemCreated, TriggerItemOverdue, "comment.created", "comment.updated", "link.added",
 		EventApprovalRequested, EventApprovalApplied, EventApprovalRejected, EventApprovalCanceled,
-		EventApprovalOverdue, EventApprovalInvalidated, EventSLAAtRisk, EventSLABreached, EventItemAnniversary, EventDateReminder, EventDocumentReady:
+		EventApprovalOverdue, EventApprovalInvalidated, EventSLAAtRisk, EventSLABreached, EventItemAnniversary, EventDateReminder, EventDocumentReady,
+		EventDocumentValidWarning:
 		return true
 	case TriggerItemUpdated:
 		changes, _ := e.Payload["changes"].(map[string]any)
@@ -294,7 +299,11 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 			for i := range viewers {
 				add(&viewers[i], NotifyDateReminder)
 			}
-		case EventDocumentReady:
+		case EventDocumentReady, EventDocumentValidWarning:
+			kind := NotifyDocumentReady
+			if e.Action == EventDocumentValidWarning {
+				kind = NotifyDocumentValid
+			}
 			rows, err := tx.Query(ctx, `SELECT m.user_id FROM workspace_members m
 				JOIN projects p ON p.id = $2 AND p.workspace_id = m.workspace_id
 				WHERE m.workspace_id = $1 AND m.role <> 'guest'
@@ -308,7 +317,7 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 				return err
 			}
 			for i := range viewers {
-				add(&viewers[i], NotifyDocumentReady)
+				add(&viewers[i], kind)
 			}
 		case EventApprovalRequested:
 			if err := addApprovers(ctx, tx, e, projectID, NotifyApprovalRequested, false, add); err != nil {

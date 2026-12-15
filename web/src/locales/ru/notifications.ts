@@ -22,6 +22,7 @@ export const tn = {
   anniversary: "🎂 Сегодня день рождения",
   dateReminder: "⏳ Напоминание",
   documentReady: "📄 Документ готов (с подписью)",
+  documentValid: "⚠️ Документ ещё действует",
   open: "Открыть",
   soundOn: "Звук уведомлений: вкл.",
   soundOff: "Звук уведомлений: выкл.",

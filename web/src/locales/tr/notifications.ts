@@ -17,6 +17,7 @@ export const tn = {
   anniversary: "🎂 Bugün doğum günü",
   dateReminder: "⏳ Hatırlatma",
   documentReady: "📄 Belge hazır (imzalı)",
+  documentValid: "⚠️ Belge hâlâ geçerli",
   open: "Aç",
   soundOn: "Bildirim sesi: açık",
   soundOff: "Bildirim sesi: kapalı",

@@ -47,6 +47,8 @@ export function notificationLead(n: Pick<AppNotification, "kind" | "actor_name">
       return tn.dateReminder;
     case "document_ready":
       return tn.documentReady;
+    case "document_valid":
+      return tn.documentValid;
     case "request":
       return tmr.notify.request(actor);
     case "request_replied":

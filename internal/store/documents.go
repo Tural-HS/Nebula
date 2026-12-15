@@ -57,17 +57,21 @@ const (
 
 // DocumentTemplate is a template and how it issues documents.
 type DocumentTemplate struct {
-	ID               uuid.UUID   `json:"id"`
-	Name             string      `json:"name"`
-	ProjectKey       string      `json:"project"`
-	SourceProjectKey *string     `json:"source_project"`
-	TypeKey          string      `json:"type_key"`
-	CopyFields       []string    `json:"copy_fields"`
-	HolderTypeKey    string      `json:"holder_type_key"`
-	HolderFields     []string    `json:"holder_fields"`
-	StartField       string      `json:"start_field"`
-	EndField         string      `json:"end_field"`
-	ValidMonths      *int        `json:"valid_months"`
+	ID               uuid.UUID `json:"id"`
+	Name             string    `json:"name"`
+	ProjectKey       string    `json:"project"`
+	SourceProjectKey *string   `json:"source_project"`
+	TypeKey          string    `json:"type_key"`
+	CopyFields       []string  `json:"copy_fields"`
+	HolderTypeKey    string    `json:"holder_type_key"`
+	HolderFields     []string  `json:"holder_fields"`
+	StartField       string    `json:"start_field"`
+	EndField         string    `json:"end_field"`
+	ValidMonths      *int      `json:"valid_months"`
+	// MonthsField: a number or select field of the source item that sets
+	// each document's validity in months (ADR-0134); "" = ValidMonths for
+	// everyone. ValidMonths stays the fallback when the item has no value.
+	MonthsField      string      `json:"months_field"`
 	SignedStatusIDs  []uuid.UUID `json:"signed_status_ids"`
 	UploadedStatusID *uuid.UUID  `json:"uploaded_status_id"`
 	// OutputName names rendered documents, with placeholders; "" keeps the
@@ -111,7 +115,7 @@ type DocumentTemplate struct {
 func (t DocumentTemplate) input() DocumentTemplateInput {
 	in := DocumentTemplateInput{Name: t.Name, Project: t.ProjectKey, TypeKey: t.TypeKey, CopyFields: t.CopyFields,
 		HolderTypeKey: t.HolderTypeKey, HolderFields: t.HolderFields, StartField: t.StartField, EndField: t.EndField,
-		ValidMonths: t.ValidMonths, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID, OutputName: t.OutputName,
+		ValidMonths: t.ValidMonths, MonthsField: t.MonthsField, SignedStatusIDs: t.SignedStatusIDs, UploadedStatusID: t.UploadedStatusID, OutputName: t.OutputName,
 		AutoApprove: t.AutoApprove, DirectSign: t.DirectSign, NumberPrefix: t.NumberPrefix, Register: t.Register, Letter: t.Letter}
 	if t.SourceProjectKey != nil {
 		in.SourceProject = *t.SourceProjectKey
@@ -124,16 +128,19 @@ func (t DocumentTemplate) StorageKey() string { return t.storageKey }
 
 // DocumentTemplateInput configures a template. Projects are given by key.
 type DocumentTemplateInput struct {
-	Name            string      `json:"name"`
-	Project         string      `json:"project"`
-	SourceProject   string      `json:"source_project"`
-	TypeKey         string      `json:"type_key"`
-	CopyFields      []string    `json:"copy_fields"`
-	HolderTypeKey   string      `json:"holder_type_key"`
-	HolderFields    []string    `json:"holder_fields"`
-	StartField      string      `json:"start_field"`
-	EndField        string      `json:"end_field"`
-	ValidMonths     *int        `json:"valid_months"`
+	Name          string   `json:"name"`
+	Project       string   `json:"project"`
+	SourceProject string   `json:"source_project"`
+	TypeKey       string   `json:"type_key"`
+	CopyFields    []string `json:"copy_fields"`
+	HolderTypeKey string   `json:"holder_type_key"`
+	HolderFields  []string `json:"holder_fields"`
+	StartField    string   `json:"start_field"`
+	EndField      string   `json:"end_field"`
+	ValidMonths   *int     `json:"valid_months"`
+	// MonthsField: the source's months field (ADR-0134); "" = none. Needs
+	// valid_months (the fallback).
+	MonthsField     string      `json:"months_field"`
 	SignedStatusIDs []uuid.UUID `json:"signed_status_ids"`
 	// UploadedStatusID: where the item goes when its signed PDF is uploaded.
 	UploadedStatusID *uuid.UUID `json:"uploaded_status_id"`
@@ -168,7 +175,7 @@ type DocumentTemplateFile struct {
 }
 
 const templateSelect = `SELECT t.id, t.name, p.key, sp.key, t.type_key, t.copy_fields, t.holder_type_key, t.holder_fields,
-	t.start_field, t.end_field, t.valid_months, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.auto_approve, t.auto_approved_by, t.direct_sign, t.direct_sign_by, t.number_prefix, t.next_number, t.file_name, t.size_bytes, t.sha256, t.placeholders,
+	t.start_field, t.end_field, t.valid_months, t.months_field, t.signed_status_ids, t.uploaded_status_id, t.output_name, t.auto_approve, t.auto_approved_by, t.direct_sign, t.direct_sign_by, t.number_prefix, t.next_number, t.file_name, t.size_bytes, t.sha256, t.placeholders,
 	t.signatures, t.archived_at IS NOT NULL, t.created_at, t.updated_at, t.register, t.letter, t.project_id, t.source_project_id, t.storage_key, t.workspace_id
 	FROM document_templates t
 	JOIN projects p ON p.id = t.project_id
@@ -178,7 +185,7 @@ func scanTemplate(row pgx.Row) (DocumentTemplate, error) {
 	var t DocumentTemplate
 	var sum []byte
 	err := row.Scan(&t.ID, &t.Name, &t.ProjectKey, &t.SourceProjectKey, &t.TypeKey, &t.CopyFields, &t.HolderTypeKey,
-		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.AutoApprove, &t.AutoApprovedBy, &t.DirectSign, &t.DirectSignBy, &t.NumberPrefix, &t.NextNumber, &t.FileName, &t.SizeBytes, &sum,
+		&t.HolderFields, &t.StartField, &t.EndField, &t.ValidMonths, &t.MonthsField, &t.SignedStatusIDs, &t.UploadedStatusID, &t.OutputName, &t.AutoApprove, &t.AutoApprovedBy, &t.DirectSign, &t.DirectSignBy, &t.NumberPrefix, &t.NextNumber, &t.FileName, &t.SizeBytes, &sum,
 		&t.Placeholders, &t.Signatures, &t.Archived, &t.CreatedAt, &t.UpdatedAt, &t.Register, &t.Letter, &t.projectID, &t.sourceID, &t.storageKey, &t.workspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
@@ -354,12 +361,18 @@ func validateTemplateConfig(ctx context.Context, q querier, wsID uuid.UUID, in D
 	if (in.StartField == "") != (in.EndField == "") || (in.EndField == "") != (in.ValidMonths == nil) {
 		return c, invalid("valid_months", "start_field, end_field and valid_months go together")
 	}
+	if in.ValidMonths == nil && strings.TrimSpace(in.MonthsField) != "" {
+		return c, invalid("months_field", "needs valid_months, the period of a source without a value")
+	}
 	if in.ValidMonths != nil {
 		if *in.ValidMonths < 1 || *in.ValidMonths > 120 {
 			return c, invalid("valid_months", "must be 1 to 120")
 		}
 		if in.StartField == in.EndField {
 			return c, invalid("end_field", "must differ from start_field")
+		}
+		if in.MonthsField, err = validateMonthsField(ctx, q, wsID, in.MonthsField); err != nil {
+			return c, err
 		}
 		for name, k := range map[string]string{"start_field": in.StartField, "end_field": in.EndField} {
 			if c.typeFields[k] != FieldDate {
@@ -611,7 +624,7 @@ func templatePayload(c templateConfig, f *DocumentTemplateFile) map[string]any {
 	p := map[string]any{"name": c.name, "project": c.in.Project, "source_project": c.in.SourceProject,
 		"type_key": c.in.TypeKey, "copy_fields": c.in.CopyFields, "holder_type_key": c.in.HolderTypeKey,
 		"holder_fields": c.in.HolderFields, "start_field": c.in.StartField, "end_field": c.in.EndField,
-		"valid_months": c.in.ValidMonths, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID,
+		"valid_months": c.in.ValidMonths, "months_field": c.in.MonthsField, "signed_status_ids": c.signedStatusesSorted, "uploaded_status_id": c.in.UploadedStatusID,
 		"output_name": c.in.OutputName, "auto_approve": c.in.AutoApprove, "direct_sign": c.in.DirectSign, "number_prefix": c.in.NumberPrefix,
 		"register": c.in.Register, "letter": c.in.Letter}
 	if f != nil {
@@ -654,12 +667,12 @@ func (s *Store) CreateDocumentTemplate(ctx context.Context, wsID, actorID uuid.U
 		if _, err := tx.Exec(ctx, `INSERT INTO document_templates (id, workspace_id, project_id, source_project_id, name, type_key,
 				copy_fields, holder_type_key, holder_fields, start_field, end_field, valid_months, signed_status_ids, file_name,
 				storage_key, size_bytes, sha256, placeholders, signatures, created_by, updated_by, uploaded_status_id, output_name,
-				auto_approve, auto_approved_by, number_prefix, direct_sign, direct_sign_by, register, letter)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)`,
+				auto_approve, auto_approved_by, number_prefix, direct_sign, direct_sign_by, register, letter, months_field)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)`,
 			id, wsID, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
 			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, name, f.StorageKey, f.Size, f.SHA256,
 			placeholders, f.Signatures, actorID, c.in.UploadedStatusID, c.in.OutputName, c.in.AutoApprove, autoApprover(false, nil, c.in.AutoApprove, actorID),
-			c.in.NumberPrefix, c.in.DirectSign, autoApprover(false, nil, c.in.DirectSign, actorID), c.in.Register, c.in.Letter); err != nil {
+			c.in.NumberPrefix, c.in.DirectSign, autoApprover(false, nil, c.in.DirectSign, actorID), c.in.Register, c.in.Letter, c.in.MonthsField); err != nil {
 			return err
 		}
 		// The blob now belongs to a row: it must not be purged.
@@ -716,11 +729,11 @@ func (s *Store) UpdateDocumentTemplate(ctx context.Context, wsID, actorID, id uu
 				copy_fields = $6, holder_type_key = $7, holder_fields = $8, start_field = $9, end_field = $10, valid_months = $11,
 				signed_status_ids = $12, updated_by = $13, uploaded_status_id = $14, output_name = $15,
 				auto_approve = $16, auto_approved_by = $17, number_prefix = $18, direct_sign = $19, direct_sign_by = $20,
-				register = $21, letter = $22, updated_at = now() WHERE id = $1`,
+				register = $21, letter = $22, months_field = $23, updated_at = now() WHERE id = $1`,
 			id, c.projectID, c.sourceID, c.name, c.in.TypeKey, c.in.CopyFields, c.in.HolderTypeKey, c.in.HolderFields,
 			c.in.StartField, c.in.EndField, c.in.ValidMonths, c.signedStatusesSorted, actorID, c.in.UploadedStatusID, c.in.OutputName,
 			c.in.AutoApprove, autoApprover(cur.AutoApprove, cur.AutoApprovedBy, c.in.AutoApprove, actorID), c.in.NumberPrefix,
-			c.in.DirectSign, autoApprover(cur.DirectSign, cur.DirectSignBy, c.in.DirectSign, actorID), c.in.Register, c.in.Letter); err != nil {
+			c.in.DirectSign, autoApprover(cur.DirectSign, cur.DirectSignBy, c.in.DirectSign, actorID), c.in.Register, c.in.Letter, c.in.MonthsField); err != nil {
 			return err
 		}
 		if err := appendEvent(ctx, tx, wsID, actorID, "document_template", id, "document_template.updated", templatePayload(c, nil)); err != nil {
@@ -835,7 +848,28 @@ type IssueDocumentParams struct {
 	// Holder is the number of a subtask of the source item whose type is the
 	// template's holder type; nil: the source item itself holds it.
 	Holder *int64
-	Actor  Viewer
+	// End is the last day the person chose in the issue dialog (ADR-0134);
+	// nil: the source's months. Only for a template with a period.
+	End   *time.Time
+	Actor Viewer
+}
+
+// chosenEnd checks the end date a person chose for a document starting on
+// start: after start and at most maxValidMonths months later.
+func chosenEnd(t DocumentTemplate, start time.Time, end *time.Time) (*time.Time, error) {
+	if end == nil {
+		return nil, nil //nolint:nilnil // the source's months decide
+	}
+	if t.ValidMonths == nil {
+		return nil, invalid("end", "the template keeps no validity period")
+	}
+	if !end.After(start) {
+		return nil, invalid("end", "must be after the start date %s", start.Format("02.01.2006"))
+	}
+	if end.After(addMonths(start, maxValidMonths)) {
+		return nil, invalid("end", "must be at most %d months after the start date", maxValidMonths)
+	}
+	return end, nil
 }
 
 type issueSource struct {
@@ -893,8 +927,10 @@ func liveTemplate(ctx context.Context, q querier, wsID, id uuid.UUID) (DocumentT
 }
 
 // issueTx creates the document item, links it to the source and records it.
+// A template with a period runs it from start to end, or, with end nil, for
+// the source's months (ADR-0134).
 func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t DocumentTemplate, src issueSource,
-	holder *issueSource, start time.Time, renewedFrom *uuid.UUID) (Item, error) {
+	holder *issueSource, start time.Time, end *time.Time, renewedFrom *uuid.UUID) (Item, error) {
 	if t.Letter != nil {
 		// A letterhead issues nothing: its letters are items of its project.
 		return Item{}, invalid("template_id", "template %q is a letter blank, not a document template", t.Name)
@@ -941,8 +977,17 @@ func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t Doc
 		title, holderID = holder.title, &holder.id
 	}
 	if t.ValidMonths != nil {
+		until := end
+		if until == nil {
+			months, _, err := sourceMonths(ctx, tx, wsID, t, src.fields)
+			if err != nil {
+				return Item{}, err
+			}
+			d := addMonths(start, months)
+			until = &d
+		}
 		values[t.StartField] = jsonString(start.Format(time.DateOnly))
-		values[t.EndField] = jsonString(addMonths(start, *t.ValidMonths).Format(time.DateOnly))
+		values[t.EndField] = jsonString(until.Format(time.DateOnly))
 	}
 	item, err := createItemTx(ctx, tx, CreateItemParams{
 		WorkspaceID: wsID, ProjectID: t.projectID, ActorID: actor.UserID, Title: title, TypeKey: t.TypeKey, Fields: values,
@@ -1041,7 +1086,11 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 		if err != nil {
 			return err
 		}
-		if item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, start, nil); err != nil {
+		end, err := chosenEnd(t, start, p.End)
+		if err != nil {
+			return err
+		}
+		if item, err = issueTx(ctx, tx, p.WorkspaceID, p.Actor, t, src, holder, start, end, nil); err != nil {
 			return err
 		}
 		return templateAutoApprove(ctx, tx, p.WorkspaceID, p.Actor.UserID, t, &item)
@@ -1128,7 +1177,7 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 				}
 			}
 		}
-		if item, err = issueTx(ctx, tx, wsID, actor, t, src, holder, start, &oldID); err != nil {
+		if item, err = issueTx(ctx, tx, wsID, actor, t, src, holder, start, nil, &oldID); err != nil {
 			return err
 		}
 		return templateAutoApprove(ctx, tx, wsID, actor.UserID, t, &item)
@@ -1564,6 +1613,11 @@ type IssuableTemplate struct {
 	// add-holder form asks for (with the type's required ones); a copied
 	// field the documents do not show (a driver's phone) is not asked.
 	HolderFormFields []string `json:"holder_form_fields"`
+	// Start is the first day a document issued now gets and Months the
+	// source's validity (ADR-0134), for the issue dialog's calendar; nil
+	// when the template keeps no period.
+	Start  *string `json:"start"`
+	Months *int    `json:"months"`
 }
 
 // printedHolderFields is the part of a template's holder fields that its
@@ -1809,6 +1863,9 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 			return err
 		}
 		info.Templates = nonNilSlice(info.Templates)
+		if err := issuePeriods(ctx, tx, wsID, itemID, fields, info.Templates); err != nil {
+			return err
+		}
 		var holderTypes []string
 		for _, it := range info.Templates {
 			if it.HolderTypeKey != "" && !slices.Contains(holderTypes, it.HolderTypeKey) {
@@ -1908,4 +1965,40 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		return nil
 	})
 	return info, err
+}
+
+// issuePeriods fills the start and months of the templates that keep a
+// period, as IssueDocument would date a document of the item now.
+func issuePeriods(ctx context.Context, tx pgx.Tx, wsID, itemID uuid.UUID, fields json.RawMessage, ts []IssuableTemplate) error {
+	if len(ts) == 0 {
+		return nil
+	}
+	src := issueSource{id: itemID}
+	if err := json.Unmarshal(fields, &src.fields); err != nil {
+		return err
+	}
+	today, err := workspaceToday(ctx, tx, wsID)
+	if err != nil {
+		return err
+	}
+	for i := range ts {
+		t, err := liveTemplate(ctx, tx, wsID, ts[i].ID)
+		if err != nil {
+			return err
+		}
+		months, ok, err := sourceMonths(ctx, tx, wsID, t, src.fields)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		start, err := ruleStartDay(ctx, tx, wsID, t, src, today)
+		if err != nil {
+			return err
+		}
+		day := start.Format(time.DateOnly)
+		ts[i].Start, ts[i].Months = &day, &months
+	}
+	return nil
 }

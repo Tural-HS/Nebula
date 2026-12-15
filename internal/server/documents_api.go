@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -464,13 +465,24 @@ func (a *api) issueDocument(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		TemplateID uuid.UUID `json:"template_id"`
 		Holder     *int64    `json:"holder"`
+		// End: the last day chosen in the issue dialog (ADR-0134).
+		End *string `json:"end"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
+	var end *time.Time
+	if body.End != nil && *body.End != "" {
+		d, err := time.Parse(time.DateOnly, *body.End)
+		if err != nil {
+			a.fail(w, r, &store.ValidationError{Field: "end", Message: "must be a date (YYYY-MM-DD)"})
+			return
+		}
+		end = &d
+	}
 	item, err := a.store.IssueDocument(r.Context(), store.IssueDocumentParams{
 		WorkspaceID: workspaceFrom(r).ID, SourceProjectID: projectFrom(r).ID, Number: n,
-		TemplateID: body.TemplateID, Holder: body.Holder, Actor: viewer(r),
+		TemplateID: body.TemplateID, Holder: body.Holder, End: end, Actor: viewer(r),
 	})
 	if err != nil {
 		a.fail(w, r, err)
