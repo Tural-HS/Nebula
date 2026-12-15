@@ -40,7 +40,8 @@ export function filterChips(
   if (s.blocked) out.push({ key: "blocked", label: tlg.blockedChip, clear: { blocked: false } });
   if (s.sla) out.push({ key: "sla", label: s.sla === "breached" ? tlg.queue.sla_breached : tlg.queue.sla_at_risk, clear: { sla: "" } });
   if (s.status.length > 0) {
-    const names = s.status.map((id) => statuses.find((x) => x.id === id)?.name ?? "…").join(", ");
+    // Statuses of several item types can share a name: list it once.
+    const names = [...new Set(s.status.map((id) => statuses.find((x) => x.id === id)?.name ?? "…"))].join(", ");
     out.push({ key: "status", label: tlg.statuses(names), clear: { status: [] } });
   }
   for (const [k, v] of Object.entries(s.fields)) {

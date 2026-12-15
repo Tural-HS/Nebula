@@ -12,6 +12,12 @@ export const MAX_BULK = 500;
 
 export interface BulkChange {
   status_id?: string;
+  /**
+   * Each item's own new status (item number → status id): item types have
+   * their own workflows, so a status chosen by name maps to a different id
+   * per type. Sent as items[].status_id; excludes status_id.
+   */
+  statusByItem?: ReadonlyMap<number, string>;
   assignee_id?: string | null;
   due_date?: string | null;
   fields?: Record<string, FieldValue>;
@@ -73,7 +79,12 @@ export async function postBulk(ws: string, project: string, targets: readonly Pi
     if (!res.ok) errorBody = await res.clone().json().catch(() => null);
     return res;
   };
-  const body = { items: targets.map((t) => ({ number: t.number, version: t.version })), ...change };
+  const { statusByItem, ...rest } = change;
+  const items = targets.map((t) => {
+    const statusId = statusByItem?.get(t.number);
+    return statusId === undefined ? { number: t.number, version: t.version } : { number: t.number, version: t.version, status_id: statusId };
+  });
+  const body = { items, ...rest };
   try {
     return await api<BulkResult>("POST", path`/workspaces/${ws}/projects/${project}/items/bulk`, body, capture);
   } catch (err) {

@@ -12,7 +12,7 @@ export interface UndoStep {
 
 /** The previous value the change replaced on one item, or undefined when it is not undoable. */
 function previous(change: BulkChange, it: Item): { key: string; change: BulkChange } | undefined {
-  if (change.status_id !== undefined) return { key: it.status.id, change: { status_id: it.status.id } };
+  if (change.status_id !== undefined || change.statusByItem !== undefined) return { key: it.status.id, change: { status_id: it.status.id } };
   if (change.assignee_id !== undefined) return { key: String(it.assignee_id), change: { assignee_id: it.assignee_id } };
   if (change.due_date !== undefined) return { key: String(it.due_date), change: { due_date: it.due_date } };
   const fields = change.fields ? Object.keys(change.fields) : [];

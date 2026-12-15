@@ -4,7 +4,7 @@ import { useState } from "react";
 import { BulkFailedError, bulkItemText, postBulk, useBulkItems, type BulkChange, type BulkItemError } from "../api/bulk";
 import { api, ApiError, path } from "../api/client";
 import { keys } from "../api/hooks";
-import type { FieldDefinition, FieldValue, Item, Member, Status } from "../api/types";
+import type { FieldDefinition, FieldValue, Item, ItemType, Member, Status } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { Button, Dialog, Input, Select } from "../components/ui";
 import { t } from "../i18n";
@@ -13,6 +13,7 @@ import { undoPlan } from "../lib/bulkUndo";
 import { errorText } from "../lib/errors";
 import { removeEach, type RemoveFailure } from "../lib/strictRemove";
 import { parseDraft } from "../lib/inline";
+import { commonStatusNames, statusByName } from "../lib/statusNames";
 
 // ---------------------------------------------------------------------------
 // Bulk toolbar (ADR-0023): one change for every selected row. The server
@@ -22,7 +23,7 @@ import { parseDraft } from "../lib/inline";
 
 const BULK_FIELD_TYPES = new Set<FieldDefinition["type"]>(["select", "user", "number", "text", "date", "url", "email", "boolean"]);
 
-export function BulkBar({ ws, project, projectKey, selected, statuses, assignable, fields, isAdmin, strict = false, strictRemove, onClear }: {
+export function BulkBar({ ws, project, projectKey, selected, types, assignable, fields, isAdmin, strict = false, strictRemove, onClear }: {
   /** A strict project never deletes (ADR-0110). */
   strict?: boolean;
   /**
@@ -35,7 +36,8 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
   project: string;
   projectKey: string;
   selected: Item[];
-  statuses: Status[];
+  /** The workspace's item types: each selected item takes its own type's status (by name). */
+  types: readonly ItemType[];
   assignable: Member[];
   fields: ReadonlyMap<string, FieldDefinition>;
   isAdmin: boolean;
@@ -54,6 +56,11 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
   const [removeFailed, setRemoveFailed] = useState<{ failed: RemoveFailure[]; removed: number } | null>(null);
   const editable = [...fields.values()].filter((f) => !f.archived && f.next_number == null && BULK_FIELD_TYPES.has(f.type));
   const def = fields.get(fieldKey);
+  const statusNames = commonStatusNames(types, selected);
+  const setStatus = (name: string) => {
+    const byItem = statusByName(types, selected, name);
+    if (byItem) run({ statusByItem: byItem });
+  };
 
   const run = (change: BulkChange) => {
     if (selected.length === 0) return;
@@ -144,12 +151,13 @@ export function BulkBar({ ws, project, projectKey, selected, statuses, assignabl
       <Select
         aria-label={tc.setStatus}
         value=""
-        disabled={busy}
+        disabled={busy || statusNames.length === 0}
+        title={statusNames.length === 0 ? tc.noCommonStatus : undefined}
         className="max-w-48"
-        onChange={(e) => { if (e.target.value) run({ status_id: e.target.value }); }}
+        onChange={(e) => { if (e.target.value) setStatus(e.target.value); }}
       >
-        <option value="">{tc.setStatus}</option>
-        {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        <option value="">{statusNames.length === 0 ? tc.noCommonStatus : tc.setStatus}</option>
+        {statusNames.map((name) => <option key={name} value={name}>{name}</option>)}
       </Select>
       <Select
         aria-label={tc.setAssignee}
