@@ -52,17 +52,39 @@ type MemberRequestItem struct {
 
 // MemberRequest is one request as its sender or recipient sees it.
 type MemberRequest struct {
-	ID            uuid.UUID          `json:"id"`
-	WorkspaceSlug string             `json:"workspace_slug"`
-	WorkspaceName string             `json:"workspace_name"`
-	Sender        CommentAuthor      `json:"sender"`
-	Recipient     CommentAuthor      `json:"recipient"`
-	Body          string             `json:"body"`
-	Status        string             `json:"status"`
-	Reply         *string            `json:"reply"`
-	RepliedAt     *time.Time         `json:"replied_at"`
-	DoneAt        *time.Time         `json:"done_at"`
-	Item          *MemberRequestItem `json:"item"`
+	ID            uuid.UUID `json:"id"`
+	WorkspaceSlug string    `json:"workspace_slug"`
+	WorkspaceName string    `json:"workspace_name"`
+	// Timezone of the workspace: times are shown in it (ADR-0126).
+	Timezone  string             `json:"timezone"`
+	Sender    CommentAuthor      `json:"sender"`
+	Recipient CommentAuthor      `json:"recipient"`
+	Body      string             `json:"body"`
+	Status    string             `json:"status"`
+	Reply     *string            `json:"reply"`
+	RepliedAt *time.Time         `json:"replied_at"`
+	DoneAt    *time.Time         `json:"done_at"`
+	Item      *MemberRequestItem `json:"item"`
+	// Tracking (ADR-0126). Tracked is false for requests sent before it:
+	// they have no deadline and are never scored.
+	Kind           string     `json:"kind"`
+	Tracked        bool       `json:"tracked"`
+	DueAt          *time.Time `json:"due_at"`
+	EffectiveDueAt *time.Time `json:"effective_due_at"`
+	ProposedDueAt  *time.Time `json:"proposed_due_at"`
+	FirstSeenAt    *time.Time `json:"first_seen_at"`
+	AcceptedAt     *time.Time `json:"accepted_at"`
+	ConfirmedAt    *time.Time `json:"confirmed_at"`
+	WaitingSince   *time.Time `json:"waiting_since"`
+	ReopenCount    int        `json:"reopen_count"`
+	// Overdue: open (not waiting) and past its effective deadline now.
+	Overdue     bool    `json:"overdue"`
+	LateMinutes *int    `json:"late_minutes"`
+	LateReason  *string `json:"late_reason"`
+	Excused     bool    `json:"excused"`
+	// Steps and Pauses: only when one request is read.
+	Steps  []RequestStep  `json:"steps,omitempty"`
+	Pauses []RequestPause `json:"pauses,omitempty"`
 	// Box is the viewer's side: "inbox" (sent to them) or "sent".
 	Box string `json:"box"`
 	// Unseen: for the recipient, not opened yet; for the sender, a reply or
@@ -77,18 +99,25 @@ type NewMemberRequest struct {
 	RecipientID uuid.UUID
 	Body        string
 	ItemKey     string // optional, e.g. "MAH-31"
+	Kind        string // RequestUrgent or RequestNormal (default)
+	// DueAt: the sender's deadline; nil takes the kind's default.
+	DueAt *time.Time
 }
 
 // memberRequestSelect reads requests for viewer $1. The item is joined only
 // when the viewer can see its project (ADR-0013).
-const memberRequestSelect = `SELECT r.id, w.slug, w.name, r.sender_id, su.display_name, r.recipient_id, ru.display_name,
+const memberRequestSelect = `SELECT r.id, w.slug, w.name, w.timezone, r.sender_id, su.display_name, r.recipient_id, ru.display_name,
 	r.body, r.status, r.reply, r.replied_at, r.done_at,
 	p.key, i.number, i.title,
 	CASE WHEN r.recipient_id = $1 THEN 'inbox' ELSE 'sent' END,
 	CASE WHEN r.recipient_id = $1 THEN r.recipient_seen_at IS NULL
 	     ELSE (r.replied_at IS NOT NULL OR r.done_at IS NOT NULL)
 	          AND (r.sender_seen_at IS NULL OR r.sender_seen_at < greatest(r.replied_at, r.done_at)) END,
-	r.created_at, r.updated_at
+	r.created_at, r.updated_at,
+	r.kind, r.tracked, r.due_at, r.effective_due_at, r.proposed_due_at, r.first_seen_at, r.accepted_at, r.confirmed_at,
+	(SELECT pz.started_at FROM member_request_pauses pz WHERE pz.request_id = r.id AND pz.ended_at IS NULL),
+	r.reopen_count, r.tracked AND r.status IN ('open', 'accepted') AND r.effective_due_at <= now(),
+	r.late_minutes, r.late_reason, r.excused_at IS NOT NULL
 	FROM member_requests r
 	JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
 	JOIN users su ON su.id = r.sender_id
@@ -102,9 +131,11 @@ func scanMemberRequest(row pgx.Row) (MemberRequest, error) {
 	var m MemberRequest
 	var pkey, title *string
 	var number *int64
-	err := row.Scan(&m.ID, &m.WorkspaceSlug, &m.WorkspaceName, &m.Sender.ID, &m.Sender.DisplayName,
+	err := row.Scan(&m.ID, &m.WorkspaceSlug, &m.WorkspaceName, &m.Timezone, &m.Sender.ID, &m.Sender.DisplayName,
 		&m.Recipient.ID, &m.Recipient.DisplayName, &m.Body, &m.Status, &m.Reply, &m.RepliedAt, &m.DoneAt,
-		&pkey, &number, &title, &m.Box, &m.Unseen, &m.CreatedAt, &m.UpdatedAt)
+		&pkey, &number, &title, &m.Box, &m.Unseen, &m.CreatedAt, &m.UpdatedAt,
+		&m.Kind, &m.Tracked, &m.DueAt, &m.EffectiveDueAt, &m.ProposedDueAt, &m.FirstSeenAt, &m.AcceptedAt, &m.ConfirmedAt,
+		&m.WaitingSince, &m.ReopenCount, &m.Overdue, &m.LateMinutes, &m.LateReason, &m.Excused)
 	if err != nil {
 		return m, err
 	}
@@ -126,9 +157,19 @@ func getMemberRequest(ctx context.Context, q querier, userID, id uuid.UUID) (Mem
 	return m, err
 }
 
-// GetMemberRequest returns a request to its sender or recipient.
+// GetMemberRequest returns a request to its sender or recipient, with its
+// timeline and pauses.
 func (s *Store) GetMemberRequest(ctx context.Context, userID, id uuid.UUID) (MemberRequest, error) {
-	return getMemberRequest(ctx, s.pool, userID, id)
+	m, err := getMemberRequest(ctx, s.pool, userID, id)
+	if err != nil {
+		return m, err
+	}
+	var wsID uuid.UUID
+	if err := s.pool.QueryRow(ctx, `SELECT workspace_id FROM member_requests WHERE id = $1`, id).Scan(&wsID); err != nil {
+		return m, err
+	}
+	m.Steps, m.Pauses, err = requestTimeline(ctx, s.pool, wsID, id, time.Now())
+	return m, err
 }
 
 // CreateMemberRequest sends a request from the viewer (a member, not a
@@ -143,6 +184,14 @@ func (s *Store) CreateMemberRequest(ctx context.Context, wsID uuid.UUID, v Viewe
 	}
 	if in.RecipientID == v.UserID {
 		return MemberRequest{}, invalid("recipient_id", "cannot send a request to yourself")
+	}
+	kind := in.Kind
+	switch kind {
+	case "":
+		kind = RequestNormal
+	case RequestUrgent, RequestNormal:
+	default:
+		return MemberRequest{}, invalid("kind", "must be urgent or normal")
 	}
 	id := newID()
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
@@ -181,15 +230,34 @@ func (s *Store) CreateMemberRequest(ctx context.Context, wsID uuid.UUID, v Viewe
 		}
 		var open int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM member_requests
-			WHERE workspace_id = $1 AND sender_id = $2 AND status = 'open' LIMIT $3) t`,
+			WHERE workspace_id = $1 AND sender_id = $2 AND status IN `+requestOpenStatuses+` LIMIT $3) t`,
 			wsID, v.UserID, maxOpenRequestsSent).Scan(&open); err != nil {
 			return err
 		}
 		if open >= maxOpenRequestsSent {
 			return &ConflictError{Code: "too_many_requests", Message: "too many open requests; close or withdraw some first"}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO member_requests (id, workspace_id, sender_id, recipient_id, body, item_id, sender_seen_at)
-			VALUES ($1, $2, $3, $4, $5, $6, now())`, id, wsID, v.UserID, in.RecipientID, body, itemID); err != nil {
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+			return err
+		}
+		clock, err := loadClock(ctx, tx, wsID)
+		if err != nil {
+			return err
+		}
+		due := suggestedDue(clock, kind, now)
+		if in.DueAt != nil {
+			if due, err = checkDue("due_at", *in.DueAt, now); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO member_requests (id, workspace_id, sender_id, recipient_id, body, item_id, sender_seen_at,
+				created_at, updated_at, kind, tracked, due_at, effective_due_at, near_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7, $8, true, $9, $9, $10)`,
+			id, wsID, v.UserID, in.RecipientID, body, itemID, now, kind, due, nearAt(clock, now, due)); err != nil {
+			return err
+		}
+		if err := addStep(ctx, tx, wsID, id, &v.UserID, StepSent, now, &due, nil); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, v.UserID, EntityMemberRequest, id, EventRequestCreated,
@@ -218,7 +286,7 @@ func (s *Store) ListMemberRequests(ctx context.Context, userID uuid.UUID, f Memb
 		cond = ` WHERE r.sender_id = $1`
 	}
 	if f.OpenOnly {
-		cond += ` AND r.status = 'open'`
+		cond += ` AND r.status IN ` + requestOpenStatuses
 	}
 	args := []any{userID, limit + 1}
 	if f.Before != uuid.Nil {
@@ -258,9 +326,9 @@ func (s *Store) CountMemberRequests(ctx context.Context, userID uuid.UUID) (Memb
 	var c MemberRequestCounts
 	err := s.pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM (SELECT 1 FROM member_requests r JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
-		  WHERE r.recipient_id = $1 AND r.status = 'open' LIMIT $2) t),
+		  WHERE r.recipient_id = $1 AND r.status IN `+requestOpenStatuses+` LIMIT $2) t),
 		(SELECT count(*) FROM (SELECT 1 FROM member_requests r JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
-		  WHERE r.recipient_id = $1 AND r.status = 'open' AND r.recipient_seen_at IS NULL LIMIT $2) t),
+		  WHERE r.recipient_id = $1 AND r.status IN `+requestOpenStatuses+` AND r.recipient_seen_at IS NULL LIMIT $2) t),
 		(SELECT count(*) FROM (SELECT 1 FROM member_requests r JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
 		  WHERE r.sender_id = $1 AND (r.replied_at IS NOT NULL OR r.done_at IS NOT NULL)
 		    AND (r.sender_seen_at IS NULL OR r.sender_seen_at < greatest(r.replied_at, r.done_at)) LIMIT $2) t)`,
@@ -272,15 +340,27 @@ func (s *Store) CountMemberRequests(ctx context.Context, userID uuid.UUID) (Memb
 // their notifications about it read.
 func (s *Store) MarkMemberRequestSeen(ctx context.Context, userID, id uuid.UUID) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE member_requests SET
-			recipient_seen_at = CASE WHEN recipient_id = $1 THEN now() ELSE recipient_seen_at END,
-			sender_seen_at    = CASE WHEN sender_id = $1 THEN now() ELSE sender_seen_at END
-			WHERE id = $2 AND (sender_id = $1 OR recipient_id = $1)`, userID, id)
+		// The recipient's first open is the "seen" step (ADR-0126).
+		var ws uuid.UUID
+		var first *time.Time
+		err := tx.QueryRow(ctx, `WITH old AS (SELECT id, first_seen_at FROM member_requests
+				WHERE id = $2 AND (sender_id = $1 OR recipient_id = $1) FOR UPDATE)
+			UPDATE member_requests r SET
+			recipient_seen_at = CASE WHEN r.recipient_id = $1 THEN now() ELSE r.recipient_seen_at END,
+			first_seen_at     = CASE WHEN r.recipient_id = $1 AND r.tracked THEN COALESCE(r.first_seen_at, now()) ELSE r.first_seen_at END,
+			sender_seen_at    = CASE WHEN r.sender_id = $1 THEN now() ELSE r.sender_seen_at END
+			FROM old WHERE r.id = old.id
+			RETURNING r.workspace_id, CASE WHEN old.first_seen_at IS NULL THEN r.first_seen_at END`, userID, id).Scan(&ws, &first)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if first != nil {
+			if err := addStep(ctx, tx, ws, id, &userID, StepSeen, *first, nil, nil); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, `UPDATE notifications SET read_at = now()
 			WHERE recipient_id = $1 AND request_id = $2 AND read_at IS NULL`, userID, id)
@@ -293,6 +373,8 @@ func (s *Store) MarkMemberRequestSeen(ctx context.Context, userID, id uuid.UUID)
 type RequestAnswer struct {
 	Reply *string
 	Done  bool
+	// LateReason is required when a tracked request is resolved late.
+	LateReason *string
 }
 
 // lockRequest locks a request of an active workspace the caller is party to.
@@ -322,48 +404,69 @@ func (s *Store) AnswerMemberRequest(ctx context.Context, userID, id uuid.UUID, a
 	if reply == nil && !a.Done {
 		return MemberRequest{}, invalid("reply", "give a reply, mark it done, or both")
 	}
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		wsID, _, recipient, status, err := lockRequest(ctx, tx, userID, id)
+	var reason *string
+	if a.LateReason != nil && *a.LateReason != "" {
+		r, err := text("late_reason", *a.LateReason, 1, maxLateReason)
 		if err != nil {
-			return err
+			return MemberRequest{}, err
 		}
-		if recipient != userID {
+		reason = &r
+	}
+	return s.requestChange(ctx, userID, id, func(tx pgx.Tx, r reqState, now time.Time) error {
+		if r.recipient != userID {
 			return ErrForbidden // the sender cannot answer their own request
 		}
-		done := a.Done && status == RequestOpen
+		done := a.Done && requestIsOpen(r.status)
 		if reply == nil && !done {
 			return nil // already done: nothing to change
 		}
-		if _, err := tx.Exec(ctx, `UPDATE member_requests SET
-			reply = COALESCE($2, reply), replied_at = CASE WHEN $2::text IS NULL THEN replied_at ELSE now() END,
-			status = CASE WHEN $3 THEN 'done' ELSE status END, done_at = CASE WHEN $3 THEN now() ELSE done_at END,
-			recipient_seen_at = now(), updated_at = now()
-			WHERE id = $1`, id, reply, done); err != nil {
-			return err
+		if reply != nil {
+			if _, err := tx.Exec(ctx, `UPDATE member_requests SET reply = $2, replied_at = $3, recipient_seen_at = $3,
+					first_seen_at = CASE WHEN tracked THEN COALESCE(first_seen_at, $3) ELSE first_seen_at END, updated_at = now()
+				WHERE id = $1`, id, reply, now); err != nil {
+				return err
+			}
+			if r.firstSeen == nil && r.tracked {
+				if err := addStep(ctx, tx, r.ws, id, &userID, StepSeen, now, nil, nil); err != nil {
+					return err
+				}
+				r.firstSeen = &now
+			}
+			if err := addStep(ctx, tx, r.ws, id, &userID, StepReplied, now, nil, nil); err != nil {
+				return err
+			}
 		}
 		action := EventRequestReplied
 		if done {
 			action = EventRequestDone
+			if err := resolve(ctx, tx, r, id, userID, now, reason); err != nil {
+				return err
+			}
 		}
-		return appendEvent(ctx, tx, wsID, userID, EntityMemberRequest, id, action,
-			map[string]any{"recipient_id": recipient, "replied": reply != nil})
+		return appendEvent(ctx, tx, r.ws, userID, EntityMemberRequest, id, action,
+			map[string]any{"recipient_id": r.recipient, "replied": reply != nil})
 	})
-	if err != nil {
-		return MemberRequest{}, err
-	}
-	return s.GetMemberRequest(ctx, userID, id)
 }
 
 // DeleteMemberRequest withdraws a request; only its sender may. Its
 // notifications go with it.
 func (s *Store) DeleteMemberRequest(ctx context.Context, userID, id uuid.UUID) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		wsID, sender, recipient, _, err := lockRequest(ctx, tx, userID, id)
+		wsID, sender, recipient, status, err := lockRequest(ctx, tx, userID, id)
 		if err != nil {
 			return err
 		}
 		if sender != userID {
 			return ErrForbidden
+		}
+		// A tracked request is withdrawn only before the recipient takes it:
+		// later it is part of their record (ADR-0126).
+		var tracked bool
+		if err := tx.QueryRow(ctx, `SELECT tracked FROM member_requests WHERE id = $1`, id).Scan(&tracked); err != nil {
+			return err
+		}
+		if tracked && status != RequestOpen {
+			return &ConflictError{Code: "request_in_progress", Message: "an accepted or resolved request cannot be withdrawn"}
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM member_requests WHERE id = $1`, id); err != nil {
 			return err
@@ -413,6 +516,30 @@ func createRequestNotifications(ctx context.Context, tx pgx.Tx, e Event) (int, e
 		kind = NotifyRequestReplied
 	case EventRequestDone:
 		kind = NotifyRequestDone
+	case EventRequestAccepted:
+		kind = NotifyRequestAccepted
+	case EventRequestDueProposed:
+		kind = NotifyRequestDueProposed
+	case EventRequestWaiting:
+		kind = NotifyRequestWaiting
+	case EventRequestProposalAnswered:
+		to, kind = recipient, NotifyRequestProposalAnswered
+	case EventRequestDueChanged:
+		to, kind = recipient, NotifyRequestDueChanged
+	case EventRequestReopened:
+		to, kind = recipient, NotifyRequestReopened
+	case EventRequestConfirmed:
+		to, kind = recipient, NotifyRequestConfirmed
+	case EventRequestDueNear:
+		to, kind = recipient, NotifyRequestDueNear
+	case EventRequestOverdue:
+		to, kind = recipient, NotifyRequestOverdue
+	case EventRequestResumed:
+		// Whoever ended the wait tells the other one.
+		to, kind = recipient, NotifyRequestResumed
+		if e.ActorID != nil && *e.ActorID == recipient {
+			to = sender
+		}
 	default:
 		return 0, nil
 	}

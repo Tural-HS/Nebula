@@ -33,7 +33,17 @@ export type NotificationKind =
   // "done" to its sender. These have no item.
   | "request"
   | "request_replied"
-  | "request_done";
+  | "request_done"
+  | "request_accepted"
+  | "request_due_proposed"
+  | "request_proposal_answered"
+  | "request_due_changed"
+  | "request_waiting"
+  | "request_resumed"
+  | "request_reopened"
+  | "request_confirmed"
+  | "request_due_near"
+  | "request_overdue";
 
 /** One entry of GET /me/notifications; item key and title are current. */
 export interface AppNotification {

@@ -11,7 +11,8 @@ export interface MemberRequest {
   sender: { id: string; display_name: string };
   recipient: { id: string; display_name: string };
   body: string;
-  status: "open" | "done";
+  timezone: string;
+  status: RequestStatus;
   reply: string | null;
   replied_at: string | null;
   done_at: string | null;
@@ -23,7 +24,66 @@ export interface MemberRequest {
   unseen: boolean;
   created_at: string;
   updated_at: string;
+  // Tracking (ADR-0126); false for requests sent before it.
+  kind: RequestKind;
+  tracked: boolean;
+  due_at: string | null;
+  effective_due_at: string | null;
+  proposed_due_at: string | null;
+  first_seen_at: string | null;
+  accepted_at: string | null;
+  confirmed_at: string | null;
+  waiting_since: string | null;
+  reopen_count: number;
+  overdue: boolean;
+  late_minutes: number | null;
+  late_reason: string | null;
+  excused: boolean;
+  /** Only when one request is read. */
+  steps?: RequestStep[];
+  pauses?: RequestPause[];
 }
+
+export type RequestStatus = "open" | "accepted" | "waiting" | "done" | "confirmed";
+export type RequestKind = "urgent" | "normal";
+
+export type StepAction =
+  | "sent" | "seen" | "accepted" | "due_proposed" | "proposal_accepted" | "proposal_rejected" | "due_changed"
+  | "waiting" | "resumed" | "replied" | "resolved" | "confirmed" | "reopened" | "excused" | "unexcused"
+  | "due_near" | "overdue";
+
+export interface RequestStep {
+  action: StepAction;
+  at: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  due_at: string | null;
+  prev_due_at: string | null;
+}
+
+export interface RequestPause {
+  started_at: string;
+  ended_at: string | null;
+  work_minutes: number;
+}
+
+export const isOpenStatus = (s: RequestStatus) => s === "open" || s === "accepted" || s === "waiting";
+
+export interface DueSuggestions {
+  urgent: string;
+  normal: string;
+  work_hours: { start: string; end: string };
+  timezone: string;
+}
+
+/** Default deadlines of both kinds for a request sent now (ADR-0126). */
+export const useDueSuggestions = (workspace: string) =>
+  useQuery({
+    enabled: workspace !== "",
+    queryKey: ["member-requests", "due-suggestions", workspace],
+    queryFn: () => api<DueSuggestions>("GET", path`/workspaces/${workspace}/member-requests/due-suggestions`),
+    staleTime: 60_000,
+  });
 
 export interface MemberRequestPage {
   requests: MemberRequest[];
@@ -71,6 +131,8 @@ export interface NewMemberRequest {
   recipient_id: string;
   body: string;
   item_key?: string;
+  kind?: RequestKind;
+  due_at?: string;
 }
 
 export function useSendMemberRequest() {
@@ -99,7 +161,8 @@ export function useMarkMemberRequestSeen() {
 export function useAnswerMemberRequest(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { reply?: string; done?: boolean }) => api<MemberRequest>("POST", path`/me/member-requests/${id}/answer`, body),
+    mutationFn: (body: { reply?: string; done?: boolean; late_reason?: string }) =>
+      api<MemberRequest>("POST", path`/me/member-requests/${id}/answer`, body),
     onSuccess: (r) => {
       qc.setQueryData(memberRequestKeys.one(id), r);
       return qc.invalidateQueries({ queryKey: memberRequestKeys.all });
@@ -112,5 +175,35 @@ export function useWithdrawMemberRequest() {
   return useMutation({
     mutationFn: (id: string) => api<undefined>("DELETE", path`/me/member-requests/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: memberRequestKeys.all }),
+  });
+}
+
+export type RequestAction =
+  | { step: "accept"; proposed_due_at?: string }
+  | { step: "proposal"; accept: boolean }
+  | { step: "due"; due_at: string }
+  | { step: "wait" | "resume" | "confirm" | "reopen" };
+
+/** A step of the tracked life cycle (ADR-0126); the server checks who may take it. */
+export function useRequestAction(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: RequestAction) => {
+      const base = path`/me/member-requests/${id}`;
+      switch (a.step) {
+        case "accept":
+          return api<MemberRequest>("POST", base + "/accept", a.proposed_due_at ? { proposed_due_at: a.proposed_due_at } : {});
+        case "proposal":
+          return api<MemberRequest>("POST", base + "/proposal", { accept: a.accept });
+        case "due":
+          return api<MemberRequest>("PUT", base + "/due", { due_at: a.due_at });
+        default:
+          return api<MemberRequest>("POST", base + "/" + a.step);
+      }
+    },
+    onSuccess: (r) => {
+      qc.setQueryData(memberRequestKeys.one(id), r);
+      return qc.invalidateQueries({ queryKey: memberRequestKeys.all });
+    },
   });
 }
