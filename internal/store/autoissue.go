@@ -189,6 +189,11 @@ func (s *Store) AutoIssueDocuments(ctx context.Context, p AutoIssueParams) ([]Au
 	var out []AutoIssued
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		out = nil
+		// A payment's documents (ADR-0135) are journaled; one reverted
+		// meanwhile issues nothing.
+		if _, err := paymentGuard(ctx, tx); err != nil {
+			return err
+		}
 		if p.Action.TemplateID == nil {
 			return invalid("template_id", "is required")
 		}
@@ -412,6 +417,11 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 	}
 	if _, err := tx.Exec(ctx, `UPDATE document_issues SET auto_key = $2 WHERE item_id = $1`, item.ID, key); err != nil {
 		return AutoIssued{}, false, err
+	}
+	if pid := paymentFrom(ctx); pid != 0 {
+		if err := recordPaymentEffect(ctx, tx, pid, effectDocumentIssued, item.ID, map[string]any{"key": item.Key}); err != nil {
+			return AutoIssued{}, false, err
+		}
 	}
 	got := AutoIssued{Item: item}
 	var why string

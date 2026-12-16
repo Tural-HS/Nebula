@@ -40,6 +40,10 @@ import { tlg } from "../i18n-ledger";
 import { tm } from "../i18n-mobile";
 import { Popover } from "./ViewTools";
 import { errorText } from "../lib/errors";
+import { useLastPayment, useRevertLastPayment } from "../api/payments";
+import { usePaymentUndo } from "../components/usePaymentUndo";
+import { tpm } from "../i18n-payments";
+import { revertSummary } from "../lib/payments";
 
 /** Width at which the panel stops being modal (Tailwind lg). */
 const WIDE = "(min-width: 1024px)";
@@ -208,6 +212,13 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const [title, setTitle] = useState(item.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [passiveOpen, setPassiveOpen] = useState(false);
+  // Undo a "paid" tick (ADR-0135): the toast after a tick here, and for
+  // admins the item's last payment of today from the "…" menu.
+  const paymentUndo = usePaymentUndo(ws, project);
+  const lastPayment = useLastPayment(ws, project, item.number, isAdmin);
+  const revertLast = useRevertLastPayment(ws, project);
+  const [confirmRevert, setConfirmRevert] = useState(false);
+  const revertible = isAdmin && lastPayment.data?.revertible === true;
   const [due, setDue] = useState(item.due_date ?? "");
   // The drawer stays open beside the list: a change made elsewhere (a table
   // cell, the calendar, another person) must show here, and leaving a field
@@ -271,6 +282,8 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
       try {
         const saved = await update.mutateAsync({ n: item.number, patch: { ...patch, version: version.current } });
         version.current = saved.version;
+        paymentUndo(saved);
+        if (saved.payment) void qc.invalidateQueries({ queryKey: ["last-payment", ws, project, item.number] });
         void qc.invalidateQueries({ queryKey: keys.transitions(ws, project, item.number) });
         return true;
       } catch (err) {
@@ -335,11 +348,18 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
           )}
           {isAdmin && <ItemEvidenceButton ws={ws} project={project} n={item.number} />}
           {/* Destructive, so not the most visible button (ADR-0050): in the "…" menu. */}
-          {canEditContent && !strict && (
+          {((canEditContent && !strict) || revertible) && (
             <Popover align="right" summaryLabel={tm.moreActions} label={<span aria-hidden>⋯</span>}>
-              <Button variant="dangerGhost" className="w-full justify-start" onClick={() => { setConfirmDelete(true); }}>
-                {t.delete}
-              </Button>
+              {revertible && (
+                <Button variant="ghost" className="w-full justify-start" onClick={() => { setConfirmRevert(true); }}>
+                  {tpm.revertLast}
+                </Button>
+              )}
+              {canEditContent && !strict && (
+                <Button variant="dangerGhost" className="w-full justify-start" onClick={() => { setConfirmDelete(true); }}>
+                  {t.delete}
+                </Button>
+              )}
             </Popover>
           )}
         </div>
@@ -348,6 +368,30 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
       <PeriodTabs ws={ws} project={project} n={item.number} />
       {passiveOpen && (
         <PassiveDialog ws={ws} project={project} items={[item]} passive={!item.passive} open onClose={() => { setPassiveOpen(false); }} />
+      )}
+      {lastPayment.data && (
+        <Dialog open={confirmRevert} onClose={() => { setConfirmRevert(false); }} title={tpm.revertTitle(item.key)}>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">{tpm.revertBody(lastPayment.data.due_date, lastPayment.data.paid_on)}</p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button onClick={() => { setConfirmRevert(false); }}>{t.cancel}</Button>
+            <Button
+              variant="danger"
+              disabled={revertLast.isPending}
+              onClick={() => {
+                revertLast.mutate(item.number, {
+                  onSuccess: (r) => {
+                    setConfirmRevert(false);
+                    version.current = Math.max(version.current, r.item.version);
+                    toast("success", revertSummary(item.key, r));
+                  },
+                  onError: (e) => { toast("error", errorText(e)); },
+                });
+              }}
+            >
+              {tpm.confirm}
+            </Button>
+          </div>
+        </Dialog>
       )}
       <Dialog open={confirmDelete} onClose={() => { setConfirmDelete(false); }} title={t.deleteItemTitle(item.key)}>
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t.deleteItemBody}</p>

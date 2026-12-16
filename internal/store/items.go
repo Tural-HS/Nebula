@@ -55,9 +55,12 @@ type Item struct {
 	// step (ADR-0131); PassiveAt is when it was made passive.
 	Passive   bool       `json:"passive"`
 	PassiveAt *time.Time `json:"passive_at"`
-	Version   int        `json:"version"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// Payment: this update ticked the project's paid field and was recorded
+	// as a payment (ADR-0135); only the update's response has it.
+	Payment   *PaymentRef `json:"payment,omitempty"`
+	Version   int         `json:"version"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 const (
@@ -609,6 +612,10 @@ type UpdateItemParams struct {
 	// this change (ADR-0026). Only DecideApproval sets it; it is the one way
 	// past the approval guard and lock.
 	approvalApply uuid.UUID
+	// revert: a payment revert (ADR-0135) puts values back as they were;
+	// the workflow's transitions, reopen and completion checks and the
+	// approval guard that a person's move would meet do not apply.
+	revert bool
 }
 
 // UpdateItem applies a partial update if Version is current, recording a diff event.
@@ -754,16 +761,18 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 			if _, err := resolveStatus(ctx, tx, workflowID, &p.StatusID.Value); err != nil {
 				return err
 			}
-			if err := checkTransition(ctx, tx, workflowID, curStatus, p.StatusID.Value); err != nil {
-				return err
-			}
-			if err := checkReopen(ctx, tx, p.WorkspaceID, workflowID, curStatus, p.StatusID.Value, p.ActorID); err != nil {
-				return err
+			if !p.revert {
+				if err := checkTransition(ctx, tx, workflowID, curStatus, p.StatusID.Value); err != nil {
+					return err
+				}
+				if err := checkReopen(ctx, tx, p.WorkspaceID, workflowID, curStatus, p.StatusID.Value, p.ActorID); err != nil {
+					return err
+				}
 			}
 			if strictCancel, err = checkStrictStatus(ctx, tx, p.WorkspaceID, p.ProjectID, id, curStatus, p.StatusID.Value); err != nil {
 				return err
 			}
-			if pending == nil {
+			if pending == nil && !p.revert {
 				guarded, err := statusGuarded(ctx, tx, p.StatusID.Value)
 				if err != nil {
 					return err
@@ -804,8 +813,10 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 			newFields = next
 			maps.Copy(changes, fieldChanges)
 		}
-		if err := checkCompleteFields(ctx, tx, p.WorkspaceID, p.ProjectID, curStatus, newStatus, p.ActorID, newFields); err != nil {
-			return err
+		if !p.revert {
+			if err := checkCompleteFields(ctx, tx, p.WorkspaceID, p.ProjectID, curStatus, newStatus, p.ActorID, newFields); err != nil {
+				return err
+			}
 		}
 		if pending != nil && !applying && lockedChange(changes) {
 			return errApprovalPending()
@@ -814,13 +825,21 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 		// (ADR-0034). A change that also moves the status leaves the
 		// approved status anyway, so its approval no longer covers anything.
 		var reopen *reopening
-		if _, moving := changes["status_id"]; pending == nil && !moving && len(changes) > 0 {
+		if _, moving := changes["status_id"]; pending == nil && !moving && len(changes) > 0 && !p.revert {
 			if reopen, err = planReapproval(ctx, tx, p, id, curStatus, workflowID, changes, extra); err != nil {
 				return err
 			}
 			if reopen != nil {
 				changes["status_id"] = diff(curStatus, reopen.back)
 				newStatus = reopen.back
+			}
+		}
+		// The payment journal (ADR-0135): a tick of the paid field starts a
+		// payment; a write made for one is recorded as its effect.
+		var plan paymentPlan
+		if len(changes) > 0 {
+			if ctx, plan, err = planPayment(ctx, tx, p.ProjectID, id, curDue, newDue, changes, extra); err != nil {
+				return err
 			}
 		}
 		// Formula values follow every input change, the due date included
@@ -882,7 +901,14 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 		}
 		payload := map[string]any{"changes": changes, "snapshot": Snapshot(item)}
 		maps.Copy(payload, extra)
-		if err := appendEvent(ctx, tx, p.WorkspaceID, p.ActorID, "item", id, "item.updated", payload); err != nil {
+		if plan.tick {
+			payload[PaymentTickKey] = true
+		}
+		eventID, err := appendEventID(ctx, tx, p.WorkspaceID, p.ActorID, "item", id, "item.updated", payload)
+		if err != nil {
+			return err
+		}
+		if item.Payment, err = recordPayment(ctx, tx, plan, p.WorkspaceID, id, p.ActorID, eventID, changes); err != nil {
 			return err
 		}
 		if strictCancel {

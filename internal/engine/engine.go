@@ -771,6 +771,23 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 	if !rule.Enabled || ev.WorkspaceID != wsID || ev.Action != rule.Trigger || ev.EntityType != "item" || ev.WorkspaceArchived {
 		return nil
 	}
+	// A payment revert (ADR-0135) puts back what the rules did itself: no
+	// rule runs on its writes.
+	if store.IsPaymentRevert(ev) {
+		return nil
+	}
+	// Work for a payment (its tick, or a write made for it) is journaled
+	// under it; a payment reverted before this job ran gets nothing more.
+	if pid := store.PaymentOfEvent(ev); pid != 0 {
+		reverted, err := e.Store.PaymentReverted(ctx, pid)
+		if err != nil {
+			return err
+		}
+		if reverted {
+			return nil
+		}
+		ctx = store.WithPayment(ctx, pid)
+	}
 	// Automations of an archived project do not run (ADR-0039), even for
 	// events queued before it was archived.
 	if scope, err := e.Store.EventScopeOf(ctx, ev); err != nil {
@@ -812,6 +829,9 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 
 	actx := store.WithAutomation(ctx, rule.ID, ev.Depth+1)
 	if item, err = e.applyMutations(actx, wsID, item, rule.Actions); err != nil {
+		if errors.Is(err, store.ErrPaymentReverted) {
+			return nil
+		}
 		var ve *store.ValidationError
 		if errors.As(err, &ve) {
 			log.Warn("automation action rejected", "field", ve.Field, "reason", ve.Message)

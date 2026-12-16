@@ -160,6 +160,7 @@ func (a *api) activeProjectRoutes(r chi.Router) {
 	a.projectApproverRoutes(r)
 	a.documentRoutes(r)
 	a.deletedRoutes(r)
+	a.paymentRoutes(r)
 }
 
 // ---------------------------------------------------------------------------

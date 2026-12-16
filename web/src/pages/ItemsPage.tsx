@@ -374,6 +374,15 @@ export function ItemsPage() {
             { onError: (err) => { toast("error", itemSaveErrorText(err, tc.saveFailed)); } },
           );
         },
+        commitSaved: (item, patch, next) => new Promise<Item | undefined>((resolve) => {
+          optimistic.mutate(
+            { item, patch, optimistic: next },
+            {
+              onSuccess: (saved) => { resolve(saved); },
+              onError: (err) => { toast("error", itemSaveErrorText(err, tc.saveFailed)); resolve(undefined); },
+            },
+          );
+        }),
       }
     : undefined;
 

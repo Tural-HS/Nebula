@@ -219,6 +219,8 @@ export interface Item {
   version: number;
   created_at: string;
   updated_at: string;
+  /** Set only on the response of an edit that recorded a payment (ADR-0135). */
+  payment?: { event_id: number } | undefined;
 }
 
 export interface ViewConfig {
