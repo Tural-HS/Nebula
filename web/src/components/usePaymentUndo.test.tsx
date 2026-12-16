@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Item } from "../api/types";
@@ -53,6 +53,20 @@ describe("usePaymentUndo (ADR-0135)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Geri al" }));
     await waitFor(() => { expect(screen.getByText(/ödəniş geri alındı · bərpa edildi: RSK-3; ləğv edildi: ETB-9/)).toBeTruthy(); });
     expect(calls).toContainEqual({ method: "POST", url: "/api/v1/workspaces/acme/projects/MAH/items/7/payments/91/undo" });
+  });
+
+  it("keeps Geri al on screen for one minute", () => {
+    vi.useFakeTimers();
+    try {
+      renderProbe(saved({ event_id: 91 }), () => undefined);
+      fireEvent.click(screen.getByText("save"));
+      act(() => { vi.advanceTimersByTime(59_000); });
+      expect(screen.queryByRole("button", { name: "Geri al" })).toBeTruthy();
+      act(() => { vi.advanceTimersByTime(2_000); });
+      expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves an ordinary edit to the caller", () => {

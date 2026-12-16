@@ -9,8 +9,8 @@ import { tpm } from "../i18n-payments";
 import { revertSummary } from "../lib/payments";
 import { useToast } from "./toast-context";
 
-/** How long the undo stays offered (the server allows its payer a little longer). */
-export const PAYMENT_UNDO_MS = 10_000;
+/** How long the undo stays offered: one minute (the server adds a few seconds of grace). */
+export const PAYMENT_UNDO_MS = 60_000;
 
 /**
  * Returns a function that, given the saved item, offers to undo the payment

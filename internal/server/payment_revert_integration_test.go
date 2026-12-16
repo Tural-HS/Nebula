@@ -130,6 +130,10 @@ func TestPaymentRevert(t *testing.T) {
 		if r := e.call("carol", "POST", ws+"/projects/RSK/items/1/payments/"+itoa(event)+"/undo", nil); r.Status != 404 {
 			t.Fatalf("other item: %d", r.Status)
 		}
+		// Undone 55 s after the tick, after the roll (~30 s): inside the minute.
+		if _, err := e.pool.Exec(ctx, `UPDATE item_payments SET created_at = now() - interval '55 seconds' WHERE event_id = $1`, event); err != nil {
+			t.Fatal(err)
+		}
 		out := e.must(200, "carol", "POST", undo, nil).Body
 		if rs := out["restored"].([]any); len(rs) != 1 || rs[0] != "RSK-1" {
 			t.Fatalf("restored: %v", out)
@@ -205,7 +209,11 @@ func TestPaymentRevert(t *testing.T) {
 		first := int64(patch("carol", map[string]any{"fields": map[string]any{"paid": true}}).Body["payment"].(map[string]any)["event_id"].(float64))
 		e.drain()
 		undo := ws + "/projects/PAY/items/1/payments/" + itoa(first) + "/undo"
-		if _, err := e.pool.Exec(ctx, `UPDATE item_payments SET created_at = now() - interval '5 minutes' WHERE event_id = $1`, first); err != nil {
+		// The toast's minute (ADR-0135): still open at 55 s, closed at 75 s.
+		if store.PaymentUndoWindow < time.Minute || store.PaymentUndoWindow > 75*time.Second {
+			t.Fatalf("undo window: %s", store.PaymentUndoWindow)
+		}
+		if _, err := e.pool.Exec(ctx, `UPDATE item_payments SET created_at = now() - interval '75 seconds' WHERE event_id = $1`, first); err != nil {
 			t.Fatal(err)
 		}
 		if r := e.call("carol", "POST", undo, nil); r.Status != 409 || errCode(r) != "payment_undo_expired" {

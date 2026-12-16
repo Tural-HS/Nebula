@@ -46,8 +46,9 @@ const (
 	// history by an operator (CorrectLateHistory).
 	ActionLateHistoryCorrected = "item.late_history_corrected"
 	// PaymentUndoWindow is how long the person who ticked may undo the
-	// payment themselves (the "Geri al" toast). Admins may revert it all day.
-	PaymentUndoWindow = 2 * time.Minute
+	// payment themselves: the one minute of the "Geri al" toast plus a short
+	// grace for a click sent in its last second. Admins may revert it all day.
+	PaymentUndoWindow = time.Minute + 10*time.Second
 )
 
 // Payment effect kinds (item_payment_effects.kind).
