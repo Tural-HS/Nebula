@@ -1082,6 +1082,12 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 		if err != nil {
 			return err
 		}
+		if p.Actor.UserID != uuid.Nil {
+			// Payment first (ADR-0136): the payment rule issues it once paid.
+			if err := requirePaid(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
+				return err
+			}
+		}
 		start, err := ruleStartDay(ctx, tx, p.WorkspaceID, t, src, today)
 		if err != nil {
 			return err
@@ -1168,6 +1174,11 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 		start, err := workspaceToday(ctx, tx, wsID)
 		if err != nil {
 			return err
+		}
+		if actor.UserID != uuid.Nil {
+			if err := requirePaid(ctx, tx, wsID, t, src, start); err != nil {
+				return err
+			}
 		}
 		if t.ValidMonths != nil {
 			if s, ok := oldFields[t.EndField].(string); ok {
@@ -1618,6 +1629,15 @@ type IssuableTemplate struct {
 	// when the template keeps no period.
 	Start  *string `json:"start"`
 	Months *int    `json:"months"`
+	// Unpaid: the overdue installment that holds a document back (ADR-0136),
+	// nil when it may be issued.
+	Unpaid *UnpaidInstallment `json:"unpaid"`
+}
+
+// UnpaidInstallment is an overdue, unpaid installment (ADR-0136).
+type UnpaidInstallment struct {
+	Key string `json:"key"`
+	Due string `json:"due"`
 }
 
 // printedHolderFields is the part of a template's holder fields that its
@@ -1985,6 +2005,13 @@ func issuePeriods(ctx context.Context, tx pgx.Tx, wsID, itemID uuid.UUID, fields
 		t, err := liveTemplate(ctx, tx, wsID, ts[i].ID)
 		if err != nil {
 			return err
+		}
+		key, due, owes, err := unpaidInstallment(ctx, tx, wsID, t, src, today)
+		if err != nil {
+			return err
+		}
+		if owes {
+			ts[i].Unpaid = &UnpaidInstallment{Key: key, Due: due.Format(time.DateOnly)}
 		}
 		months, ok, err := sourceMonths(ctx, tx, wsID, t, src.fields)
 		if err != nil {

@@ -18,6 +18,8 @@ export interface IssuableTemplate {
   /** First day of a document issued now, and the customer's months (ADR-0134); null without a period, absent before v0.4.110. */
   start?: string | null;
   months?: number | null;
+  /** The overdue, unpaid installment that holds the document back (ADR-0136); null or absent: it may be issued. */
+  unpaid?: { key: string; due: string } | null;
 }
 
 export interface HolderOption {

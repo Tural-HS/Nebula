@@ -56,6 +56,7 @@ export const tdoc = {
   answerRequired: "Seçin: əlavə sürücü olacaq, ya yox",
   holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  unpaidHold: (key: string, due: string) => `${key} ödənişi (${due}) edilməyib: etibarnamə yalnız ödənişdən sonra, "Ödədi" işarələnəndə avtomatik yaranır.`,
   // Letters (ADR-0111).
   newLetter: "Yeni gedən sənəd",
   newLetterFrom: (name: string) => `Yeni gedən sənəd — ${name}`,
