@@ -24,7 +24,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // before a slow reader or a screen-magnifier user has found it. A toast
     // with an action (undo) stays longer, so the button can be reached.
     // A request from a colleague (ADR-0119) waits longest: it asks for an answer.
-    if (kind !== "error") setTimeout(() => { dismiss(id); }, kind === "request" ? 30_000 : kind === "info" ? 10_000 : action ? 8000 : 3000);
+    if (kind !== "error") setTimeout(() => { dismiss(id); }, kind === "request" ? 30_000 : kind === "info" ? 10_000 : action ? (action.ttlMs ?? 8000) : 3000);
   }, [dismiss]);
   return (
     <ToastContext value={push}>

@@ -22,6 +22,14 @@ suite("describe", () => {
     expect(describe(act("item.reactivated", { linked_from: ["REY-2", 3] }), lookup)).toEqual([{ text: "yenidən aktiv etdi (REY-2 ilə birlikdə)" }]);
   });
 
+  it("renders a reverted payment and a corrected late history (ADR-0135)", () => {
+    expect(describe(act("item.payment_reverted", { restored: ["RSK-3"], cancelled_documents: [] }), lookup)).toEqual([
+      { text: "ödənişi geri aldı (bərpa edildi: RSK-3)" },
+    ]);
+    expect(describe(act("item.payment_reverted", {}), lookup)).toEqual([{ text: "ödənişi geri aldı" }]);
+    expect(describe(act("item.late_history_corrected"), lookup)).toEqual([{ text: "gecikmə tarixçəsini düzəltdi" }]);
+  });
+
   it("renders form submissions and messages to the requester (ADR-0032)", () => {
     expect(describe(act("item.created", { form_id: "f1", key: "OPS-1" }), lookup)).toEqual([{ text: "tapşırığı formadan yaratdı" }]);
     expect(describe(act("item.created", { key: "OPS-1" }), lookup)[0]?.text).not.toBe("tapşırığı formadan yaratdı");

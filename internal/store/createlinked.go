@@ -249,8 +249,13 @@ func validateDeleteLinked(ctx context.Context, q querier, wsID uuid.UUID, path, 
 func (s *Store) DeleteLinkedItems(ctx context.Context, wsID, sourceID uuid.UUID, projectKey string) (deleted []string, skipped []string, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		deleted, skipped = nil, nil
+		// A payment's delete (ADR-0135) is journaled; one reverted meanwhile deletes nothing.
+		pid, err := paymentGuard(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var projectID, srcProject uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT p.id, i.project_id FROM projects p, items i
+		err = tx.QueryRow(ctx, `SELECT p.id, i.project_id FROM projects p, items i
 			WHERE p.workspace_id = $1 AND p.key = $2 AND p.archived_at IS NULL AND p.deletion_requested_at IS NULL
 			  AND i.workspace_id = $1 AND i.id = $3`, wsID, projectKey, sourceID).Scan(&projectID, &srcProject)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -262,21 +267,23 @@ func (s *Store) DeleteLinkedItems(ctx context.Context, wsID, sourceID uuid.UUID,
 		if projectID == srcProject {
 			return nil
 		}
-		rows, err := tx.Query(ctx, `SELECT DISTINCT o.number, $4 || '-' || o.number FROM item_links l
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (o.number) o.number, $4 || '-' || o.number, o.id, l.source_id, l.target_id, l.type FROM item_links l
 			JOIN items o ON o.id = CASE WHEN l.source_id = $2 THEN l.target_id ELSE l.source_id END
 			WHERE (l.source_id = $2 OR l.target_id = $2) AND l.type = 'relates' AND l.workspace_id = $1
 			  AND o.project_id = $3 AND o.deleted_at IS NULL
-			ORDER BY o.number LIMIT $5`, wsID, sourceID, projectID, projectKey, MaxDeleteLinked)
+			ORDER BY o.number, l.created_at LIMIT $5`, wsID, sourceID, projectID, projectKey, MaxDeleteLinked)
 		if err != nil {
 			return err
 		}
 		type target struct {
-			number int64
-			key    string
+			number           int64
+			key              string
+			id, source, dest uuid.UUID
+			typ              string
 		}
 		targets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
 			var t target
-			return t, r.Scan(&t.number, &t.key)
+			return t, r.Scan(&t.number, &t.key, &t.id, &t.source, &t.dest, &t.typ)
 		})
 		if err != nil {
 			return err
@@ -291,6 +298,14 @@ func (s *Store) DeleteLinkedItems(ctx context.Context, wsID, sourceID uuid.UUID,
 			var ce *ConflictError
 			switch {
 			case err == nil:
+				if pid != 0 {
+					if err := recordPaymentEffect(ctx, sp, pid, effectLinkedDeleted, t.id, map[string]any{
+						"key": t.key, "source_id": t.source, "target_id": t.dest, "type": t.typ,
+					}); err != nil {
+						_ = sp.Rollback(ctx)
+						return err
+					}
+				}
 				if err := sp.Commit(ctx); err != nil {
 					return err
 				}
