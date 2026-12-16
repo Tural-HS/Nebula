@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -288,6 +289,36 @@ func TestPaymentRevert(t *testing.T) {
 		if n := e.countEvents(`action = 'item.late_history_corrected' AND entity_id = $1::uuid`, cardID); n != 1 {
 			t.Fatalf("correction events: %d", n)
 		}
+		// A pre-journal payment's cancelled document still holds its
+		// auto-issue key: released, so the genuine payment issues it again.
+		var docID, cancelled uuid.UUID
+		if err := e.pool.QueryRow(ctx, `SELECT i.id, i.status_id FROM items i JOIN projects p ON p.id = i.project_id
+			JOIN statuses s ON s.id = i.status_id WHERE p.key = 'DOC' AND s.category = 'canceled' LIMIT 1`).Scan(&docID, &cancelled); err != nil {
+			t.Fatal(err)
+		}
+		key := templateID + ":" + cardID + ":" + lateDue + ":x:-"
+		if _, err := e.pool.Exec(ctx, `UPDATE document_issues SET auto_key = $2 WHERE item_id = $1`, docID, key); err != nil {
+			t.Fatal(err)
+		}
+		rel := store.LateHistoryCorrection{WorkspaceID: wsID, ItemID: itemID, ReleaseAutoIssuePeriods: []string{lateDue}, Reason: "test"}
+		if _, err := e.pool.Exec(ctx, `UPDATE items SET status_id = $2 WHERE id = $1`, docID, todo); err != nil {
+			t.Fatal(err)
+		}
+		var conflict *store.ConflictError
+		if _, _, err := e.st.CorrectLateHistory(ctx, rel); !errors.As(err, &conflict) || conflict.Code != "document_live" {
+			t.Fatalf("live document released: %v", err)
+		}
+		if _, err := e.pool.Exec(ctx, `UPDATE items SET status_id = $2 WHERE id = $1`, docID, cancelled); err != nil {
+			t.Fatal(err)
+		}
+		before, after, err = e.st.CorrectLateHistory(ctx, rel)
+		if err != nil || len(before.AutoIssueKeys) != 1 || len(after.AutoIssueKeys) != 0 {
+			t.Fatalf("release: %v %v %v", before, after, err)
+		}
+		if n := e.count(`SELECT count(*) FROM document_issues WHERE auto_key IS NOT NULL`); n != 0 {
+			t.Fatalf("keys kept: %d", n)
+		}
+
 		c.RemovePeriods = []string{"2026-13-01"}
 		if _, _, err := e.st.CorrectLateHistory(ctx, c); err == nil {
 			t.Fatal("bad date accepted")

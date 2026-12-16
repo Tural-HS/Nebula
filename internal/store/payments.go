@@ -818,8 +818,13 @@ type LateHistoryCorrection struct {
 	// AddLateMark: the due date whose item.late was emitted, with when.
 	AddLateMark   *string
 	AddLateMarkAt *time.Time
-	Reason        string
-	DryRun        bool
+	// ReleaseAutoIssuePeriods: periods whose auto-issued documents (keyed
+	// on this item as the trigger) were cancelled or deleted; their dedupe
+	// keys are cleared so the genuine payment issues them again. A live
+	// document of such a period refuses the whole correction.
+	ReleaseAutoIssuePeriods []string
+	Reason                  string
+	DryRun                  bool
 }
 
 // LateHistory is an item's late-history rows.
@@ -828,15 +833,21 @@ type LateHistory struct {
 	PaidMarks    map[string]string `json:"paid_marks"`
 	LateMarks    []string          `json:"late_marks"`
 	OverdueMarks []string          `json:"overdue_marks"`
+	// AutoIssueKeys: "period:PROJECT-n" of documents whose auto-issue key
+	// names this item as the trigger.
+	AutoIssueKeys []string `json:"auto_issue_keys"`
 }
 
 func readLateHistory(ctx context.Context, q querier, itemID uuid.UUID) (LateHistory, error) {
-	h := LateHistory{Periods: map[string]int{}, PaidMarks: map[string]string{}, LateMarks: []string{}, OverdueMarks: []string{}}
+	h := LateHistory{Periods: map[string]int{}, PaidMarks: map[string]string{}, LateMarks: []string{}, OverdueMarks: []string{}, AutoIssueKeys: []string{}}
 	rows, err := q.Query(ctx, `SELECT 'p', due_date::text, days_late::text FROM item_late_periods WHERE item_id = $1
 		UNION ALL SELECT 'm', due_date::text, paid_on::text FROM item_paid_marks WHERE item_id = $1
 		UNION ALL SELECT 'l', due_date::text, '' FROM item_late_marks WHERE item_id = $1
 		UNION ALL SELECT 'o', due_date::text, '' FROM item_overdue_marks WHERE item_id = $1
-		ORDER BY 1, 2`, itemID)
+		UNION ALL SELECT 'k', split_part(d.auto_key, ':', 3), p.key || '-' || i.number FROM document_issues d
+			JOIN items i ON i.id = d.item_id JOIN projects p ON p.id = i.project_id
+			WHERE d.auto_key IS NOT NULL AND split_part(d.auto_key, ':', 2) = $1::uuid::text
+		ORDER BY 1, 2, 3`, itemID)
 	if err != nil {
 		return h, err
 	}
@@ -857,6 +868,8 @@ func readLateHistory(ctx context.Context, q querier, itemID uuid.UUID) (LateHist
 			h.LateMarks = append(h.LateMarks, due)
 		case "o":
 			h.OverdueMarks = append(h.OverdueMarks, due)
+		case "k":
+			h.AutoIssueKeys = append(h.AutoIssueKeys, due+":"+v)
 		}
 	}
 	return h, rows.Err()
@@ -873,7 +886,7 @@ func (s *Store) CorrectLateHistory(ctx context.Context, c LateHistoryCorrection)
 		now := time.Now()
 		c.AddLateMarkAt = &now
 	}
-	for _, list := range [][]string{c.RemovePeriods, c.RemovePaidMarks, c.RemoveLateMarks, c.RemoveOverdueMarks} {
+	for _, list := range [][]string{c.RemovePeriods, c.RemovePaidMarks, c.RemoveLateMarks, c.RemoveOverdueMarks, c.ReleaseAutoIssuePeriods} {
 		for _, d := range list {
 			if _, err := time.Parse(time.DateOnly, d); err != nil {
 				return before, after, invalid("due_date", "%q is not a YYYY-MM-DD date", d)
@@ -917,6 +930,27 @@ func (s *Store) CorrectLateHistory(ctx context.Context, c LateHistoryCorrection)
 		if c.AddLateMark != nil {
 			if _, err := tx.Exec(ctx, `INSERT INTO item_late_marks (workspace_id, item_id, due_date, marked_at) VALUES ($1, $2, $3::date, $4)
 				ON CONFLICT DO NOTHING`, c.WorkspaceID, c.ItemID, *c.AddLateMark, *c.AddLateMarkAt); err != nil {
+				return err
+			}
+		}
+		if len(c.ReleaseAutoIssuePeriods) > 0 {
+			var live []string
+			if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(p.key || '-' || i.number ORDER BY i.number), '{}')
+				FROM document_issues d JOIN items i ON i.id = d.item_id JOIN projects p ON p.id = i.project_id
+				JOIN statuses st ON st.id = i.status_id
+				WHERE d.workspace_id = $1 AND d.auto_key IS NOT NULL AND split_part(d.auto_key, ':', 2) = $2::uuid::text
+				  AND split_part(d.auto_key, ':', 3) = ANY($3::text[])
+				  AND i.deleted_at IS NULL AND st.category <> 'canceled'`,
+				c.WorkspaceID, c.ItemID, c.ReleaseAutoIssuePeriods).Scan(&live); err != nil {
+				return err
+			}
+			if len(live) > 0 {
+				return &ConflictError{Code: "document_live", Message: "cancel or delete these documents first: " + strings.Join(live, ", ")}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE document_issues SET auto_key = NULL
+				WHERE workspace_id = $1 AND auto_key IS NOT NULL AND split_part(auto_key, ':', 2) = $2::uuid::text
+				  AND split_part(auto_key, ':', 3) = ANY($3::text[])`,
+				c.WorkspaceID, c.ItemID, c.ReleaseAutoIssuePeriods); err != nil {
 				return err
 			}
 		}
