@@ -33,9 +33,10 @@ export function RelatedProjects({ ws, project }: { ws: string; project: string }
                 aria-label={`${p.key} — ${p.name}`}
                 title={p.name}
                 className={cn(
-                  "inline-flex min-h-6 items-center gap-1.5 rounded-full px-2 ring-1 pointer-coarse:min-h-8",
+                  // No font-weight change for the current one: bold text is wider and would shift the row.
+                  "inline-flex min-h-6 items-center gap-1.5 rounded-full px-2 ring-1 select-none pointer-coarse:min-h-8",
                   color.chip,
-                  p.current && "font-semibold ring-2",
+                  p.current && "ring-2 ring-offset-1 ring-offset-white dark:ring-offset-zinc-900",
                 )}
               >
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color.dot)} />
