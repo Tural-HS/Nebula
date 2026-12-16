@@ -303,7 +303,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             <Button
               key={t.id}
               variant="primary"
-              disabled={m.issue.isPending}
+              disabled={m.issue.isPending || Boolean(t.unpaid)}
+              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : undefined}
               onClick={() => {
                 if (t.start) {
                   m.issue.reset();
@@ -321,6 +322,11 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
           ))}
         </div>
       )}
+      {canEdit && templates.map((t) => t.unpaid && (
+        <p key={t.id} role="status" className="text-xs text-amber-700 dark:text-amber-400">
+          {tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due))}
+        </p>
+      ))}
       {dialog && (
         <IssueDialog template={dialog} open pending={m.issue.isPending} error={m.issue.error}
           onClose={() => { setDialog(null); }}

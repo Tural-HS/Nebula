@@ -778,7 +778,7 @@ func (a *api) updateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := a.store.UpdateItem(r.Context(), store.UpdateItemParams{
 		WorkspaceID: workspaceFrom(r).ID, ProjectID: projectFrom(r).ID, Number: n,
-		ActorID: principal(r).UserID, Version: *body.Version,
+		ActorID: principal(r).UserID, Admin: store.RoleAtLeast(workspaceFrom(r).Role, store.RoleAdmin), Version: *body.Version,
 		Title: body.Title, Description: body.Description, StatusID: body.StatusID, AssigneeID: body.AssigneeID, DueDate: body.DueDate,
 		Fields: body.Fields, Parent: parent,
 	})

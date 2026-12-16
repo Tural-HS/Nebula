@@ -612,6 +612,9 @@ type UpdateItemParams struct {
 	// this change (ADR-0026). Only DecideApproval sets it; it is the one way
 	// past the approval guard and lock.
 	approvalApply uuid.UUID
+	// Admin: the actor is a workspace admin (ADR-0136: only an admin may
+	// correct an issued document's period, on its day of issue).
+	Admin bool
 	// revert: a payment revert (ADR-0135) puts values back as they were;
 	// the workflow's transitions, reopen and completion checks and the
 	// approval guard that a person's move would meet do not apply.
@@ -812,6 +815,11 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 			}
 			newFields = next
 			maps.Copy(changes, fieldChanges)
+		}
+		if !p.revert && p.ActorID != uuid.Nil {
+			if err := checkDocumentPeriod(ctx, tx, id, p.Admin, changes, newFields); err != nil {
+				return err
+			}
 		}
 		if !p.revert {
 			if err := checkCompleteFields(ctx, tx, p.WorkspaceID, p.ProjectID, curStatus, newStatus, p.ActorID, newFields); err != nil {

@@ -56,6 +56,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Hər layihədə "Silinənlər arxivi" (adminlər): kim, nə vaxt sildi, "Bərpa et" öz nömrəsi ilə: [ADR-0132](docs/adr/0132-deleted-archive-everywhere.md)
 - Hər müştərinin öz etibarnamə müddəti (1/3/6/12 ay), əl ilə vermədə təqvim, qüvvədə olarkən təkrar verilməmə, RSK xəbərdarlığı: [ADR-0134](docs/adr/0134-per-customer-document-months.md)
 - Səhvən işarələnmiş "Ödədi"nin geri alınması: "Geri al" bildirişi, admin üçün "Son ödənişi geri al", ödəniş jurnalı: [ADR-0135](docs/adr/0135-payment-undo-journal.md)
+- Ödəməyən müştəriyə etibarnamə yoxdur, verilmiş sənədin tarixini yalnız admin verildiyi gün düzəldir: [ADR-0136](docs/adr/0136-document-payment-first-and-period-lock.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
