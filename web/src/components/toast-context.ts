@@ -9,6 +9,8 @@ export type Kind = "success" | "info" | "request" | "error";
 export interface ToastAction {
   label: string;
   run: () => void;
+  /** How long the toast stays (ms); default 8 s. */
+  ttlMs?: number | undefined;
 }
 
 export const ToastContext = createContext<(kind: Kind, text: string, action?: ToastAction) => void>(() => undefined);

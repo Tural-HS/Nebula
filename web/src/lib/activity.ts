@@ -8,6 +8,7 @@ import { te } from "../i18n-evidence";
 import { tf } from "../i18n-forms";
 import { tl } from "../i18n-links";
 import { tps } from "../i18n-passive";
+import { tpm } from "../i18n-payments";
 import { ts } from "../i18n-subtasks";
 import { formatDate } from "./format";
 import { formatMoney, isMoneyValue } from "./money";
@@ -55,6 +56,14 @@ export function describe(a: Activity, lookup: Lookup): Line[] {
       return [{ text: t.act.deleted }];
     case "item.restored":
       return [{ text: t.act.restored }];
+    case "item.payment_reverted": {
+      // ADR-0135: what came back and what was cancelled with it.
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
+      const details = tpm.undoneDetails(list(a.data.restored), list(a.data.cancelled_documents));
+      return [{ text: details ? `${tpm.act.reverted} (${details})` : tpm.act.reverted }];
+    }
+    case "item.late_history_corrected":
+      return [{ text: tpm.act.corrected }];
     case "item.deactivated":
     case "item.reactivated": {
       // ADR-0131: a linked item changed with others says which.

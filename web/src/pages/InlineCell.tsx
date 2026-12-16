@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { useTransitions } from "../api/hooks";
 import type { FieldDefinition, Item, Status } from "../api/types";
 import { useToast } from "../components/toast-context";
+import { usePaymentUndo } from "../components/usePaymentUndo";
 import { AddChoice } from "../components/FieldEditor";
 import { MoneyEditor } from "../components/MoneyEditor";
 import { Button, Dialog, Input, Select, Textarea } from "../components/ui";
@@ -432,8 +433,13 @@ function BooleanToggle({ item, col, label, edit }: { item: Item; col: string; la
   const on = raw === true;
   // When it was ticked, from the audit log (ADR-0105).
   const ticked = on ? tickedTitle(item, key, label) : undefined;
-  const set = (base: Item, value: boolean | null) => {
-    edit.commit(base, { fields: { [key]: value } }, { ...base, fields: { ...base.fields, [key]: value } });
+  const paymentUndo = usePaymentUndo(edit.ws, edit.project);
+  const set = (base: Item, value: boolean | null): Promise<Item | undefined> | undefined => {
+    const patch = { fields: { [key]: value } };
+    const next = { ...base, fields: { ...base.fields, [key]: value } };
+    if (edit.commitSaved) return edit.commitSaved(base, patch, next);
+    edit.commit(base, patch, next);
+    return undefined;
   };
   return (
     <button
@@ -444,11 +450,17 @@ function BooleanToggle({ item, col, label, edit }: { item: Item; col: string; la
       title={ticked ? `${ticked}\n${tc.edit(label, item.key)}` : tc.edit(label, item.key)}
       onClick={() => {
         const prev = typeof raw === "boolean" ? raw : null;
-        set(item, !on);
-        toast("success", tc.toggled(label, !on ? t.yes : t.no, item.key), {
-          label: tc.undo,
-          run: () => { set({ ...item, version: item.version + 1, fields: { ...item.fields, [key]: !on } }, prev); },
-        });
+        const saving = set(item, !on);
+        const toggled = () => {
+          toast("success", tc.toggled(label, !on ? t.yes : t.no, item.key), {
+            label: tc.undo,
+            run: () => { void set({ ...item, version: item.version + 1, fields: { ...item.fields, [key]: !on } }, prev); },
+          });
+        };
+        // A tick of the project's "paid" field is a payment (ADR-0135): its
+        // undo is the server's, which also takes back what the payment did.
+        if (!on && saving) void saving.then((saved) => { if (saved && !paymentUndo(saved)) toggled(); });
+        else toggled();
       }}
       className="mx-auto flex size-6 items-center justify-center rounded-full hover:ring-1 hover:ring-zinc-400 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
     >

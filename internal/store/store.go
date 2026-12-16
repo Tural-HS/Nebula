@@ -128,14 +128,23 @@ func appendEventID(ctx context.Context, q querier, workspaceID, actorID uuid.UUI
 	if v, ok := ctx.Value(sourceKey{}).(eventSource); ok {
 		src = v
 	}
-	if src.depth > 0 {
-		// The chain depth rides in the payload (ADR-0093), on a copy: the
-		// caller's map is not ours to change.
-		p := make(map[string]any, len(payload)+1)
+	pid, rev := paymentFrom(ctx), revertFrom(ctx)
+	if src.depth > 0 || pid != 0 || rev != 0 {
+		// The chain depth (ADR-0093) and the payment (ADR-0135) ride in the
+		// payload, on a copy: the caller's map is not ours to change.
+		p := make(map[string]any, len(payload)+2)
 		for k, v := range payload {
 			p[k] = v
 		}
-		p[AutomationDepthKey] = src.depth
+		if src.depth > 0 {
+			p[AutomationDepthKey] = src.depth
+		}
+		if _, tick := p[PaymentTickKey]; pid != 0 && !tick {
+			p[PaymentEventKey] = pid
+		}
+		if rev != 0 {
+			p[PaymentRevertKey] = rev
+		}
 		payload = p
 	}
 	var actor, rule any

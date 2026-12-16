@@ -14,6 +14,8 @@ export interface InlineEdit {
   /** People who may be assigned in this project. */
   assignable: Member[];
   commit: (item: Item, patch: Omit<ItemPatch, "version">, optimistic: Item) => void;
+  /** commit that resolves with the saved item (undefined when it failed), for a cell that reacts to it (ADR-0135). */
+  commitSaved?: ((item: Item, patch: Omit<ItemPatch, "version">, optimistic: Item) => Promise<Item | undefined>) | undefined;
   /** Adds a choice to a field and returns its id (ADR-0090); absent when nobody here may. */
   addChoice?: ((key: string, label: string) => Promise<string>) | undefined;
   /** Admins add choices to any field; others only where the field allows it. */
