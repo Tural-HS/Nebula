@@ -58,6 +58,7 @@ export const tdoc = {
   answerRequired: "Choose whether there will be an additional driver",
   holdersFailed: (m: string) => `The item was created, but a driver was not added: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  unpaidHold: (key: string, due: string) => `${key} (due ${due}) is not paid: the document is issued automatically once it is marked paid.`,
   // Letters (ADR-0111).
   newLetter: "New outgoing letter",
   newLetterFrom: (name: string) => `New outgoing letter — ${name}`,

@@ -58,6 +58,7 @@ export const tdoc = {
   answerRequired: "Ek sürücü olup olmayacağını seçin",
   holdersFailed: (m: string) => `Kayıt oluşturuldu, ama sürücü eklenmedi: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
+  unpaidHold: (key: string, due: string) => `${key} (vade ${due}) ödenmedi: belge, ödeme işaretlenince otomatik oluşturulur.`,
   // Letters (ADR-0111).
   newLetter: "Yeni giden belge",
   newLetterFrom: (name: string) => `Giden belge oluştur — ${name}`,
