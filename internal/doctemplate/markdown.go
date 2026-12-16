@@ -12,7 +12,9 @@ import (
 // rest is shown as its text (a link's label, an image's alt text) or as
 // typed. A single line break stays a line break: a letter's address block
 // and salutation are typed line by line. A line of a lone backslash is an
-// empty paragraph.
+// empty paragraph. A block may begin with an alignment mark (ADR-0137):
+// "{align=center} text", "- {align=right} item"; without one it takes the
+// letterhead's alignment.
 
 // BlockKind is the kind of a body paragraph.
 type BlockKind int
@@ -32,10 +34,24 @@ type Span struct {
 	Italic bool
 }
 
+// Align is a paragraph's alignment (ADR-0137); "" keeps the alignment of
+// the letterhead's {{body}} paragraph.
+type Align string
+
+// Paragraph alignments.
+const (
+	AlignDefault Align = ""
+	AlignLeft    Align = "left"
+	AlignCenter  Align = "center"
+	AlignRight   Align = "right"
+	AlignJustify Align = "justify"
+)
+
 // Block is one paragraph of the body.
 type Block struct {
 	Kind   BlockKind
 	Number int // Numbered: the item's number
+	Align  Align
 	Spans  []Span
 }
 
@@ -45,7 +61,17 @@ var (
 	headingRe  = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
 	ruleRe     = regexp.MustCompile(`^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$`)
 	fenceRe    = regexp.MustCompile("^ {0,3}(?:```|~~~)")
+	alignRe    = regexp.MustCompile(`^ {0,3}\{align=(left|center|right|justify)\}[ \t]*(.*)$`)
 )
+
+// cutAlign takes a block's alignment mark off the start of its first line.
+func cutAlign(line string) (Align, string) {
+	m := alignRe.FindStringSubmatch(line)
+	if m == nil {
+		return AlignDefault, line
+	}
+	return Align(m[1]), m[2]
+}
 
 // ParseMarkdown turns Markdown into body paragraphs.
 func ParseMarkdown(src string) []Block {
@@ -53,6 +79,7 @@ func ParseMarkdown(src string) []Block {
 	type raw struct {
 		kind    BlockKind
 		number  int
+		align   Align
 		heading bool
 		lines   []string
 	}
@@ -70,8 +97,20 @@ func ParseMarkdown(src string) []Block {
 			// blank lines a letter is spaced with (ADR-0115).
 			blocks = append(blocks, raw{kind: Paragraph})
 			open, next = false, 0
+		case alignRe.MatchString(line):
+			// An aligned paragraph: the mark starts a new one; what follows
+			// it is text, never a list item or a heading.
+			align, rest := cutAlign(line)
+			if strings.TrimSpace(rest) == `\` {
+				blocks = append(blocks, raw{kind: Paragraph, align: align})
+				open, next = false, 0
+				continue
+			}
+			blocks = append(blocks, raw{kind: Paragraph, align: align, lines: []string{unquote(rest)}})
+			open, next = true, 0
 		case bulletRe.MatchString(line):
-			blocks = append(blocks, raw{kind: Bullet, lines: []string{bulletRe.FindStringSubmatch(line)[1]}})
+			align, rest := cutAlign(bulletRe.FindStringSubmatch(line)[1])
+			blocks = append(blocks, raw{kind: Bullet, align: align, lines: []string{rest}})
 			open, next = true, 0
 		case numberedRe.MatchString(line):
 			m := numberedRe.FindStringSubmatch(line)
@@ -80,7 +119,8 @@ func ParseMarkdown(src string) []Block {
 				// A list starts at its first number, as Markdown counts it.
 				n, _ = strconv.Atoi(m[1])
 			}
-			blocks = append(blocks, raw{kind: Numbered, number: n, lines: []string{m[2]}})
+			align, rest := cutAlign(m[2])
+			blocks = append(blocks, raw{kind: Numbered, number: n, align: align, lines: []string{rest}})
 			open, next = true, n+1
 		case headingRe.MatchString(line):
 			blocks = append(blocks, raw{kind: Paragraph, heading: true, lines: []string{headingRe.FindStringSubmatch(line)[1]}})
@@ -101,7 +141,7 @@ func ParseMarkdown(src string) []Block {
 				spans[i].Bold = true
 			}
 		}
-		out = append(out, Block{Kind: b.kind, Number: b.number, Spans: spans})
+		out = append(out, Block{Kind: b.kind, Number: b.number, Align: b.align, Spans: spans})
 	}
 	return out
 }
@@ -109,7 +149,7 @@ func ParseMarkdown(src string) []Block {
 // escapable are the characters a backslash makes text. While a span is
 // parsed, an escaped one is a rune of a private use plane, which no letter
 // contains.
-const escapable = "\\*_`[]()#+-.!>~"
+const escapable = "\\*_`[]()#+-.!>~{"
 
 // escapedAs maps an escapable character to its stand-in, escapedFrom back.
 var escapedAs, escapedFrom = func() (map[rune]rune, map[rune]rune) {
@@ -123,7 +163,7 @@ var escapedAs, escapedFrom = func() (map[rune]rune, map[rune]rune) {
 }()
 
 var (
-	escapedRe = regexp.MustCompile(`\\[\\*_` + "`" + `\[\]()#+\-.!>~]`)
+	escapedRe = regexp.MustCompile(`\\[\\*_` + "`" + `\[\]()#+\-.!>~{]`)
 	imageRe   = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
 	linkRe    = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 	codeRe    = regexp.MustCompile("`+([^`]*)`+")

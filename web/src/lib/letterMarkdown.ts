@@ -1,6 +1,7 @@
 // A letter's text (ADR-0111, ADR-0115): the item's description in a small
 // Markdown subset — paragraphs, line breaks, **bold**, *italic*, bullet and
-// numbered lists, and a lone "\" for an empty paragraph. parseLetterMarkdown
+// numbered lists, a lone "\" for an empty paragraph, and a block's alignment
+// mark "{align=center} " (ADR-0137). parseLetterMarkdown
 // is the TypeScript twin of the server's doctemplate.ParseMarkdown (the cases
 // in web/src/lib/letter-markdown-cases.json hold both to the same
 // result), so the sheet shows what the export prints. The editor's DOM is
@@ -8,6 +9,10 @@
 // whitelist: no HTML is ever parsed or stored.
 
 export type BlockKind = "p" | "bullet" | "numbered";
+
+/** A paragraph's alignment (ADR-0137); unset keeps the letterhead's. */
+export type Align = "left" | "center" | "right" | "justify";
+export const ALIGNS: readonly Align[] = ["left", "center", "right", "justify"];
 
 export interface Span {
   text: string;
@@ -19,6 +24,7 @@ export interface Block {
   kind: BlockKind;
   /** numbered: the item's number. */
   number?: number;
+  align?: Align;
   spans: Span[];
 }
 
@@ -27,6 +33,13 @@ const numberedRe = /^ {0,3}(\d{1,9})[.)][ \t]+(.*)$/;
 const headingRe = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const ruleRe = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const fenceRe = /^ {0,3}(?:```|~~~)/;
+const alignRe = /^ {0,3}\{align=(left|center|right|justify)\}[ \t]*(.*)$/;
+
+/** Takes a block's alignment mark off the start of its first line. */
+function cutAlign(line: string): { align?: Align; rest: string } {
+  const m = alignRe.exec(line);
+  return m ? { align: m[1] as Align, rest: m[2] ?? "" } : { rest: line };
+}
 
 /** Go's strings.TrimSpace: Unicode white space. */
 const isBlank = (s: string) => /^[\s\u0085]*$/u.test(s);
@@ -34,7 +47,7 @@ const isBlank = (s: string) => /^[\s\u0085]*$/u.test(s);
 /** Turns letter Markdown into paragraphs, as the server does. */
 export function parseLetterMarkdown(src: string): Block[] {
   src = src.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  interface Raw { kind: BlockKind; number: number; heading: boolean; lines: string[] }
+  interface Raw { kind: BlockKind; number: number; align?: Align; heading: boolean; lines: string[] }
   const blocks: Raw[] = [];
   let open = false; // the last block takes continuation lines
   let next = 0; // the number the next item of a numbered list gets
@@ -46,13 +59,23 @@ export function parseLetterMarkdown(src: string): Block[] {
       blocks.push({ kind: "p", number: 0, heading: false, lines: [] });
       open = false;
       next = 0;
+    } else if (alignRe.test(line)) {
+      // An aligned paragraph: the mark starts a new one; what follows it is
+      // text, never a list item or a heading.
+      const { align, rest } = cutAlign(line);
+      const empty = rest.trim() === "\\";
+      blocks.push({ kind: "p", number: 0, align, heading: false, lines: empty ? [] : [unquote(rest)] });
+      open = !empty;
+      next = 0;
     } else if ((m = bulletRe.exec(line))) {
-      blocks.push({ kind: "bullet", number: 0, heading: false, lines: [m[1] ?? ""] });
+      const { align, rest } = cutAlign(m[1] ?? "");
+      blocks.push({ kind: "bullet", number: 0, align, heading: false, lines: [rest] });
       open = true;
       next = 0;
     } else if ((m = numberedRe.exec(line))) {
       const n = next === 0 ? Number(m[1]) : next;
-      blocks.push({ kind: "numbered", number: n, heading: false, lines: [m[2] ?? ""] });
+      const { align, rest } = cutAlign(m[2] ?? "");
+      blocks.push({ kind: "numbered", number: n, align, heading: false, lines: [rest] });
       open = true;
       next = n + 1;
     } else if ((m = headingRe.exec(line))) {
@@ -72,6 +95,7 @@ export function parseLetterMarkdown(src: string): Block[] {
     if (b.heading) for (const s of spans) s.bold = true;
     const out: Block = { kind: b.kind, spans };
     if (b.kind === "numbered") out.number = b.number;
+    if (b.align) out.align = b.align;
     return out;
   });
 }
@@ -82,9 +106,9 @@ function unquote(line: string): string {
   return line;
 }
 
-const ESCAPABLE = "\\*_`[]()#+-.!>~";
+const ESCAPABLE = "\\*_`[]()#+-.!>~{";
 const ESCAPE_BASE = 0xf0000;
-const escapedRe = /\\([\\*_`[\]()#+\-.!>~])/g;
+const escapedRe = /\\([\\*_`[\]()#+\-.!>~{])/g;
 const imageRe = /!\[([^\]]*)\]\([^)]*\)/g;
 const linkRe = /\[([^\]]*)\]\([^)]*\)/g;
 const codeRe = /`+([^`]*)`+/g;
@@ -178,11 +202,12 @@ function inline(s: string): Span[] {
 /** Characters that are Markdown anywhere in a line. */
 const escapeInline = (s: string) => s.replace(/[\\*_`[\]]/g, "\\$&");
 
-/** Escapes what would make a line a list item, heading, quote or fence. */
+/** Escapes what would make a line a list item, heading, quote, fence or
+ * alignment mark. */
 function escapeLineStart(line: string): string {
   const m = /^(\d{1,9})([.)])/.exec(line);
   if (m) return `${m[1] ?? ""}\\${line.slice((m[1] ?? "").length)}`;
-  return /^[-+#>~]/.test(line) ? `\\${line}` : line;
+  return /^[-+#>~{]/.test(line) ? `\\${line}` : line;
 }
 
 /** Normalizes spans: drops empty ones, merges neighbours alike, keeps
@@ -248,14 +273,17 @@ export function blocksToMarkdown(blocks: Block[]): string {
   if (!content) return "";
   for (const b of blocks) {
     const text = blockText(b.spans);
+    const mark = b.align ? `{align=${b.align}}` : "";
     let md: string;
     if (b.kind === "p") {
-      md = text === "" ? "\\" : text;
-    } else if (b.kind === "bullet") {
-      md = `- ${text}`;
+      md = text === "" ? `${mark}\\` : mark === "" ? text : `${mark} ${text}`;
     } else {
-      number = prev === "numbered" ? number + 1 : (b.number ?? 1);
-      md = `${number}. ${text}`;
+      let lead = "-";
+      if (b.kind === "numbered") {
+        number = prev === "numbered" ? number + 1 : (b.number ?? 1);
+        lead = `${number}.`;
+      }
+      md = `${lead} ${mark === "" ? "" : `${mark} `}${text}`;
     }
     // List items of one list on consecutive lines; a blank line otherwise.
     if (parts.length > 0) parts.push(prev === b.kind && b.kind !== "p" ? "\n" : "\n\n");
@@ -291,6 +319,9 @@ export function renderBlocks(root: HTMLElement, blocks: Block[]): void {
       target = doc.createElement("li");
       list.append(target);
     }
+    // Through the CSSOM, not a style attribute: the CSP allows no inline
+    // style markup.
+    if (b.align) target.style.textAlign = b.align;
     for (const s of b.spans) {
       let parent: HTMLElement = target;
       if (s.bold) {
@@ -318,6 +349,30 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "IFRAME", 
 
 interface Style { bold: boolean; italic: boolean }
 
+/** An element's own alignment: its text-align or, from older markup, its
+ * align attribute. */
+function ownAlign(el: Element): Align | undefined {
+  const raw = ((el as Partial<HTMLElement>).style?.textAlign || el.getAttribute("align") || "").toLowerCase();
+  switch (raw) {
+    case "left": case "start": return "left";
+    case "center": case "-webkit-center": case "middle": return "center";
+    case "right": case "end": return "right";
+    case "justify": return "justify";
+    default: return undefined;
+  }
+}
+
+/** The alignment el's text has in the editor, as CSS inherits it: the
+ * nearest one set on el or an element between it and root. Unset is the
+ * letterhead's. */
+export function alignWithin(root: Element, el: Element): Align | undefined {
+  for (let at: Element | null = el; at && at !== root; at = at.parentElement) {
+    const a = ownAlign(at);
+    if (a) return a;
+  }
+  return undefined;
+}
+
 function styleOf(el: Element, inherited: Style): Style {
   let { bold, italic } = inherited;
   const tag = el.tagName;
@@ -340,9 +395,19 @@ function styleOf(el: Element, inherited: Style): Style {
 export function blocksFromDOM(root: HTMLElement): Block[] {
   const blocks: Block[] = [];
   let cur = null as Block | null;
+  // The element a new block starts in: its alignment is the block's.
+  let ctx: Element = root;
+  const within = (el: Element, walk: () => void) => {
+    const saved = ctx;
+    ctx = el;
+    walk();
+    ctx = saved;
+  };
   const begin = (kind: BlockKind, number?: number) => {
     cur = { kind, spans: [] };
     if (number !== undefined) cur.number = number;
+    const align = alignWithin(root, ctx);
+    if (align) cur.align = align;
     blocks.push(cur);
     return cur;
   };
@@ -380,7 +445,7 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
         return;
       }
       end();
-      walkBlockChildren(el, styleOf(el, st));
+      within(el, () => { walkBlockChildren(el, styleOf(el, st)); });
       end();
       return;
     }
@@ -397,8 +462,10 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
         walkList(child);
         continue;
       }
-      begin(numbered ? "numbered" : "bullet", numbered ? n++ : undefined);
-      child.childNodes.forEach((c) => { walkInline(c, styleOf(child, { bold: false, italic: false }), true); });
+      within(child, () => {
+        begin(numbered ? "numbered" : "bullet", numbered ? n++ : undefined);
+        child.childNodes.forEach((c) => { walkInline(c, styleOf(child, { bold: false, italic: false }), true); });
+      });
       end();
     }
     end();
@@ -414,7 +481,7 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
         }
         if (BLOCK_TAGS.has(tag)) {
           end();
-          walkBlockChildren(c as Element, styleOf(c as Element, st));
+          within(c as Element, () => { walkBlockChildren(c as Element, styleOf(c as Element, st)); });
           end();
           return;
         }
@@ -422,7 +489,7 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
       walkInline(c, st, false);
     });
     // An empty paragraph still counts.
-    if (!cur && (el.tagName === "P" || el.tagName === "DIV") && el !== root && el.childNodes.length > 0 && !el.textContent) begin("p");
+    if (!cur && (el.tagName === "P" || el.tagName === "DIV") && el !== root && el.childNodes.length > 0 && !el.textContent) within(el, () => begin("p"));
   };
 
   walkBlockChildren(root, { bold: false, italic: false });
@@ -436,9 +503,106 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
     }
     const out: Block = { kind: b.kind, spans: normalizeSpans(spans) };
     if (b.number !== undefined) out.number = b.number;
+    if (b.align) out.align = b.align;
     return out;
   });
 }
 
 /** The editor's text as letter Markdown. */
 export const domToMarkdown = (root: HTMLElement) => blocksToMarkdown(blocksFromDOM(root));
+
+// ---------------------------------------------------------------------------
+// Alignment (ADR-0137)
+// ---------------------------------------------------------------------------
+
+const PARAGRAPH_TAGS = new Set([...BLOCK_TAGS, "LI"]);
+
+/** The editor's paragraphs: the block elements that hold no other block
+ * (a list item counts even with a list inside it). */
+function paragraphsOf(root: HTMLElement): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  root.querySelectorAll<HTMLElement>("*").forEach((el) => {
+    if (!PARAGRAPH_TAGS.has(el.tagName)) return;
+    if (el.tagName === "LI" || !Array.from(el.querySelectorAll("*")).some((d) => BLOCK_TAGS.has(d.tagName))) out.push(el);
+  });
+  return out;
+}
+
+/** Wraps text and inline elements lying straight in root in paragraphs, so
+ * each line of text has an element to carry its alignment; reports whether
+ * any was. */
+function wrapLoose(root: HTMLElement): boolean {
+  const doc = root.ownerDocument;
+  let wrapped = false;
+  let run: Node[] = [];
+  const flush = () => {
+    if (run.length > 0 && run.some((n) => n.nodeType === 1 || (n.nodeValue ?? "") !== "")) {
+      const p = doc.createElement("p");
+      run[0]?.parentNode?.insertBefore(p, run[0]);
+      p.append(...run);
+      wrapped = true;
+    }
+    run = [];
+  };
+  for (const n of Array.from(root.childNodes)) {
+    const block = n.nodeType === 1 && (PARAGRAPH_TAGS.has((n as Element).tagName) || ["UL", "OL"].includes((n as Element).tagName));
+    if (block) flush();
+    else run.push(n);
+  }
+  flush();
+  return wrapped;
+}
+
+/** The paragraphs a selection range touches; for a caret, the one it is in. */
+export function paragraphsInRange(root: HTMLElement, range: Range): HTMLElement[] {
+  const all = paragraphsOf(root);
+  const hit = all.filter((el) => range.intersectsNode(el));
+  if (hit.length > 0) {
+    // A list item holding a list is hit by a selection in the inner list
+    // alone; it is only chosen when its own text is.
+    return hit.filter((el) => el.tagName !== "LI" || !all.some((o) => o !== el && el.contains(o) && hit.includes(o)) || ownTextHit(el, range));
+  }
+  // A caret between two paragraphs: the one after it.
+  const at = range.startContainer.childNodes[range.startOffset] ?? range.startContainer;
+  const el = at.nodeType === 1 ? at as Element : at.parentElement;
+  const p = el?.closest("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, pre");
+  return p && p !== root && root.contains(p) ? [p as HTMLElement] : [];
+}
+
+function ownTextHit(li: HTMLElement, range: Range): boolean {
+  return Array.from(li.childNodes).some((n) => !(n.nodeType === 1 && ["UL", "OL"].includes((n as Element).tagName)) && range.intersectsNode(n));
+}
+
+/** Aligns the paragraphs the selection touches; reports whether any was. */
+export function alignSelection(root: HTMLElement, align: Align): boolean {
+  const sel = root.ownerDocument.getSelection();
+  if (!sel || sel.rangeCount === 0) return false;
+  let range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return false;
+  // Moving loose text into a paragraph would drop the selection: put it
+  // back where it was (the text nodes are the same ones).
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  if (wrapLoose(root) && startContainer !== root && endContainer !== root) {
+    range = root.ownerDocument.createRange();
+    range.setStart(startContainer, startOffset);
+    range.setEnd(endContainer, endOffset);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  const targets = paragraphsInRange(root, range);
+  for (const el of targets) {
+    el.style.textAlign = align;
+    el.removeAttribute("align");
+  }
+  return targets.length > 0;
+}
+
+/** The alignment of the paragraph the selection starts in; unset is the
+ * letterhead's (fallback). */
+export function selectionAlign(root: HTMLElement, fallback: Align): Align {
+  const sel = root.ownerDocument.getSelection();
+  const node = sel?.anchorNode;
+  if (!node || !root.contains(node)) return fallback;
+  const el = node.nodeType === 1 ? node as Element : node.parentElement;
+  return (el && alignWithin(root, el)) ?? fallback;
+}

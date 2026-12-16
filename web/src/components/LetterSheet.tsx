@@ -10,7 +10,7 @@ import { documentKeys, fetchLetterSheet, type LetterLayout, type LetterSheet as 
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { commandActive, insertText, runCommand, paragraphsAsP, type EditCommand } from "../lib/editing";
-import { domToMarkdown, parseLetterMarkdown, renderBlocks } from "../lib/letterMarkdown";
+import { alignSelection, domToMarkdown, parseLetterMarkdown, renderBlocks, selectionAlign, type Align } from "../lib/letterMarkdown";
 import { findStretch, fontStack, measureSheet, pdfBytes, type SheetGeometry, type SheetText } from "../lib/letterSheet";
 
 /** How sharp the page is drawn: device pixels per point at 1:1 on screen. */
@@ -210,7 +210,11 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
   };
 
   // The toolbar's buttons light up for the selection's formatting.
-  const [active, setActive] = useState({ bold: false, italic: false, ol: false, ul: false });
+  const [active, setActive] = useState<{ bold: boolean; italic: boolean; ol: boolean; ul: boolean; align: Align | null }>(
+    { bold: false, italic: false, ol: false, ul: false, align: null });
+  // A paragraph without its own alignment has the letterhead's (ADR-0137).
+  const baseAlign = useRef<Align>(g.align);
+  useEffect(() => { baseAlign.current = g.align; }, [g.align]);
   useEffect(() => {
     const update = () => {
       const el = editor.current;
@@ -219,6 +223,7 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
       setActive({
         bold: commandActive("bold"), italic: commandActive("italic"),
         ol: commandActive("insertOrderedList"), ul: commandActive("insertUnorderedList"),
+        align: selectionAlign(el, baseAlign.current),
       });
     };
     document.addEventListener("selectionchange", update);
@@ -228,6 +233,17 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
   const command = (name: EditCommand) => {
     editor.current?.focus();
     runCommand(name);
+    onInput();
+  };
+
+  // Alignment is the paragraph's: every paragraph the selection touches
+  // takes it, as in a word processor (ADR-0137).
+  const align = (to: Align) => {
+    const el = editor.current;
+    if (!el) return;
+    el.focus();
+    if (!alignSelection(el, to)) return;
+    setActive((a) => ({ ...a, align: to }));
     onInput();
   };
 
@@ -262,6 +278,10 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
           <ToolButton label={tdoc.sheetItalic} pressed={active.italic} onClick={() => { command("italic"); }}><i className="font-serif">I</i></ToolButton>
           <ToolButton label={tdoc.sheetNumbered} pressed={active.ol} onClick={() => { command("insertOrderedList"); }}>1.</ToolButton>
           <ToolButton label={tdoc.sheetBullets} pressed={active.ul} onClick={() => { command("insertUnorderedList"); }}>•</ToolButton>
+          <span aria-hidden className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
+          {ALIGN_BUTTONS.map(([to, label]) => (
+            <ToolButton key={to} label={tdoc[label]} pressed={active.align === to} onClick={() => { align(to); }}><AlignIcon align={to} /></ToolButton>
+          ))}
           <span role="status" className={"ml-2 text-xs " + (state === "failed" ? "text-red-700 dark:text-red-300" : "text-zinc-500 dark:text-zinc-400")}>{status}</span>
         </div>
       )}
@@ -320,6 +340,25 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
         </div>
       </div>
     </div>
+  );
+}
+
+const ALIGN_BUTTONS = [
+  ["left", "sheetAlignLeft"], ["center", "sheetAlignCenter"], ["right", "sheetAlignRight"], ["justify", "sheetAlignJustify"],
+] as const satisfies readonly (readonly [Align, keyof typeof tdoc])[];
+
+/** Four lines set as the alignment sets text. */
+function AlignIcon({ align }: { align: Align }) {
+  const lines = [16, 10, 14, 8];
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" className="mx-auto h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
+      {lines.map((w, i) => {
+        const len = align === "justify" ? (i === lines.length - 1 ? 10 : 14) : w - 2;
+        const x = align === "center" ? (16 - len) / 2 : align === "right" ? 15 - len : 1;
+        const y = 2.5 + i * 3.7;
+        return <line key={i} x1={x} y1={y} x2={x + len} y2={y} />;
+      })}
+    </svg>
   );
 }
 

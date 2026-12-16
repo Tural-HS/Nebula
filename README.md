@@ -57,6 +57,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Hər müştərinin öz etibarnamə müddəti (1/3/6/12 ay), əl ilə vermədə təqvim, qüvvədə olarkən təkrar verilməmə, RSK xəbərdarlığı: [ADR-0134](docs/adr/0134-per-customer-document-months.md)
 - Səhvən işarələnmiş "Ödədi"nin geri alınması: "Geri al" bildirişi, admin üçün "Son ödənişi geri al", ödəniş jurnalı: [ADR-0135](docs/adr/0135-payment-undo-journal.md)
 - Ödəməyən müştəriyə etibarnamə yoxdur, verilmiş sənədin tarixini yalnız admin verildiyi gün düzəldir: [ADR-0136](docs/adr/0136-document-payment-first-and-period-lock.md)
+- Məktub mətnində abzasın düzlənməsi (sola, mərkəzə, sağa, hər iki tərəfə), Markdown-da `{align=…}` işarəsi: [ADR-0137](docs/adr/0137-letter-paragraph-alignment.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
