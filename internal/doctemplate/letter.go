@@ -33,7 +33,14 @@ var (
 	rPrHeadRe = regexp.MustCompile(`^(?:\s*<w:(?:rStyle|rFonts)\b[^>]*/>)*`)
 	// The paragraph properties that come after ind in the schema's order.
 	pPrTailRe = regexp.MustCompile(`<w:(?:contextualSpacing|mirrorIndents|suppressOverlap|jc|textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|pPrChange)\b`)
+	// The paragraph properties that come after jc in the schema's order.
+	jcTailRe = regexp.MustCompile(`<w:(?:textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|pPrChange)\b`)
+	jcElemRe = regexp.MustCompile(`<w:jc\b[^>]*/>|(?s)<w:jc\b[^>]*>.*?</w:jc>`)
 )
+
+// jcValue is a paragraph alignment as Word writes it (ST_Jc). left and right
+// rather than start and end: LibreOffice, which makes the PDF, reads both.
+var jcValue = map[Align]string{AlignLeft: "left", AlignCenter: "center", AlignRight: "right", AlignJustify: "both"}
 
 // HasBody reports whether the template has the letter text placeholder.
 func (t *Template) HasBody() bool {
@@ -129,6 +136,9 @@ func bodyXML(blocks []Block, pPr, rPr string) []byte {
 		if blk.Kind != Paragraph {
 			ppr = withIndent(ppr)
 		}
+		if jc, ok := jcValue[blk.Align]; ok {
+			ppr = withJc(ppr, jc)
+		}
 		if i == len(blocks)-1 && sect != "" {
 			ppr = withSect(ppr, sect)
 		}
@@ -163,6 +173,28 @@ func withIndent(pPr string) string {
 		return body[:at] + ind + body[at:] + "</w:pPr>"
 	}
 	return body + ind + "</w:pPr>"
+}
+
+// withJc sets a paragraph's alignment (ADR-0137), replacing the one the
+// letterhead's paragraph has. A tracked change's old properties
+// (pPrChange) are left as they are.
+func withJc(pPr, val string) string {
+	jc := `<w:jc w:val="` + val + `"/>`
+	if pPr == "" || !strings.Contains(pPr, "</w:pPr>") {
+		return "<w:pPr>" + jc + "</w:pPr>"
+	}
+	body := strings.TrimSuffix(pPr, "</w:pPr>")
+	tail := ""
+	if i := strings.Index(body, "<w:pPrChange"); i >= 0 {
+		body, tail = body[:i], body[i:]
+	}
+	body = jcElemRe.ReplaceAllString(body, "")
+	gt := strings.IndexByte(body, '>') + 1
+	if loc := jcTailRe.FindStringIndex(body[gt:]); loc != nil {
+		at := gt + loc[0]
+		return body[:at] + jc + body[at:] + tail + "</w:pPr>"
+	}
+	return body + jc + tail + "</w:pPr>"
 }
 
 func withSect(pPr, sect string) string {

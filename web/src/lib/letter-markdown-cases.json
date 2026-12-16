@@ -1,5 +1,5 @@
 {
-  "_comment": "Letter Markdown (ADR-0111, ADR-0115): what ParseMarkdown (Go) and parseLetterMarkdown (web/src/lib/letterMarkdown.ts) must both make of each input. Kinds: p, bullet, numbered.",
+  "_comment": "Letter Markdown (ADR-0111, ADR-0115): what ParseMarkdown (Go) and parseLetterMarkdown (web/src/lib/letterMarkdown.ts) must both make of each input. Kinds: p, bullet, numbered; align (ADR-0137): left, center, right, justify, absent for the letterhead's.",
   "cases": [
     { "md": "", "blocks": [] },
     { "md": "  \n\n", "blocks": [] },
@@ -34,6 +34,19 @@
     { "md": "\\\n\na\n\n\\\n\n\\\n\n1. b", "blocks": [
       { "kind": "p", "spans": [] }, { "kind": "p", "spans": [{ "text": "a" }] }, { "kind": "p", "spans": [] }, { "kind": "p", "spans": [] },
       { "kind": "numbered", "number": 1, "spans": [{ "text": "b" }] }] },
-    { "md": "a\n\\\nb", "blocks": [{ "kind": "p", "spans": [{ "text": "a" }] }, { "kind": "p", "spans": [] }, { "kind": "p", "spans": [{ "text": "b" }] }] }
+    { "md": "a\n\\\nb", "blocks": [{ "kind": "p", "spans": [{ "text": "a" }] }, { "kind": "p", "spans": [] }, { "kind": "p", "spans": [{ "text": "b" }] }] },
+    { "md": "{align=center} Başlıq\n\nmətn\n{align=right} imza\n\n{align=right}\\\n\n- {align=right} bənd\n  davamı\n2. {align=justify} iki\n\n{align=left}**sol** *x*", "blocks": [
+      { "kind": "p", "align": "center", "spans": [{ "text": "Başlıq" }] },
+      { "kind": "p", "spans": [{ "text": "mətn" }] },
+      { "kind": "p", "align": "right", "spans": [{ "text": "imza" }] },
+      { "kind": "p", "align": "right", "spans": [] },
+      { "kind": "bullet", "align": "right", "spans": [{ "text": "bənd\ndavamı" }] },
+      { "kind": "numbered", "number": 2, "align": "justify", "spans": [{ "text": "iki" }] },
+      { "kind": "p", "align": "left", "spans": [{ "text": "sol", "bold": true }, { "text": " " }, { "text": "x", "italic": true }] }] },
+    { "md": "{align=center} - yox\n\n{align=middle} yox\n\n\\{align=center} mətn\n\n## {align=center} başlıq", "blocks": [
+      { "kind": "p", "align": "center", "spans": [{ "text": "- yox" }] },
+      { "kind": "p", "spans": [{ "text": "{align=middle} yox" }] },
+      { "kind": "p", "spans": [{ "text": "{align=center} mətn" }] },
+      { "kind": "p", "spans": [{ "text": "{align=center} başlıq", "bold": true }] }] }
   ]
 }

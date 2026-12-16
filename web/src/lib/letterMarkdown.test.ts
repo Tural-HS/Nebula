@@ -2,15 +2,15 @@
 import { describe, expect, it } from "vitest";
 
 import shared from "./letter-markdown-cases.json";
-import { blocksFromDOM, blocksToMarkdown, domToMarkdown, parseLetterMarkdown, renderBlocks, type Block } from "./letterMarkdown";
+import { alignSelection, blocksFromDOM, blocksToMarkdown, domToMarkdown, parseLetterMarkdown, renderBlocks, selectionAlign, type Block } from "./letterMarkdown";
 
 // The cases the server's ParseMarkdown is held to (ADR-0115).
-interface Case { md: string; blocks: { kind: Block["kind"]; number?: number; spans: { text: string; bold?: boolean; italic?: boolean }[] }[] }
+interface Case { md: string; blocks: { kind: Block["kind"]; number?: number; align?: Block["align"]; spans: { text: string; bold?: boolean; italic?: boolean }[] }[] }
 const cases = (shared as { cases: Case[] }).cases;
 
 /** Drops the unset optional keys, as the shared cases write them. */
 const plain = (blocks: Block[]) => blocks.map((b) => ({
-  kind: b.kind, ...(b.kind === "numbered" ? { number: b.number } : {}),
+  kind: b.kind, ...(b.kind === "numbered" ? { number: b.number } : {}), ...(b.align ? { align: b.align } : {}),
   spans: b.spans.map((s) => ({ text: s.text, ...(s.bold ? { bold: true } : {}), ...(s.italic ? { italic: true } : {}) })),
 }));
 const want = (c: Case) => c.blocks.map((b) => ({ ...b, ...(b.kind === "numbered" ? { number: b.number } : {}) }));
@@ -144,3 +144,85 @@ function mergeAlike(spans: { text: string; bold?: boolean; italic?: boolean }[])
   }
   return out;
 }
+
+describe("alignment (ADR-0137)", () => {
+  it("writes the mark the server reads, escaping a typed one", () => {
+    const blocks: Block[] = [
+      { kind: "p", align: "center", spans: [{ text: "Başlıq", bold: true }] },
+      { kind: "p", spans: [{ text: "{align=right} yazılıb\n{align=left} da" }] },
+      { kind: "p", align: "right", spans: [] },
+      { kind: "bullet", align: "justify", spans: [{ text: "bənd" }] },
+      { kind: "numbered", number: 1, spans: [{ text: "- bir" }] },
+      { kind: "numbered", number: 2, align: "left", spans: [] },
+    ];
+    const md = blocksToMarkdown(blocks);
+    expect(md).toBe("{align=center} **Başlıq**\n\n\\{align=right} yazılıb\n\\{align=left} da\n\n{align=right}\\\n\n" +
+      "- {align=justify} bənd\n\n1. \\- bir\n2. {align=left} ");
+    expect(plain(parseLetterMarkdown(md))).toEqual(plain(blocks));
+  });
+
+  it("keeps letters saved before it as they were", () => {
+    expect(plain(parseLetterMarkdown("Hörmətli cənab,\n\n- x"))).toEqual([
+      { kind: "p", spans: [{ text: "Hörmətli cənab," }] }, { kind: "bullet", spans: [{ text: "x" }] }]);
+  });
+
+  it("shows it in the editor and reads it back, as CSS inherits it", () => {
+    const root = document.createElement("div");
+    root.style.textAlign = "justify"; // the letterhead's, not the text's
+    renderBlocks(root, parseLetterMarkdown("{align=center} a\n\nb\n\n- {align=right} c"));
+    expect(root.querySelector("p")?.style.textAlign).toBe("center");
+    expect(root.querySelector("li")?.style.textAlign).toBe("right");
+    expect(domToMarkdown(root)).toBe("{align=center} a\n\nb\n\n- {align=right} c");
+    // Older markup: an align attribute; a paragraph inside an aligned div.
+    const div = document.createElement("div");
+    div.setAttribute("align", "right");
+    const inner = document.createElement("p");
+    inner.textContent = "d";
+    div.append(inner);
+    root.append(div);
+    expect(plain(blocksFromDOM(root)).at(-1)).toEqual({ kind: "p", align: "right", spans: [{ text: "d" }] });
+  });
+
+  it("aligns every paragraph the selection touches, and only those", () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    renderBlocks(root, parseLetterMarkdown("bir\n\niki\n\nüç\n\n- dörd"));
+    const ps = root.querySelectorAll("p");
+    const range = document.createRange();
+    range.setStart(ps[0]?.firstChild as Node, 1); // inside a word of the first
+    range.setEnd(ps[1]?.firstChild as Node, 2); // to part of the second
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    expect(alignSelection(root, "right")).toBe(true);
+    expect(domToMarkdown(root)).toBe("{align=right} bir\n\n{align=right} iki\n\nüç\n\n- dörd");
+    expect(selectionAlign(root, "justify")).toBe("right");
+
+    // A caret in the list item: that item.
+    const li = root.querySelector("li")?.firstChild as Node;
+    range.setStart(li, 0);
+    range.collapse(true);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    expect(selectionAlign(root, "justify")).toBe("justify");
+    alignSelection(root, "center");
+    expect(domToMarkdown(root)).toBe("{align=right} bir\n\n{align=right} iki\n\nüç\n\n- {align=center} dörd");
+    root.remove();
+  });
+
+  it("gives loose text a paragraph to align", () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    root.append("tək mətn");
+    const range = document.createRange();
+    range.setStart(root.firstChild as Node, 2);
+    range.collapse(true);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    expect(alignSelection(root, "center")).toBe(true);
+    expect(domToMarkdown(root)).toBe("{align=center} tək mətn");
+    // The caret stays in the text it was in.
+    expect(document.getSelection()?.anchorNode?.nodeValue).toBe("tək mətn");
+    root.remove();
+  });
+});

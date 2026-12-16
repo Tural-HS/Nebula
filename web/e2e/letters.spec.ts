@@ -86,12 +86,18 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   await page.keyboard.type("birinci");
   await page.keyboard.press("Enter");
   await page.keyboard.type("ikinci");
+  // The salutation centred (ADR-0137): the paragraph the caret is in.
+  await text.getByText("Hörmətli cənab,").click();
+  const center = panel.getByRole("button", { name: "Mərkəzə düzlə" });
+  await center.click();
+  await expect(center).toHaveAttribute("aria-pressed", "true");
+  await expect(text.locator("p").first()).toHaveCSS("text-align", "center");
   // Saved by itself once typing pauses, as letter Markdown.
   await expect(panel.getByText("Yadda saxlanıldı")).toBeVisible({ timeout: 15_000 });
   const alice = await apiAs("alice");
   const stored = (await (await alice.get(`workspaces/${seed.ws}/projects/RST/items/1`)).json()) as { description: string };
   await alice.dispose();
-  expect(stored.description).toBe("Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
+  expect(stored.description).toBe("{align=center} Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
   await expect(text.locator("strong, b")).toHaveText("vacib");
 
   // Export: .docx and .pdf on the letterhead, named after the blank and key.

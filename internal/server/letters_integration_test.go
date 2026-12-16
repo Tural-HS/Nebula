@@ -183,7 +183,7 @@ func TestLetterBlank(t *testing.T) {
 	// The text is the description; Markdown becomes Word paragraphs.
 	v := e.must(200, "carol", "GET", letterPath, nil).Body["version"]
 	e.must(200, "carol", "PATCH", letterPath, map[string]any{"version": v,
-		"description": "Hörmətli cənab,\n\nBu **vacib** <məktub>.\n\n1. birinci\n2. ikinci"})
+		"description": "{align=center} Hörmətli cənab,\n\nBu **vacib** <məktub>.\n\n1. birinci\n2. {align=right} ikinci"})
 	pdfAtt := e.must(201, "carol", "POST", letterPath+"/documents/render", map[string]any{"format": "pdf"}).Body
 	if pdfAtt["content_type"] != "application/pdf" || !strings.HasSuffix(pdfAtt["filename"].(string), ".pdf") {
 		t.Fatalf("pdf: %v", pdfAtt)
@@ -191,7 +191,10 @@ func TestLetterBlank(t *testing.T) {
 	raw := e.download("carol", letterPath+"/attachments/"+pdfAtt["id"].(string)+"/content").Body.Bytes()
 	doc, _ = docxText(t, bytes.TrimPrefix(raw, []byte("%PDF-1.7\n")))
 	for _, want := range []string{"Hörmətli cənab,", `<w:b/><w:bCs/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">vacib</w:t>`,
-		"&lt;məktub&gt;", `<w:t xml:space="preserve">1.</w:t><w:tab/>`, `<w:ind w:left="720" w:hanging="360"/><w:jc w:val="both"/>`, "Direktor"} {
+		"&lt;məktub&gt;", `<w:t xml:space="preserve">1.</w:t><w:tab/>`, `<w:ind w:left="720" w:hanging="360"/><w:jc w:val="both"/>`, "Direktor",
+		// Each paragraph's own alignment (ADR-0137); the others keep the blank's.
+		`<w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">Hörmətli cənab,</w:t>`,
+		`<w:ind w:left="720" w:hanging="360"/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">2.</w:t>`} {
 		if !strings.Contains(doc, want) {
 			t.Fatalf("letter lacks %q:\n%s", want, doc)
 		}

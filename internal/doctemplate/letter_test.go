@@ -140,6 +140,7 @@ func TestMarkdownCases(t *testing.T) {
 	type block struct {
 		Kind   string `json:"kind"`
 		Number int    `json:"number"`
+		Align  string `json:"align"`
 		Spans  []span `json:"spans"`
 	}
 	var file struct {
@@ -163,7 +164,7 @@ func TestMarkdownCases(t *testing.T) {
 			for _, s := range b.Spans {
 				spans = append(spans, Span(s))
 			}
-			want = append(want, Block{Kind: k, Number: b.Number, Spans: spans})
+			want = append(want, Block{Kind: k, Number: b.Number, Align: Align(b.Align), Spans: spans})
 		}
 		got := ParseMarkdown(c.MD)
 		if len(got) == 0 && len(want) == 0 {
@@ -171,6 +172,52 @@ func TestMarkdownCases(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%q:\n got  %#v\n want %#v", c.MD, got, want)
+		}
+	}
+}
+
+// TestRenderLetterAlign: a block's alignment replaces the letterhead
+// paragraph's jc in its place in the schema's order; a block without one
+// keeps the letterhead's (ADR-0137).
+func TestRenderLetterAlign(t *testing.T) {
+	tpl, err := Parse(docx(t, letterPara))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := ParseMarkdown("{align=center} Başlıq\n\nmətn\n\n{align=right}\\\n\n- {align=right} bənd\n\n{align=left} sol\n\n{align=justify} hər iki")
+	out, err := tpl.RenderLetter(values(map[string]string{}), body, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := entries(t, out)["word/document.xml"]
+	for _, want := range []string{
+		`<w:p><w:pPr><w:spacing w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">Başlıq</w:t>`,
+		`<w:p><w:pPr><w:spacing w:after="120"/><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">mətn</w:t>`,
+		`<w:p><w:pPr><w:spacing w:after="120"/><w:jc w:val="right"/></w:pPr></w:p>`,
+		`<w:pPr><w:spacing w:after="120"/><w:ind w:left="720" w:hanging="360"/><w:jc w:val="right"/></w:pPr>`,
+		`<w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">sol</w:t>`,
+		`<w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">hər iki</w:t>`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("missing %s\nin %s", want, doc)
+		}
+	}
+	if n := strings.Count(doc, "<w:jc "); n != 6 {
+		t.Errorf("%d jc elements, want one per paragraph (6)", n)
+	}
+}
+
+func TestWithJc(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"", `<w:pPr><w:jc w:val="center"/></w:pPr>`},
+		{"<w:pPr/>", `<w:pPr><w:jc w:val="center"/></w:pPr>`},
+		{`<w:pPr><w:spacing w:after="0"/></w:pPr>`, `<w:pPr><w:spacing w:after="0"/><w:jc w:val="center"/></w:pPr>`},
+		{`<w:pPr><w:jc w:val="both"/><w:rPr><w:b/></w:rPr></w:pPr>`, `<w:pPr><w:jc w:val="center"/><w:rPr><w:b/></w:rPr></w:pPr>`},
+		{`<w:pPr><w:ind w:left="1"/><w:outlineLvl w:val="0"/><w:pPrChange w:id="1"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange></w:pPr>`,
+			`<w:pPr><w:ind w:left="1"/><w:jc w:val="center"/><w:outlineLvl w:val="0"/><w:pPrChange w:id="1"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange></w:pPr>`},
+	} {
+		if got := withJc(c.in, "center"); got != c.want {
+			t.Errorf("withJc(%s)\n got  %s\n want %s", c.in, got, c.want)
 		}
 	}
 }
