@@ -65,12 +65,12 @@ var (
 )
 
 // cutAlign takes a block's alignment mark off the start of its first line.
-func cutAlign(line string) (Align, string, bool) {
+func cutAlign(line string) (Align, string) {
 	m := alignRe.FindStringSubmatch(line)
 	if m == nil {
-		return AlignDefault, line, false
+		return AlignDefault, line
 	}
-	return Align(m[1]), m[2], true
+	return Align(m[1]), m[2]
 }
 
 // ParseMarkdown turns Markdown into body paragraphs.
@@ -100,7 +100,7 @@ func ParseMarkdown(src string) []Block {
 		case alignRe.MatchString(line):
 			// An aligned paragraph: the mark starts a new one; what follows
 			// it is text, never a list item or a heading.
-			align, rest, _ := cutAlign(line)
+			align, rest := cutAlign(line)
 			if strings.TrimSpace(rest) == `\` {
 				blocks = append(blocks, raw{kind: Paragraph, align: align})
 				open, next = false, 0
@@ -109,7 +109,7 @@ func ParseMarkdown(src string) []Block {
 			blocks = append(blocks, raw{kind: Paragraph, align: align, lines: []string{unquote(rest)}})
 			open, next = true, 0
 		case bulletRe.MatchString(line):
-			align, rest, _ := cutAlign(bulletRe.FindStringSubmatch(line)[1])
+			align, rest := cutAlign(bulletRe.FindStringSubmatch(line)[1])
 			blocks = append(blocks, raw{kind: Bullet, align: align, lines: []string{rest}})
 			open, next = true, 0
 		case numberedRe.MatchString(line):
@@ -119,7 +119,7 @@ func ParseMarkdown(src string) []Block {
 				// A list starts at its first number, as Markdown counts it.
 				n, _ = strconv.Atoi(m[1])
 			}
-			align, rest, _ := cutAlign(m[2])
+			align, rest := cutAlign(m[2])
 			blocks = append(blocks, raw{kind: Numbered, number: n, align: align, lines: []string{rest}})
 			open, next = true, n+1
 		case headingRe.MatchString(line):
