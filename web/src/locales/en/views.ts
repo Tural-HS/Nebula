@@ -80,6 +80,7 @@ export const tv = {
     due_date: "Due date",
     created_at: "Created",
     updated_at: "Updated",
+    doc_number: "Document No.",
   },
   export: {
     action: "Export",

@@ -35,7 +35,7 @@ const (
 
 // Built-in table columns, in their default order. Custom fields are
 // "field.<key>".
-var builtinColumns = []string{"key", "title", "type", "status", "assignee", "due_date", "created_at", "updated_at"}
+var builtinColumns = []string{"key", "title", "type", "status", "assignee", "due_date", "created_at", "updated_at", "doc_number"}
 
 // ViewFilters are the list filters of GET …/items, in the same terms.
 type ViewFilters struct {

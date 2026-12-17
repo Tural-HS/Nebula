@@ -77,6 +77,7 @@ export const tv = {
     due_date: "Son tarix",
     created_at: "Yaradılıb",
     updated_at: "Yenilənib",
+    doc_number: "Sənəd №",
   },
   export: {
     action: "İxrac",

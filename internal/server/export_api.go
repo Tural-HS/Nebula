@@ -70,13 +70,13 @@ var exportWords = map[string]struct {
 	yes, no string
 }{
 	"az": {map[string]string{"key": "#", "title": "Başlıq", "type": "Tip", "status": "Status", "assignee": "İcraçı",
-		"due_date": "Son tarix", "created_at": "Yaradılıb", "updated_at": "Yenilənib", "currency": "valyuta"}, "Bəli", "Xeyr"},
+		"due_date": "Son tarix", "created_at": "Yaradılıb", "updated_at": "Yenilənib", "doc_number": "Sənəd №", "currency": "valyuta"}, "Bəli", "Xeyr"},
 	"en": {map[string]string{"key": "#", "title": "Title", "type": "Type", "status": "Status", "assignee": "Assignee",
-		"due_date": "Due date", "created_at": "Created", "updated_at": "Updated", "currency": "currency"}, "Yes", "No"},
+		"due_date": "Due date", "created_at": "Created", "updated_at": "Updated", "doc_number": "Document No.", "currency": "currency"}, "Yes", "No"},
 	"tr": {map[string]string{"key": "#", "title": "Başlık", "type": "Tür", "status": "Durum", "assignee": "Sorumlu",
-		"due_date": "Bitiş tarihi", "created_at": "Oluşturuldu", "updated_at": "Güncellendi", "currency": "para birimi"}, "Evet", "Hayır"},
+		"due_date": "Bitiş tarihi", "created_at": "Oluşturuldu", "updated_at": "Güncellendi", "doc_number": "Belge No", "currency": "para birimi"}, "Evet", "Hayır"},
 	"ru": {map[string]string{"key": "#", "title": "Заголовок", "type": "Тип", "status": "Статус", "assignee": "Исполнитель",
-		"due_date": "Срок", "created_at": "Создано", "updated_at": "Обновлено", "currency": "валюта"}, "Да", "Нет"},
+		"due_date": "Срок", "created_at": "Создано", "updated_at": "Обновлено", "doc_number": "№ документа", "currency": "валюта"}, "Да", "Нет"},
 }
 
 type exportRequest struct {
@@ -279,6 +279,11 @@ func (e *exportRow) cell(c exportColumn, it store.Item) tableexport.Cell {
 		return tableexport.DateTimeCell(wallClock(it.CreatedAt, e.loc))
 	case "updated_at":
 		return tableexport.DateTimeCell(wallClock(it.UpdatedAt, e.loc))
+	case "doc_number":
+		if it.DocNumber == nil {
+			return tableexport.Cell{}
+		}
+		return tableexport.TextCell(*it.DocNumber)
 	}
 	if c.field == nil {
 		return tableexport.Cell{}

@@ -216,6 +216,8 @@ export interface Item {
   passive?: boolean;
   /** When it was made passive; null while active. */
   passive_at?: string | null;
+  /** An issued document's number (ADR-0140); absent otherwise. */
+  doc_number?: string | null;
   version: number;
   created_at: string;
   updated_at: string;
