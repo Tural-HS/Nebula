@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, path } from "./client";
-import type { ActivityPage, Choice, Comment, CommentPage, FieldDefinition, FieldSums, FieldValue, Item, ItemPage, ItemType, Me, Member, Project, ProjectMember, StatusCategory, TransitionTarget, Workspace } from "./types";
+import type { ActivityPage, Choice, Comment, CommentPage, FieldDefinition, FieldSums, FieldValue, Item, ItemPage, ItemType, Me, Member, Project, ProjectMember, Status, StatusCategory, TransitionTarget, Workspace } from "./types";
 import type { CreateWorkspaceBody } from "../lib/workspaceKinds";
 
 export const keys = {
@@ -91,6 +91,29 @@ export function useAddChoice(ws: string) {
       api<{ choice: Choice; field: FieldDefinition }>("POST", path`/workspaces/${ws}/fields/${v.key}/choices`, { label: v.label }),
     onSuccess: ({ field }) => {
       qc.setQueryData<FieldDefinition[]>(keys.fields(ws), (old) => old?.map((f) => (f.key === field.key ? field : f)));
+    },
+  });
+}
+
+/**
+ * An admin adds a status to a workflow from the table (ADR-0138): open to
+ * every move, selected right away. Item types, workflows and the cached
+ * transition lists are refreshed.
+ */
+export function useAddOpenStatus(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { wf: string; name: string; category: StatusCategory }): Promise<Status> => {
+      const wf = await api<{ statuses: Status[] }>("POST", path`/workspaces/${ws}/workflows/${v.wf}/statuses`,
+        { name: v.name, category: v.category, open: true });
+      const st = wf.statuses.find((s) => s.name === v.name.trim());
+      if (!st) throw new Error("status not returned");
+      return { id: st.id, name: st.name, category: st.category };
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.itemTypes(ws) });
+      void qc.invalidateQueries({ queryKey: ["ws", ws, "workflows"] });
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "ws" && q.queryKey[1] === ws && q.queryKey.at(-1) === "transitions" });
     },
   });
 }

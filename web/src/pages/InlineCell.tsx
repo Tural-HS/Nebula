@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useTransitions } from "../api/hooks";
-import type { FieldDefinition, Item, Status } from "../api/types";
+import type { FieldDefinition, Item, Status, StatusCategory } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { usePaymentUndo } from "../components/usePaymentUndo";
 import { AddChoice } from "../components/FieldEditor";
@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { tickedTitle } from "../lib/cardChips";
 import { overdueOn } from "../lib/calendar";
+import { errorText } from "../lib/errors";
 import { canAddChoice, draftOf, parseDraft, type InlineEdit, type InlineKind } from "../lib/inline";
 import { fieldKey, isFieldColumn } from "../lib/views";
 
@@ -95,19 +96,33 @@ export function InlineCell({ item, col, kind, label, edit, fields, href, childre
   const aria = tc.edit(label, item.key);
 
   switch (kind) {
-    case "status":
+    case "status": {
+      const setStatus = (st: Status) => {
+        edit.commit(item, { status_id: st.id }, { ...item, status: st, overdue: overdueOn({ status: st }, item.due_date, edit.today) });
+      };
+      const addStatus = edit.isAdmin ? edit.addStatus : undefined;
+      if (adding && addStatus) {
+        return (
+          <AddStatusDialog
+            onAdd={(name, category) => addStatus(item.type.key, name, category)}
+            onAdded={(st) => { setStatus(st); done(); }}
+            onCancel={done}
+          />
+        );
+      }
       return (
         <StatusEditor
           item={item}
           ws={edit.ws}
           project={edit.project}
           aria={aria}
-          onDone={done}
-          onCommit={(st) => {
-            edit.commit(item, { status_id: st.id }, { ...item, status: st, overdue: overdueOn({ status: st }, item.due_date, edit.today) });
-          }}
+          canAdd={Boolean(addStatus)}
+          onDone={() => { if (!pickedNew.current) done(); }}
+          onAdd={() => { pickedNew.current = true; setAdding(true); }}
+          onCommit={setStatus}
         />
       );
+    }
     case "assignee":
     case "user": {
       const current = kind === "assignee" ? (item.assignee_id ?? "") : draftOf(item.fields[key]);
@@ -401,8 +416,9 @@ function LongTextEditor({ title, value, onCommit, onDone }: { title: string; val
 }
 
 /** Offers the item's current status and the ones the workflow allows next. */
-function StatusEditor({ item, ws, project, aria, onCommit, onDone }: {
-  item: Item; ws: string; project: string; aria: string; onCommit: (s: Status) => void; onDone: () => void;
+function StatusEditor({ item, ws, project, aria, canAdd, onCommit, onAdd, onDone }: {
+  item: Item; ws: string; project: string; aria: string; canAdd: boolean;
+  onCommit: (s: Status) => void; onAdd: () => void; onDone: () => void;
 }) {
   const allowed = useTransitions(ws, project, item.number);
   const list = [item.status, ...(allowed.data ?? []).filter((s) => s.id !== item.status.id)];
@@ -410,13 +426,69 @@ function StatusEditor({ item, ws, project, aria, onCommit, onDone }: {
     <ChoiceEditor
       aria={aria}
       value={item.status.id}
-      options={list.map((s) => ({ value: s.id, label: s.name }))}
+      options={[
+        ...list.map((s) => ({ value: s.id, label: s.name })),
+        ...(canAdd ? [{ value: NEW_CHOICE, label: t.newStatus }] : []),
+      ]}
       onDone={onDone}
       onCommit={(id) => {
+        if (id === NEW_CHOICE) {
+          onAdd();
+          return;
+        }
         const st = list.find((s) => s.id === id);
         if (st) onCommit(st);
       }}
     />
+  );
+}
+
+const STATUS_GROUPS: readonly StatusCategory[] = ["todo", "in_progress", "done", "canceled"];
+
+/** A new status from the table (ADR-0138): its name and group, then it is selected. */
+export function AddStatusDialog({ onAdd, onAdded, onCancel }: {
+  onAdd: (name: string, category: StatusCategory) => Promise<Status>;
+  onAdded: (s: Status) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState<StatusCategory>("in_progress");
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const submit = async () => {
+    const v = name.trim();
+    if (!v || busy) return;
+    setBusy(true);
+    try {
+      onAdded(await onAdd(v, category));
+    } catch (e) {
+      toast("error", errorText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open title={t.newStatusTitle} onClose={onCancel}>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => { e.preventDefault(); void submit(); }}
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          {t.newStatusName}
+          <Input autoFocus maxLength={100} value={name} disabled={busy} onChange={(e) => { setName(e.target.value); }} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          {t.newStatusGroup}
+          <Select value={category} disabled={busy} onChange={(e) => { setCategory(e.target.value as StatusCategory); }}>
+            {STATUS_GROUPS.map((c) => <option key={c} value={c}>{t.category[c]}</option>)}
+          </Select>
+        </label>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{t.newStatusHint}</p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" disabled={busy} onClick={onCancel}>{t.cancel}</Button>
+          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>{t.newStatusAdd}</Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

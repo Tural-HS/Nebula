@@ -1,7 +1,7 @@
 // Inline cell editing helpers (ADR-0023), shared by the table and the bulk toolbar.
 
 import type { ItemPatch } from "../api/hooks";
-import type { FieldDefinition, FieldValue, Item, Member } from "../api/types";
+import type { FieldDefinition, FieldValue, Item, Member, Status, StatusCategory } from "../api/types";
 import { fieldKey, isFieldColumn } from "./views";
 
 export type InlineKind = "status" | "assignee" | "due_date" | "select" | "user" | "number" | "money" | "text" | "date" | "url" | "email" | "boolean" | "multi_select" | "long_text";
@@ -20,6 +20,8 @@ export interface InlineEdit {
   addChoice?: ((key: string, label: string) => Promise<string>) | undefined;
   /** Admins add choices to any field; others only where the field allows it. */
   isAdmin?: boolean | undefined;
+  /** Adds a status to the item type's workflow, open to every move (ADR-0138); admins only. */
+  addStatus?: ((typeKey: string, name: string, category: StatusCategory) => Promise<Status>) | undefined;
 }
 
 /** Whether this list may add a choice to the field (ADR-0090). */

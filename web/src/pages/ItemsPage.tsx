@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
 import { documentHoldersQuery, useLetterBlanks } from "../api/documents";
-import { useAddChoice, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
+import { useAddChoice, useAddOpenStatus, useAssignable, useCreateItem, useFields, useItemCounts, useItems, usePeriodTable, useProjectRules, type PeriodCell, useItemTotals, useItemTypes, useMembers, useProjects, useQueueCounts, useSetDefaultView, useWorkspace, type DueFilter, type ItemFilters } from "../api/hooks";
 import { roleAtLeast, type Item, type SavedView, type Status } from "../api/types";
 import { useViews } from "../api/views";
 import { DeletedArchive } from "../components/DeletedArchive";
@@ -360,6 +360,7 @@ export function ItemsPage() {
 
   const optimistic = useOptimisticUpdate(ws, project);
   const addChoice = useAddChoice(ws);
+  const addStatus = useAddOpenStatus(ws);
   const inline: InlineEdit | undefined = canEdit
     ? {
         ws,
@@ -368,6 +369,13 @@ export function ItemsPage() {
         assignable,
         isAdmin,
         addChoice: async (key, label) => (await addChoice.mutateAsync({ key, label })).choice.id,
+        addStatus: isAdmin
+          ? async (typeKey, name, category) => {
+              const wf = types.data?.find((ty) => ty.key === typeKey)?.workflow_id;
+              if (!wf) throw new Error(tc.saveFailed);
+              return addStatus.mutateAsync({ wf, name, category });
+            }
+          : undefined,
         commit: (item, patch, next) => {
           optimistic.mutate(
             { item, patch, optimistic: next },
