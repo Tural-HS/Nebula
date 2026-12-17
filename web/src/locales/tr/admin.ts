@@ -228,6 +228,8 @@ export const ta = {
   issueStartFromField: (name: string) => `"${name}" tarihinden (+ ay)`,
   issueApprove: "Otomatik onayla (imzalı hazırla)",
   issueApproveHint: "Belge onaylayıcıyı beklemeden onaylı duruma geçer, imza ve mühür eklenir. Onay, kuralı kaydeden yönetici adına denetim kaydına yazılır. Belgenin içeriği sonradan değişirse normal onay yeniden gerekir.",
+  issueExclusive: "Yalnızca kural versin",
+  issueExclusiveHint: "Müşterinin kendi belgesini kimse (yönetici de) elle vermez ve yenilemez; sürücülerinki düğmeyle kalır.",
   issueHint: "Kural çalıştığında şablonun kaynak projesindeki eşleşen kayıt için belge oluşturulur. Dönem başına (tetikleyen işin son tarihi) kişi başına bir belge. Önceki belge hâlâ geçerliyse yenisi bittiği günün ertesinde başlar.",
   issueAutoApproved: "otomatik onay",
 

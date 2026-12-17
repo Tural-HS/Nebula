@@ -82,6 +82,32 @@ func unpaidInstallment(ctx context.Context, q querier, wsID uuid.UUID, t Documen
 	return key, due, ok, nil
 }
 
+// autoIssuedOnly reports whether only rules issue t's document to the source
+// itself (ADR-0141): an enabled, exclusive issue_document rule for t. Then a
+// person never issues or renews the source's own document (the customer's
+// power of attorney); a holder's (a driver's) still is, by the button.
+func autoIssuedOnly(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate) (bool, error) {
+	var yes bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation_rules r, jsonb_array_elements(r.actions) a
+		WHERE r.workspace_id = $1 AND r.is_enabled AND a->>'type' = $2 AND a->>'template_id' = $3
+		  AND a->'exclusive' = 'true'::jsonb)`, wsID, ActionIssueDocument, t.ID.String()).Scan(&yes)
+	return yes, err
+}
+
+// requireManualAllowed refuses a person's issue or renewal of the source's
+// own document when rules issue it (ADR-0141).
+func requireManualAllowed(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, holder bool) error {
+	if holder {
+		return nil
+	}
+	auto, err := autoIssuedOnly(ctx, q, wsID, t)
+	if err != nil || !auto {
+		return err
+	}
+	return &ConflictError{Code: "document_auto_only",
+		Message: "this document is issued automatically only (new contract, completed payment); it cannot be issued by hand"}
+}
+
 // requirePaid refuses a person's issue while the source owes a payment.
 func requirePaid(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) error {
 	key, due, ok, err := unpaidInstallment(ctx, q, wsID, t, src, today)

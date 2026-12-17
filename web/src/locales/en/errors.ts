@@ -22,6 +22,7 @@ export const terr = {
     document_period_admin: "Only an admin can change the dates of an issued document.",
     document_period_locked: "The dates of an issued document can be corrected only on the day it was issued.",
     document_unpaid: "The customer has not paid: the document is issued automatically after the payment.",
+    document_auto_only: "The customer's document is not issued by hand: it is issued automatically for a new contract and when the monthly payment is completed.",
     email_not_configured: "SMTP is not set up for sending email. An admin can set it up in the workspace settings.",
     email_unverified: "Your email address is not verified. Verify it or choose another member.",
     empty_file: "The file has no data rows.",

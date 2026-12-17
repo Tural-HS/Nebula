@@ -229,6 +229,8 @@ export const ta = {
   issueStartFromField: (name: string) => `From "${name}" (+ months)`,
   issueApprove: "Approve automatically (issue signed)",
   issueApproveHint: "The document moves to the approved status without waiting for the approver, with the signature and seal. The approval is recorded in the audit log under the admin who saves this rule. If the document's content changes later, a normal approval is required again.",
+  issueExclusive: "Only rules issue it",
+  issueExclusiveHint: "Nobody (admins included) issues or renews the source's own document by hand; holders' (drivers') documents stay on the button.",
   issueHint: "When the rule runs, the matching record in the template's source project gets a document. One document per person per period (the triggering item's due date). If the previous one is still valid, the new one starts the day after it ends.",
   issueAutoApproved: "auto-approved",
 

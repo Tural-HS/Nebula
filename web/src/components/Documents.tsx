@@ -281,6 +281,10 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
   const { templates } = info.data;
   const holders = info.data.holders.filter((h) => h.status.category !== "canceled");
   const holderTemplate = templates.find((t) => t.holder_type_key !== "");
+  // Rules alone issue the customer's own document (ADR-0141): the button
+  // issues drivers' documents only.
+  const selfBlocked = templates.some((t) => t.auto_only);
+  const chosen = holder || (selfBlocked && holders[0] ? String(holders[0].number) : "");
 
   return (
     <div className="space-y-3">
@@ -293,8 +297,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
           {holders.length > 0 && (
             <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
               {tdoc.holderLabel}
-              <Select value={holder} onChange={(e) => { setHolder(e.target.value); }}>
-                <option value="">{tdoc.holderSelf(item.title)}</option>
+              <Select value={chosen} onChange={(e) => { setHolder(e.target.value); }}>
+                {!selfBlocked && <option value="">{tdoc.holderSelf(item.title)}</option>}
                 {holders.map((h) => <option key={h.number} value={String(h.number)}>{h.title}</option>)}
               </Select>
             </label>
@@ -303,8 +307,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             <Button
               key={t.id}
               variant="primary"
-              disabled={m.issue.isPending || Boolean(t.unpaid)}
-              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : undefined}
+              disabled={m.issue.isPending || Boolean(t.unpaid) || (t.auto_only && !chosen)}
+              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : t.auto_only && !chosen ? tdoc.autoOnly : undefined}
               onClick={() => {
                 if (t.start) {
                   m.issue.reset();
@@ -312,7 +316,7 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
                   return;
                 }
                 m.issue.mutate(
-                  { template_id: t.id, holder: holder && t.holder_type_key ? Number(holder) : null },
+                  { template_id: t.id, holder: chosen && t.holder_type_key ? Number(chosen) : null },
                   { onSuccess: (res) => { after(res, tdoc.created(res.item.key)); }, onError: (err) => { toast("error", errorText(err)); } },
                 );
               }}
@@ -321,6 +325,9 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             </Button>
           ))}
         </div>
+      )}
+      {canEdit && selfBlocked && (
+        <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.autoOnly}</p>
       )}
       {canEdit && templates.map((t) => t.unpaid && (
         <p key={t.id} role="status" className="text-xs text-amber-700 dark:text-amber-400">
@@ -332,7 +339,7 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
           onClose={() => { setDialog(null); }}
           onIssue={(end) => {
             m.issue.mutate(
-              { template_id: dialog.id, holder: holder && dialog.holder_type_key ? Number(holder) : null, end },
+              { template_id: dialog.id, holder: chosen && dialog.holder_type_key ? Number(chosen) : null, end },
               { onSuccess: (res) => { setDialog(null); after(res, tdoc.created(res.item.key)); } },
             );
           }} />

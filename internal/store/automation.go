@@ -110,6 +110,9 @@ type Action struct {
 	// the period that has not ended yet, and runs valid_months from there.
 	// Paying early or late does not move it. Wins over StartOn.
 	StartFrom string `json:"start_from,omitempty"`
+	// Exclusive (issue_document, ADR-0141): only rules issue the source's
+	// own document; a person may issue holders' documents only.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // Rule is an automation rule.

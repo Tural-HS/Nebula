@@ -124,12 +124,14 @@ interface ActRow {
   template_id: string; holders: "source" | "all" | "trigger"; approve: boolean; start_on: string;
   /** issue_document: follow the payment schedule from "due_date" or a date field (ADR-0106). */
   start_from: string;
+  /** issue_document: only rules issue the source's own document (ADR-0141). */
+  exclusive: boolean;
 }
 
 const emptyAction = (): ActRow => ({
   type: "set_assignee", status_id: "", user_id: "", key: "", text: "", to: "assignee", subject: "[{{item.key}}] {{item.title}}", body: "{{item.key}}: {{item.status}}",
   project: "", match: "", fields: [], create: false, from: "", direct: false,
-  template_id: "", holders: "source", approve: false, start_on: "", start_from: "",
+  template_id: "", holders: "source", approve: false, start_on: "", start_from: "", exclusive: false,
 });
 
 function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
@@ -157,6 +159,7 @@ function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
       start_on: a.start_on ?? "",
       start_from: a.start_from ?? "",
       approve: a.approve ?? false,
+      exclusive: a.exclusive ?? false,
     })),
   };
 }
@@ -204,7 +207,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         case "warn_documents":
           return { type: "warn_documents", template_id: a.template_id, ...(a.match ? { match: a.match } : {}), ...(a.project ? { project: a.project } : {}) };
         case "issue_document":
-          return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}), ...(a.start_on ? { start_on: a.start_on } : {}), ...(a.start_from ? { start_from: a.start_from } : {}) };
+          return { type: "issue_document", template_id: a.template_id, holders: a.holders, ...(a.match ? { match: a.match } : {}), ...(a.approve ? { approve: true } : {}), ...(a.start_on ? { start_on: a.start_on } : {}), ...(a.start_from ? { start_from: a.start_from } : {}), ...(a.exclusive && a.holders !== "trigger" ? { exclusive: true } : {}) };
       }
     }),
   });
@@ -524,6 +527,20 @@ function IssueDocumentEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; on
           <span className="block text-xs text-zinc-500 dark:text-zinc-400">{ta.issueApproveHint}</span>
         </span>
       </label>
+      {row.holders !== "trigger" && (
+        <label className="flex max-w-xl items-start gap-1.5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-brand-600"
+            checked={row.exclusive}
+            onChange={(e) => { onChange({ exclusive: e.target.checked }); }}
+          />
+          <span>
+            {ta.issueExclusive}
+            <span className="block text-xs text-zinc-500 dark:text-zinc-400">{ta.issueExclusiveHint}</span>
+          </span>
+        </label>
+      )}
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.issueHint}</p>
     </div>
   );

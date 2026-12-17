@@ -59,6 +59,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Запись создана, но водитель не добавлен: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} (срок ${due}) не оплачен: документ создаётся автоматически после отметки «Оплачено».`,
+  autoOnly: "Доверенность клиента создаётся только автоматически: при новом договоре и когда ежемесячный платёж завершён. Кнопка — только для водителей.",
   // Letters (ADR-0111).
   newLetter: "Новый исходящий документ",
   newLetterFrom: (name: string) => `Создать исходящий документ — ${name}`,

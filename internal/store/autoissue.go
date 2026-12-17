@@ -127,6 +127,9 @@ func validateIssueDocument(ctx context.Context, q querier, wsID uuid.UUID, path,
 			return invalid(path+".start_from", "must be due_date or a date field")
 		}
 	}
+	if a.Exclusive && a.Holders == HoldersTrigger {
+		return invalid(path+".exclusive", "a rule that issues to the trigger item's holder issues no source document")
+	}
 	if a.StartFrom != "" && t.ValidMonths == nil {
 		return invalid(path+".start_from", "the template has no validity period")
 	}

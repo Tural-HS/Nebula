@@ -35,7 +35,7 @@ func validateWarnDocuments(ctx context.Context, q querier, wsID uuid.UUID, path,
 	if trigger != TriggerItemLate && trigger != TriggerItemOverdue && trigger != TriggerItemUpdated {
 		return invalid(path+".type", "warn_documents is only allowed on item.late, item.overdue and item.updated")
 	}
-	if a.Key != "" || len(a.Fields) > 0 || a.Holders != "" || a.Approve || a.StartOn != "" || a.StartFrom != "" {
+	if a.Key != "" || len(a.Fields) > 0 || a.Holders != "" || a.Approve || a.StartOn != "" || a.StartFrom != "" || a.Exclusive {
 		return invalid(path, "warn_documents takes only template_id, match and project")
 	}
 	if a.TemplateID == nil {

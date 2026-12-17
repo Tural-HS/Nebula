@@ -162,6 +162,8 @@ export interface RuleAction {
   start_on?: string;
   /** The document follows the payment schedule from "due_date" or a date field (ADR-0106). */
   start_from?: string;
+  /** Only rules issue the source's own document; people issue holders' only (ADR-0141). */
+  exclusive?: boolean;
 }
 
 export interface Rule {
