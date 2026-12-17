@@ -1055,6 +1055,18 @@ func uuidOrNil(id *uuid.UUID) []uuid.UUID {
 // Email
 // ---------------------------------------------------------------------------
 
+// onlyAddress reports whether every recipient is addr (case and spaces
+// aside).
+func onlyAddress(to []string, addr string) bool {
+	want := strings.ToLower(strings.TrimSpace(addr))
+	for _, a := range to {
+		if strings.ToLower(strings.TrimSpace(a)) != want {
+			return false
+		}
+	}
+	return want != ""
+}
+
 func (e *Engine) sendEmail(ctx context.Context, j store.Job) error {
 	m, err := decode[store.EmailJob](j)
 	if err != nil {
@@ -1087,6 +1099,18 @@ func (e *Engine) sendEmail(ctx context.Context, j store.Job) error {
 				return nil
 			}
 			m.To, m.Direct = []string{*pm.Address}, true
+		}
+	}
+	// Direct mail whose only recipient is the notification address itself
+	// (a reminder sent to it, ADR-0129) joins the daily mail like the rest
+	// (ADR-0139): that inbox gets one mail a day.
+	if wsID != uuid.Nil && !m.Account && m.Direct && !m.Digest && len(m.To) > 0 {
+		addr, err := e.Store.NotifyEmail(ctx, wsID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if addr != nil && onlyAddress(m.To, *addr) {
+			return e.Store.HoldDigestMail(ctx, wsID, m.Subject, m.Body)
 		}
 	}
 	// One notification address (ADR-0078): every mail but account mail and
