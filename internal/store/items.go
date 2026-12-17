@@ -1149,7 +1149,7 @@ func searchGroups(q string) [][]string {
 
 // searchWords splits a table search into folded words with LIKE wildcards
 // escaped.
-func searchWords(q string, max int) []string {
+func searchWords(q string, limit int) []string {
 	var out []string
 	for _, w := range strings.Fields(q) {
 		w = foldWord(w)
@@ -1158,7 +1158,7 @@ func searchWords(q string, max int) []string {
 			continue
 		}
 		out = append(out, w)
-		if len(out) == max {
+		if len(out) == limit {
 			break
 		}
 	}

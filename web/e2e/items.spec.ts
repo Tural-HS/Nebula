@@ -56,19 +56,19 @@ test("search filters the table", async ({ page }) => {
 
 test("arrow keys move between rows; Enter opens the focused one", async ({ page }) => {
   const alice = await apiAs("alice");
-  for (const title of ["Ox birinci", "Ox ikinci", "Ox üçüncü"]) {
+  for (const title of ["Oxqz birinci", "Oxqz ikinci", "Oxqz üçüncü"]) {
     expect((await alice.post(`workspaces/${seed.ws}/projects/QA/items`, { data: { title } })).status()).toBe(201);
   }
   await alice.dispose();
-  await page.goto(seed.url + "?q=Ox"); // newest first
-  await expect(page.getByRole("row").filter({ hasText: "Ox " })).toHaveCount(3);
-  await page.getByRole("button", { name: "Ox üçüncü" }).focus();
+  await page.goto(seed.url + "?q=Oxqz"); // newest first; search matches inside words (ADR-0140), so a rare word
+  await expect(page.getByRole("row").filter({ hasText: "Oxqz " })).toHaveCount(3);
+  await page.getByRole("button", { name: "Oxqz üçüncü" }).focus();
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("button", { name: "Ox ikinci" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Oxqz ikinci" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("button", { name: "Ox birinci" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Oxqz birinci" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(page.getByRole("button", { name: "Ox ikinci" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Oxqz ikinci" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/[?&]item=4/);
 });
