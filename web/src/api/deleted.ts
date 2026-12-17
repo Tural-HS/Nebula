@@ -33,6 +33,18 @@ export const useDeletedItems = (ws: string, project: string, enabled: boolean) =
     enabled,
   });
 
+/**
+ * An admin brings a cancelled item of a strict project back (ADR-0140): its
+ * register entries and numbers too, so every project's lists refresh.
+ */
+export function useRestoreCancelled(ws: string, project: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (n: number) => api<Item>("POST", path`/workspaces/${ws}/projects/${project}/items/${n}/restore-cancelled`),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["ws", ws] }),
+  });
+}
+
 export function useRestoreItem(ws: string, project: string) {
   const qc = useQueryClient();
   return useMutation({

@@ -47,7 +47,7 @@ const CATEGORY: readonly StatusCategory[] = ["todo", "in_progress", "done", "can
 const STATES: readonly ItemState[] = ["passive", "all"];
 
 /** Built-in table columns; custom fields are "field.<key>". */
-export const BUILTIN_COLUMNS = ["key", "title", "type", "status", "assignee", "due_date", "created_at", "updated_at"] as const;
+export const BUILTIN_COLUMNS = ["key", "title", "type", "status", "assignee", "due_date", "created_at", "updated_at", "doc_number"] as const;
 export type BuiltinColumn = (typeof BUILTIN_COLUMNS)[number];
 /** The table before saved views existed. */
 export const DEFAULT_COLUMNS: readonly string[] = ["key", "title", "type", "status", "assignee", "updated_at"];

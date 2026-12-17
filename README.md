@@ -60,6 +60,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Məktub mətnində abzasın düzlənməsi (sola, mərkəzə, sağa, hər iki tərəfə), Markdown-da `{align=…}` işarəsi: [ADR-0137](docs/adr/0137-letter-paragraph-alignment.md)
 - Admin cədvəlin status xanasından yeni status əlavə edir (qrup seçilir, keçid sərbəst): [ADR-0138](docs/adr/0138-add-status-from-table.md)
 - Bildiriş ünvanına gedən birbaşa xatırlatmalar da gündəlik bir mail-də: [ADR-0139](docs/adr/0139-reminder-mail-in-daily-mail.md)
+- Admin silinmiş sənədi bərpa edir, "Sənəd №" sütunu, cədvəldə hissə ilə axtarış: [ADR-0140](docs/adr/0140-restore-cancelled-doc-number-column-table-search.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

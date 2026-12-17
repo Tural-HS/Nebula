@@ -55,6 +55,9 @@ type Item struct {
 	// step (ADR-0131); PassiveAt is when it was made passive.
 	Passive   bool       `json:"passive"`
 	PassiveAt *time.Time `json:"passive_at"`
+	// DocNumber: an issued document's number ("106", ADR-0140), nil for
+	// other items and for a cancelled document (its number was released).
+	DocNumber *string `json:"doc_number,omitempty"`
 	// Payment: this update ticked the project's paid field and was recorded
 	// as a payment (ADR-0135); only the update's response has it.
 	Payment   *PaymentRef `json:"payment,omitempty"`
@@ -76,7 +79,7 @@ const itemSelect = `SELECT i.id, i.number, p.key, i.project_id, i.title, i.descr
 	ar.id, ar.to_status_id, ars.name, ars.category, ar.requested_by, ar.approvals, ar.min_approvals,
 	ar.due_on::text, COALESCE(ar.due_on < (now() AT TIME ZONE w.timezone)::date, false),
 	sla.item_id IS NOT NULL, sla.started_at, sla.response_due, sla.resolution_due, sla.responded_at, sla.resolved_at,
-	i.passive_at
+	i.passive_at, di.doc_number
 	FROM items i
 	JOIN workspaces w ON w.id = i.workspace_id
 	JOIN projects   p ON p.id = i.project_id
@@ -88,7 +91,8 @@ const itemSelect = `SELECT i.id, i.number, p.key, i.project_id, i.title, i.descr
 		WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND NOT (c.item_type_id IN (SELECT ct.id FROM item_types ct WHERE ct.card_only))) sub ON true
 	LEFT JOIN approval_requests ar ON ar.item_id = i.id AND ar.state = 'pending'
 	LEFT JOIN statuses ars ON ars.id = ar.to_status_id
-	LEFT JOIN item_sla sla ON sla.item_id = i.id`
+	LEFT JOIN item_sla sla ON sla.item_id = i.id
+	LEFT JOIN document_issues di ON di.item_id = i.id`
 
 func scanItem(row pgx.Row) (Item, error) {
 	var it Item
@@ -107,7 +111,7 @@ func scanItem(row pgx.Row) (Item, error) {
 		&parentNumber, &parentTitle, &it.Subtasks.Count, &it.Subtasks.Done,
 		&apID, &apTo, &apToName, &apToCat, &apBy, &apCount, &apMin, &apDue, &apOverdue,
 		&hasSLA, &sla.StartedAt, &sla.ResponseDue, &sla.ResolutionDue, &sla.RespondedAt, &sla.ResolvedAt,
-		&it.PassiveAt)
+		&it.PassiveAt, &it.DocNumber)
 	it.Passive = it.PassiveAt != nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Item{}, ErrNotFound
@@ -547,8 +551,22 @@ func (s *Store) itemFilter(ctx context.Context, p ListItemsParams, withStatus bo
 			where = append(where, sql)
 		}
 	}
-	if q := strings.TrimSpace(p.Query); q != "" {
-		add("i.search @@ websearch_to_tsquery('simple', ?)", q)
+	// Table search (ADR-0140): every word, as typed so far, is found
+	// anywhere in the item's text (title, description, number, text field
+	// values), with Azerbaijani letters folded: "an" finds "Anar", "eli"
+	// finds "Əliyev".
+	// "a OR b" (upper case, as before) finds either side.
+	if groups := searchGroups(p.Query); len(groups) > 0 {
+		var alts []string
+		for _, g := range groups {
+			var all []string
+			for _, w := range g {
+				args = append(args, w)
+				all = append(all, itemTextSQL+" LIKE '%' || $"+strconv.Itoa(len(args))+" || '%' ESCAPE '\\'")
+			}
+			alts = append(alts, "("+strings.Join(all, " AND ")+")")
+		}
+		where = append(where, "("+strings.Join(alts, " OR ")+")")
 	}
 	switch p.Category {
 	case "":
@@ -619,6 +637,9 @@ type UpdateItemParams struct {
 	// the workflow's transitions, reopen and completion checks and the
 	// approval guard that a person's move would meet do not apply.
 	revert bool
+	// restore: an admin brings a cancelled item of a strict project back
+	// (ADR-0140); the strict "cancelled stays cancelled" rule does not apply.
+	restore bool
 }
 
 // UpdateItem applies a partial update if Version is current, recording a diff event.
@@ -772,8 +793,10 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 					return err
 				}
 			}
-			if strictCancel, err = checkStrictStatus(ctx, tx, p.WorkspaceID, p.ProjectID, id, curStatus, p.StatusID.Value); err != nil {
-				return err
+			if !p.restore {
+				if strictCancel, err = checkStrictStatus(ctx, tx, p.WorkspaceID, p.ProjectID, id, curStatus, p.StatusID.Value); err != nil {
+					return err
+				}
 			}
 			if pending == nil && !p.revert {
 				guarded, err := statusGuarded(ctx, tx, p.StatusID.Value)
@@ -1093,4 +1116,51 @@ func dueDateField(field string, v *string) (*string, error) {
 		ve.Field = field
 	}
 	return out, err
+}
+
+// maxSearchWords bounds the words of one table search.
+const maxSearchWords = 8
+
+// itemTextSQL is an item's searchable text, lowercased and folded
+// (search_fold, 00018): title, description, number and the string values of
+// its fields, without choice and member ids (12 hex digits, UUIDs).
+const itemTextSQL = `search_fold(lower(i.title || ' ' || coalesce(i.description, '') || ' ' || i.number::text || ' ' ||
+	coalesce((SELECT string_agg(fv.value, ' ') FROM jsonb_each_text(i.fields) fv
+		WHERE jsonb_typeof(i.fields -> fv.key) IN ('string', 'number')
+		  AND fv.value !~ '^[0-9a-f]{12}$' AND fv.value !~ '^[0-9a-f]{8}-[0-9a-f]{4}-'), '')))`
+
+// searchGroups splits a table search at upper-case OR into groups of
+// folded words with LIKE wildcards escaped; at most maxSearchWords in all.
+func searchGroups(q string) [][]string {
+	var out [][]string
+	left := maxSearchWords
+	for _, part := range strings.Split(" "+q+" ", " OR ") {
+		g := searchWords(part, left)
+		if len(g) > 0 {
+			out = append(out, g)
+			left -= len(g)
+		}
+		if left == 0 {
+			break
+		}
+	}
+	return out
+}
+
+// searchWords splits a table search into folded words with LIKE wildcards
+// escaped.
+func searchWords(q string, max int) []string {
+	var out []string
+	for _, w := range strings.Fields(q) {
+		w = foldWord(w)
+		w = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(w)
+		if w == "" {
+			continue
+		}
+		out = append(out, w)
+		if len(out) == max {
+			break
+		}
+	}
+	return out
 }

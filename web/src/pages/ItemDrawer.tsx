@@ -40,6 +40,7 @@ import { tlg } from "../i18n-ledger";
 import { tm } from "../i18n-mobile";
 import { Popover } from "./ViewTools";
 import { errorText } from "../lib/errors";
+import { useRestoreCancelled } from "../api/deleted";
 import { useLastPayment, useRevertLastPayment } from "../api/payments";
 import { usePaymentUndo } from "../components/usePaymentUndo";
 import { tpm } from "../i18n-payments";
@@ -218,6 +219,10 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   const lastPayment = useLastPayment(ws, project, item.number, isAdmin);
   const revertLast = useRevertLastPayment(ws, project);
   const [confirmRevert, setConfirmRevert] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const restoreCancelled = useRestoreCancelled(ws, project);
+  // A cancelled item of a strict project: an admin may bring it back (ADR-0140).
+  const restorable = isAdmin && strict && item.status.category === "canceled";
   const revertible = isAdmin && lastPayment.data?.revertible === true;
   const [due, setDue] = useState(item.due_date ?? "");
   // The drawer stays open beside the list: a change made elsewhere (a table
@@ -347,6 +352,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
             <Button onClick={() => { setPassiveOpen(true); }}>{item.passive ? tps.makeActive : tps.makePassive}</Button>
           )}
           {isAdmin && <ItemEvidenceButton ws={ws} project={project} n={item.number} />}
+          {restorable && <Button variant="primary" onClick={() => { setConfirmRestore(true); }}>{t.restoreCancelled}</Button>}
           {/* Destructive, so not the most visible button (ADR-0050): in the "…" menu. */}
           {((canEditContent && !strict) || revertible) && (
             <Popover align="right" summaryLabel={tm.moreActions} label={<span aria-hidden>⋯</span>}>
@@ -368,6 +374,26 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
       <PeriodTabs ws={ws} project={project} n={item.number} />
       {passiveOpen && (
         <PassiveDialog ws={ws} project={project} items={[item]} passive={!item.passive} open onClose={() => { setPassiveOpen(false); }} />
+      )}
+      {restorable && (
+        <Dialog open={confirmRestore} onClose={() => { setConfirmRestore(false); }} title={t.restoreCancelledTitle(item.key)}>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">{t.restoreCancelledBody}</p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button onClick={() => { setConfirmRestore(false); }}>{t.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={restoreCancelled.isPending}
+              onClick={() => {
+                restoreCancelled.mutate(item.number, {
+                  onSuccess: () => { setConfirmRestore(false); toast("success", t.restoredCancelled(item.key)); },
+                  onError: (e) => { setConfirmRestore(false); toast("error", errorText(e)); },
+                });
+              }}
+            >
+              {t.restoreCancelled}
+            </Button>
+          </div>
+        </Dialog>
       )}
       {lastPayment.data && (
         <Dialog open={confirmRevert} onClose={() => { setConfirmRevert(false); }} title={tpm.revertTitle(item.key)}>

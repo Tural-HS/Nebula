@@ -15,6 +15,23 @@ func (a *api) deletedRoutes(r chi.Router) {
 	admin := r.With(requireRole(store.RoleAdmin))
 	admin.Get("/items/deleted", a.listDeleted)
 	admin.Post("/items/{number}/restore", a.restoreItem)
+	// A cancelled item of a strict project (ADR-0140).
+	admin.Post("/items/{number}/restore-cancelled", a.restoreCancelled)
+}
+
+func (a *api) restoreCancelled(w http.ResponseWriter, r *http.Request) {
+	n, ok := itemNumber(r)
+	if !ok {
+		a.fail(w, r, store.ErrNotFound)
+		return
+	}
+	item, err := a.store.RestoreCancelled(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, n, principal(r).UserID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.logger.InfoContext(r.Context(), "cancelled item restored", "project", projectFrom(r).Key, "number", n, "actor_id", principal(r).UserID)
+	writeJSON(w, http.StatusOK, item)
 }
 
 func (a *api) listDeleted(w http.ResponseWriter, r *http.Request) {

@@ -75,6 +75,8 @@ function track(col: string, def: FieldDefinition | undefined, compact: boolean):
   switch (col) {
     case "key":
       return ["4.5rem", 4.5];
+    case "doc_number":
+      return ["5.5rem", 5.5];
     case "title":
       // Pinned on phones: leave about half of a 375 px screen for the rest.
       // Desktop: wide enough for full person and company names (ledgers).
@@ -325,6 +327,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     switch (col) {
       case "key":
         return <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">{it.key}</span>;
+      case "doc_number":
+        return it.doc_number ? <span className="font-medium tabular-nums">{it.doc_number}</span> : null;
       case "title": {
         const title = (
           <span className="flex min-w-0 items-center gap-2">

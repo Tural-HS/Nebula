@@ -82,6 +82,7 @@ export const tv = {
     due_date: "Срок",
     created_at: "Создано",
     updated_at: "Обновлено",
+    doc_number: "№ документа",
   },
   export: {
     action: "Экспорт",

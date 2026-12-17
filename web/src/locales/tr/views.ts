@@ -79,6 +79,7 @@ export const tv = {
     due_date: "Bitiş tarihi",
     created_at: "Oluşturuldu",
     updated_at: "Güncellendi",
+    doc_number: "Belge No",
   },
   export: {
     action: "Dışa aktar",
