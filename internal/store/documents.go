@@ -1087,6 +1087,10 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 			if err := requirePaid(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
+			// Rules alone issue the source's own document (ADR-0141).
+			if err := requireManualAllowed(ctx, tx, p.WorkspaceID, t, holder != nil); err != nil {
+				return err
+			}
 		}
 		start, err := ruleStartDay(ctx, tx, p.WorkspaceID, t, src, today)
 		if err != nil {
@@ -1177,6 +1181,9 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 		}
 		if actor.UserID != uuid.Nil {
 			if err := requirePaid(ctx, tx, wsID, t, src, start); err != nil {
+				return err
+			}
+			if err := requireManualAllowed(ctx, tx, wsID, t, holder != nil); err != nil {
 				return err
 			}
 		}
@@ -1632,6 +1639,9 @@ type IssuableTemplate struct {
 	// Unpaid: the overdue installment that holds a document back (ADR-0136),
 	// nil when it may be issued.
 	Unpaid *UnpaidInstallment `json:"unpaid"`
+	// AutoOnly: rules alone issue the source's own document (ADR-0141); the
+	// button issues holders' documents only.
+	AutoOnly bool `json:"auto_only"`
 }
 
 // UnpaidInstallment is an overdue, unpaid installment (ADR-0136).
@@ -2012,6 +2022,9 @@ func issuePeriods(ctx context.Context, tx pgx.Tx, wsID, itemID uuid.UUID, fields
 		}
 		if owes {
 			ts[i].Unpaid = &UnpaidInstallment{Key: key, Due: due.Format(time.DateOnly)}
+		}
+		if ts[i].AutoOnly, err = autoIssuedOnly(ctx, tx, wsID, t); err != nil {
+			return err
 		}
 		months, ok, err := sourceMonths(ctx, tx, wsID, t, src.fields)
 		if err != nil {
