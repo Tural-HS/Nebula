@@ -264,6 +264,23 @@ test.describe("column filters and density", () => {
     await expect.poll(async () => Math.round((await header.boundingBox())?.width ?? 0)).toBe(Math.round(w0));
   });
 
+  test("the title column can be dragged narrower; a double click gives back the full width", async ({ page }) => {
+    await page.goto(`${seed.url}?cols=key,title,field.balance,field.phone`);
+    const header = page.getByRole("columnheader", { name: /Başlıq/ });
+    const handle = page.getByRole("separator", { name: /Başlıq: sütun eni/ });
+    const w0 = (await header.boundingBox())?.width ?? 0;
+    const box = await handle.boundingBox();
+    if (!box) throw new Error("no resize handle");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 - 120, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    // Narrower by about the drag, not snapped back to fill the free room.
+    await expect.poll(async () => (await header.boundingBox())?.width ?? 0).toBeLessThan(w0 - 100);
+    await handle.dblclick();
+    await expect.poll(async () => Math.round((await header.boundingBox())?.width ?? 0)).toBe(Math.round(w0));
+  });
+
   test("sort from the column menu, and the compact density is remembered", async ({ page }) => {
     await page.goto(`${seed.url}?cols=key,title,field.balance`);
     await page.getByRole("button", { name: "Qalıq: filtr və sıralama" }).click();
