@@ -63,3 +63,26 @@ func TestDirectMailBypassesNotificationAddress(t *testing.T) {
 		t.Fatalf("approval mail: %q %q", m.Subject, m.Body)
 	}
 }
+
+// ADR-0139: direct mail whose only recipient is the notification address
+// itself (a project's reminder address set to it) joins the daily mail;
+// direct mail to anyone else still leaves at once.
+func TestDirectMailToNotificationAddressJoinsDailyMail(t *testing.T) {
+	e := newP1Env(t)
+	e.approvalSetup() // members: alice, bob, carol, eve, erin
+	e.must(200, "alice", "PUT", "/api/v1/workspaces/acme/notify-email", map[string]any{"notify_email": "Erin@example.com"})
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/automations", map[string]any{"name": "Xatırlatma", "trigger": "item.created",
+		"actions": []any{
+			map[string]any{"type": "send_email", "to": []string{"erin@example.com"}, "subject": "Ümumi {{item.key}}", "body": "x", "direct": true},
+			map[string]any{"type": "send_email", "to": []string{"eve@example.com"}, "subject": "Şəxsi {{item.key}}", "body": "y", "direct": true},
+		}})
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Sığorta"}) // ACME-1
+	e.drain()
+	msgs := e.mail.messages()
+	if len(msgs) != 1 || !slices.Equal(msgs[0].To, []string{"eve@example.com"}) {
+		t.Fatalf("sent at once: %+v", msgs)
+	}
+	if n := e.count(`SELECT count(*) FROM mail_digest WHERE subject = 'Ümumi ACME-1'`); n != 1 {
+		t.Fatalf("mail to the notification address not held: %d", n)
+	}
+}
