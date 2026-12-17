@@ -58,7 +58,8 @@ export const MAX_SUM_FIELDS = 10;
 const DUE: readonly DueFilter[] = ["overdue", "today", "week", "month", "none"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIELD_KEY = /^[a-z][a-z0-9_]{0,62}$/;
-const COLUMN = /^(key|title|type|status|assignee|due_date|created_at|updated_at|field\.[a-z][a-z0-9_]{0,62})$/;
+// Every built-in column (BUILTIN_COLUMNS) or a field column.
+const COLUMN = /^(key|title|type|status|assignee|due_date|created_at|updated_at|doc_number|field\.[a-z][a-z0-9_]{0,62})$/;
 
 /** URL parameters that make up the page state (others, like item, are kept). */
 const STATE_PARAMS = ["view", "q", "assignee", "due", "category", "status", "cols", "sort", "group", "date", "approval", "blocked", "sla", "state"];

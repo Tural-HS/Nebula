@@ -17,6 +17,7 @@ import {
   viewFromState,
   visibleColumns,
   writeState,
+  BUILTIN_COLUMNS,
 } from "./views";
 
 const S1 = "0193a1b2-0000-7000-8000-000000000001";
@@ -80,6 +81,13 @@ describe("page state in the URL", () => {
   it("ignores malformed values", () => {
     const s = readState(new URLSearchParams("view=list&assignee=<script>&due=never&status=nope," + S1 + "&cols=title,salary,field.Bad,field.ok&sort=x&group=y&field.BAD=1&approval=all"));
     expect(s).toEqual({ ...emptyState(), status: [S1], columns: ["title", "field.ok"] });
+  });
+
+  it("keeps every built-in column read from the link", () => {
+    // A built-in column missing from the link check was dropped silently
+    // (the "Sənəd №" column of ADR-0140).
+    const cols = [...BUILTIN_COLUMNS, "field.ok"];
+    expect(readState(new URLSearchParams("cols=" + cols.join(","))).columns).toEqual(cols);
   });
 
   it("detects changes against a view", () => {
