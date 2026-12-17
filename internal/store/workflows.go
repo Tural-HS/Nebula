@@ -60,6 +60,10 @@ const maxTransitionsPerWorkflow = 500
 type StatusInput struct {
 	Name     string `json:"name"`
 	Category string `json:"category"`
+	// Open (ADR-0138, a status added from the table): in a workflow that
+	// enforces transitions, any status may move to it and it may move to any
+	// status; an open (todo/in-progress) status goes before the closed ones.
+	Open bool `json:"open,omitempty"`
 }
 
 func validateStatus(name, category string) (string, error) {
@@ -472,9 +476,26 @@ func (s *Store) AddStatus(ctx context.Context, wsID, actorID, workflowID uuid.UU
 		if count >= maxStatusesPerWorkflow {
 			return invalid("name", "a workflow can have at most %d statuses", maxStatusesPerWorkflow)
 		}
+		pos := min(nextPos, maxStatusPosition)
+		if in.Open && (in.Category == "todo" || in.Category == "in_progress") {
+			// Before the first closed status, so lists and boards keep
+			// "done" and "canceled" last.
+			var closed *int
+			if err := tx.QueryRow(ctx, `SELECT min(position) FROM statuses WHERE workflow_id = $1 AND category IN ('done', 'canceled')`,
+				workflowID).Scan(&closed); err != nil {
+				return err
+			}
+			if closed != nil && nextPos <= maxStatusPosition {
+				if _, err := tx.Exec(ctx, `UPDATE statuses SET position = position + 1 WHERE workflow_id = $1 AND position >= $2`,
+					workflowID, *closed); err != nil {
+					return err
+				}
+				pos = *closed
+			}
+		}
 		id := newID()
 		_, err := tx.Exec(ctx, `INSERT INTO statuses (id, workspace_id, workflow_id, name, category, position)
-			VALUES ($1, $2, $3, $4, $5, $6)`, id, wsID, workflowID, name, in.Category, min(nextPos, maxStatusPosition))
+			VALUES ($1, $2, $3, $4, $5, $6)`, id, wsID, workflowID, name, in.Category, pos)
 		if isUniqueViolation(err, "statuses_workflow_id_name_key") {
 			return &ConflictError{Code: "status_name_taken", Message: "a status with this name already exists in the workflow"}
 		}
@@ -482,8 +503,13 @@ func (s *Store) AddStatus(ctx context.Context, wsID, actorID, workflowID uuid.UU
 			return err
 		}
 		if err := appendEvent(ctx, tx, wsID, actorID, "status", id, "status.created",
-			map[string]any{"workflow_id": workflowID, "name": name}); err != nil {
+			map[string]any{"workflow_id": workflowID, "name": name, "open": in.Open}); err != nil {
 			return err
+		}
+		if in.Open {
+			if err := openTransitions(ctx, tx, wsID, actorID, workflowID, id); err != nil {
+				return err
+			}
 		}
 		wf, err = getWorkflow(ctx, tx, wsID, workflowID)
 		return err
@@ -626,4 +652,63 @@ func (s *Store) DeleteStatus(ctx context.Context, wsID, actorID, workflowID, sta
 func isForeignKeyViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23503"
+}
+
+// openTransitions lets every status of an enforcing workflow move to the
+// new status and the new status move to every other one (ADR-0138). A
+// workflow that does not enforce transitions needs none.
+func openTransitions(ctx context.Context, tx pgx.Tx, wsID, actorID, workflowID, statusID uuid.UUID) error {
+	var enforce bool
+	if err := tx.QueryRow(ctx, `SELECT enforce_transitions FROM workflows WHERE id = $1`, workflowID).Scan(&enforce); err != nil {
+		return err
+	}
+	if !enforce {
+		return nil
+	}
+	type status struct {
+		id   uuid.UUID
+		name string
+	}
+	rows, err := tx.Query(ctx, `SELECT id, name FROM statuses WHERE workflow_id = $1 ORDER BY position, id`, workflowID)
+	if err != nil {
+		return err
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (status, error) {
+		var x status
+		err := r.Scan(&x.id, &x.name)
+		return x, err
+	})
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM workflow_transitions WHERE workflow_id = $1`, workflowID).Scan(&n); err != nil {
+		return err
+	}
+	if n+len(all) > maxTransitionsPerWorkflow {
+		return invalid("open", "a workflow can have at most %d transitions", maxTransitionsPerWorkflow)
+	}
+	// A transition is named after where it goes, as the buttons read.
+	add := func(from *uuid.UUID, to status) error {
+		id := newID()
+		tag, err := tx.Exec(ctx, `INSERT INTO workflow_transitions (id, workflow_id, from_status_id, to_status_id, name)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, id, workflowID, from, to.id, to.name)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return appendEvent(ctx, tx, wsID, actorID, "workflow", workflowID, "transition.created",
+			map[string]any{"transition_id": id, "from": from, "to": to.id})
+	}
+	for _, o := range all {
+		if o.id == statusID {
+			if err := add(nil, o); err != nil { // from any status
+				return err
+			}
+			continue
+		}
+		if err := add(&statusID, o); err != nil {
+			return err
+		}
+	}
+	return nil
 }

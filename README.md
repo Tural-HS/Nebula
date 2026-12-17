@@ -58,6 +58,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Səhvən işarələnmiş "Ödədi"nin geri alınması: "Geri al" bildirişi, admin üçün "Son ödənişi geri al", ödəniş jurnalı: [ADR-0135](docs/adr/0135-payment-undo-journal.md)
 - Ödəməyən müştəriyə etibarnamə yoxdur, verilmiş sənədin tarixini yalnız admin verildiyi gün düzəldir: [ADR-0136](docs/adr/0136-document-payment-first-and-period-lock.md)
 - Məktub mətnində abzasın düzlənməsi (sola, mərkəzə, sağa, hər iki tərəfə), Markdown-da `{align=…}` işarəsi: [ADR-0137](docs/adr/0137-letter-paragraph-alignment.md)
+- Admin cədvəlin status xanasından yeni status əlavə edir (qrup seçilir, keçid sərbəst): [ADR-0138](docs/adr/0138-add-status-from-table.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
