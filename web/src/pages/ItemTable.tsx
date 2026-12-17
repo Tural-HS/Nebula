@@ -274,7 +274,9 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const tracks = columns.map((c): [string, number] => {
       if (alias?.group(c)?.open === false) return ["2rem", 2] as [string, number];
       const w = resizable ? widths[c] : undefined;
-      if (w !== undefined && c !== columns[0]) return c === "title" ? [`minmax(${String(w)}rem,1fr)`, w] : [`${String(w)}rem`, w];
+      // A dragged width is the width, the title's too: as a minimum the
+      // title kept filling the free room and could not be made narrower.
+      if (w !== undefined && c !== columns[0]) return [`${String(w)}rem`, w];
       return c === "title" && withFacts ? ["minmax(14rem,1fr)", 14] // the facts line needs the room
         : track(baseOf(c), isFieldColumn(baseOf(c)) ? fields.get(fieldKey(baseOf(c))) : undefined, compact);
     });
@@ -760,6 +762,12 @@ function AssigneeCell({ id, members }: { id: string | null; members: Map<string,
 function ColumnResizer({ label, width, onChange }: { label: string; width: number; onChange: (w: number | null) => void }) {
   const start = useRef<{ x: number; w: number } | null>(null);
   const remPx = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // From the width on screen: a flexible column (the title) is wider than
+  // its nominal width, and a drag must start where its edge is.
+  const shown = (el: HTMLElement) => {
+    const px = el.parentElement?.getBoundingClientRect().width ?? 0;
+    return px > 0 ? clampWidth(px / remPx()) : width;
+  };
   return (
     <span
       data-resizer
@@ -774,7 +782,7 @@ function ColumnResizer({ label, width, onChange }: { label: string; width: numbe
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        start.current = { x: e.clientX, w: width };
+        start.current = { x: e.clientX, w: shown(e.currentTarget) };
       }}
       onPointerMove={(e) => {
         if (start.current) onChange(clampWidth(start.current.w + (e.clientX - start.current.x) / remPx()));
@@ -785,7 +793,7 @@ function ColumnResizer({ label, width, onChange }: { label: string; width: numbe
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();
-          onChange(clampWidth(width + (e.key === "ArrowRight" ? 0.5 : -0.5)));
+          onChange(clampWidth(shown(e.currentTarget) + (e.key === "ArrowRight" ? 0.5 : -0.5)));
         } else if (e.key === "Home") {
           e.preventDefault();
           onChange(null);
