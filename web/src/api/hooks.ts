@@ -495,6 +495,8 @@ export interface PeriodsConfig {
   sync?: boolean;
   /** With sync: the period's end date field. */
   end?: string;
+  /** With sync and end: the next period starts `days` before the end (ADR-0143). */
+  advance?: { days: number; start?: string; keep?: string[]; status?: string; pending?: string } | null;
 }
 
 export interface PeriodCell {

@@ -81,7 +81,27 @@ type PeriodsConfig struct {
 	// End (with Sync): the period item's end date field. A row end date
 	// later than the current period's starts the next period.
 	End string `json:"end,omitempty"`
+	// Advance (ADR-0143, with Sync and End): Days before the current
+	// period's end the row's next period starts by itself.
+	Advance *PeriodAdvance `json:"advance,omitempty"`
 }
+
+// PeriodAdvance starts a row's next period ahead of the current one's end
+// (ADR-0143), e.g. next year's KASKO a week before this year's ends. The
+// row's fields of the group become the new period's: the dates moved on,
+// Keep carried over, Status set to Pending, the rest empty. The current
+// period stays open until its end date has passed. Rows that are done or
+// canceled (a closed lease) start no period.
+type PeriodAdvance struct {
+	Days    int      `json:"days"`
+	Start   string   `json:"start,omitempty"` // the period's start date field
+	Keep    []string `json:"keep,omitempty"`  // period fields carried over
+	Status  string   `json:"status,omitempty"`
+	Pending string   `json:"pending,omitempty"` // a choice of Status
+}
+
+// maxAdvanceDays caps PeriodAdvance.Days.
+const maxAdvanceDays = 90
 
 // PeriodMap is one overlaid column (ADR-0077).
 type PeriodMap struct {
@@ -431,7 +451,58 @@ func (s *Store) checkPeriods(ctx context.Context, wsID, projectID uuid.UUID, p *
 			return err
 		}
 	}
-	return nil
+	return s.checkAdvance(ctx, wsID, p)
+}
+
+// checkAdvance (ADR-0143): a synced config with an end date; distinct
+// fields; Pending an active choice of the select field Status.
+func (s *Store) checkAdvance(ctx context.Context, wsID uuid.UUID, p *PeriodsConfig) error {
+	a := p.Advance
+	if a == nil {
+		return nil
+	}
+	if !p.Sync || p.End == "" {
+		return invalid("periods.advance", "needs sync and end")
+	}
+	if a.Days < 1 || a.Days > maxAdvanceDays {
+		return invalid("periods.advance.days", "must be 1 to %d", maxAdvanceDays)
+	}
+	if a.Start != "" {
+		if a.Start == p.End {
+			return invalid("periods.advance.start", "must differ from end")
+		}
+		if err := s.checkRuleFields(ctx, wsID, "periods.advance.start", []string{a.Start}, 1, FieldDate); err != nil {
+			return err
+		}
+	}
+	for _, k := range a.Keep {
+		if k == p.End || k == a.Start || k == a.Status || k == p.GroupField {
+			return invalid("periods.advance.keep", "cannot keep the dates, the status or the group")
+		}
+	}
+	if err := s.checkRuleFields(ctx, wsID, "periods.advance.keep", a.Keep, maxPeriodMap, ""); err != nil {
+		return err
+	}
+	if a.Status == "" {
+		if a.Pending != "" {
+			return invalid("periods.advance.pending", "needs a status field")
+		}
+		return nil
+	}
+	if err := s.checkRuleFields(ctx, wsID, "periods.advance.status", []string{a.Status}, 1, FieldSelect); err != nil {
+		return err
+	}
+	var opts FieldOptions
+	if err := s.pool.QueryRow(ctx, `SELECT options FROM field_definitions WHERE workspace_id = $1 AND key = $2`,
+		wsID, a.Status).Scan(&opts); err != nil {
+		return err
+	}
+	for _, c := range opts.Choices {
+		if c.ID == a.Pending && !c.Archived {
+			return nil
+		}
+	}
+	return invalid("periods.advance.pending", "must be an active choice of %q", a.Status)
 }
 
 // checkRenewal: the start date field differs from the reminder's date and

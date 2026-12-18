@@ -144,7 +144,7 @@ func syncGroup(ctx context.Context, tx pgx.Tx, wsID, rowID uuid.UUID, title stri
 		if !hasValue {
 			return 0, nil // nothing to keep yet: no empty period items
 		}
-		return createPeriod(ctx, tx, wsID, rowID, uuid.Nil, title, cfg, group, want)
+		return createPeriod(ctx, tx, wsID, rowID, uuid.Nil, title, cfg, group, want, true)
 	}
 	if err != nil {
 		return 0, err
@@ -155,7 +155,7 @@ func syncGroup(ctx context.Context, tx pgx.Tx, wsID, rowID uuid.UUID, title stri
 		newEnd, _ := want[cfg.End].(string)
 		oldEnd, _ := curFields[cfg.End].(string)
 		if newEnd != "" && oldEnd != "" && newEnd > oldEnd {
-			return createPeriod(ctx, tx, wsID, rowID, curID, title, cfg, group, want)
+			return createPeriod(ctx, tx, wsID, rowID, curID, title, cfg, group, want, true)
 		}
 	}
 
@@ -310,7 +310,7 @@ func (s *Store) StartNextPeriod(ctx context.Context, p NextPeriodParams) (Item, 
 			return err
 		}
 		want, _ := groupValues(defs, fs, row.Fields)
-		n, err := createPeriod(ctx, tx, p.WorkspaceID, rowID, curID, row.Title, *cfg, group, want)
+		n, err := createPeriod(ctx, tx, p.WorkspaceID, rowID, curID, row.Title, *cfg, group, want, true)
 		if err != nil {
 			return err
 		}
@@ -324,9 +324,10 @@ func (s *Store) StartNextPeriod(ctx context.Context, p NextPeriodParams) (Item, 
 
 // createPeriod creates a period item for the row: the row's title, the
 // group and the synced values. With prev, it is prev's successor: recorded
-// in the renewal chain, linked like prev, and prev is closed.
+// in the renewal chain, linked like prev, and prev is closed (closePrev) or
+// left open until its end (ADR-0143).
 func createPeriod(ctx context.Context, tx pgx.Tx, wsID, rowID, prev uuid.UUID, title string,
-	cfg PeriodsConfig, group string, want map[string]any) (int, error) {
+	cfg PeriodsConfig, group string, want map[string]any, closePrev bool) (int, error) {
 	typeKey, bound, err := targetType(ctx, tx, wsID, cfg.Project)
 	if err != nil {
 		return 0, err
@@ -385,6 +386,9 @@ func createPeriod(ctx context.Context, tx pgx.Tx, wsID, rowID, prev uuid.UUID, t
 	}
 	if err := linkRenewal(ctx, tx, wsID, prev, item.ID); err != nil {
 		return 0, err
+	}
+	if !closePrev {
+		return 1, nil
 	}
 	return 1, closeRenewed(ctx, tx, wsID, cfg.Project, prev)
 }
