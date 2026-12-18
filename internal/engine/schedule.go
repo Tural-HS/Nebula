@@ -70,6 +70,14 @@ func (e *Engine) Tick(ctx context.Context) {
 	} else if n > 0 {
 		e.Logger.Info("recurring items created", "count", n)
 	}
+	// Next periods ahead of the current one's end (ADR-0143).
+	if n, err := e.Store.AdvancePeriods(ctx); err != nil {
+		if ctx.Err() == nil {
+			e.Logger.Error("period advance", "error", err)
+		}
+	} else if n > 0 {
+		e.Logger.Info("next periods started", "count", n)
+	}
 	e.recomputeFormulas(ctx)
 	// Approval deadlines (ADR-0034): one approval.overdue per request.
 	if n, err := e.Store.EmitApprovalOverdue(ctx, overdueBatch); err != nil {

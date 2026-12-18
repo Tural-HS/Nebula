@@ -63,6 +63,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Admin silinmiş sənədi bərpa edir, "Sənəd №" sütunu, cədvəldə hissə ilə axtarış: [ADR-0140](docs/adr/0140-restore-cancelled-doc-number-column-table-search.md)
 - MAH etibarnaməsi yalnız "Tamamlandı" ilə, müştəriyə əl ilə etibarnamə yoxdur: [ADR-0141](docs/adr/0141-poa-only-on-completed-payment.md)
 - Ödəniş günü etibarnaməni yalnız qayda yeniləyir, digər günlər əl ilə olar: [ADR-0142](docs/adr/0142-poa-payment-day.md)
+- Növbəti il (KASKO, İcbari) bitməyə 7 gün qalmış özü başlayır: [ADR-0143](docs/adr/0143-next-period-ahead.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər
