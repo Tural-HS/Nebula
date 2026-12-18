@@ -82,30 +82,68 @@ func unpaidInstallment(ctx context.Context, q querier, wsID uuid.UUID, t Documen
 	return key, due, ok, nil
 }
 
-// autoIssuedOnly reports whether only rules issue t's document to the source
-// itself (ADR-0141): an enabled, exclusive issue_document rule for t. Then a
-// person never issues or renews the source's own document (the customer's
-// power of attorney); a holder's (a driver's) still is, by the button.
-func autoIssuedOnly(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate) (bool, error) {
-	var yes bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation_rules r, jsonb_array_elements(r.actions) a
+// paymentDueToday is the source's installment due today under an exclusive
+// payment rule of t (ADR-0142): an enabled issue_document rule for t with
+// exclusive, a match field and a "project is" condition, and an item of
+// that project with the source's match value and today's due date. On that
+// day the rule renews the documents of the customer and the drivers once
+// the payment is done; nobody issues them by hand.
+func paymentDueToday(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) (key string, ok bool, err error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT a->>'match', c->>'value'
+		FROM automation_rules r, jsonb_array_elements(r.actions) a, jsonb_array_elements(r.conditions) c
 		WHERE r.workspace_id = $1 AND r.is_enabled AND a->>'type' = $2 AND a->>'template_id' = $3
-		  AND a->'exclusive' = 'true'::jsonb)`, wsID, ActionIssueDocument, t.ID.String()).Scan(&yes)
-	return yes, err
+		  AND a->'exclusive' = 'true'::jsonb AND coalesce(a->>'match', '') <> ''
+		  AND c->>'field' = 'project' AND c->>'op' = 'eq' AND jsonb_typeof(c->'value') = 'string'`,
+		wsID, ActionIssueDocument, t.ID.String())
+	if err != nil {
+		return "", false, err
+	}
+	type rule struct{ match, project string }
+	rules, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rule, error) {
+		var x rule
+		err := r.Scan(&x.match, &x.project)
+		return x, err
+	})
+	if err != nil {
+		return "", false, err
+	}
+	for _, r := range rules {
+		if !fieldKeyRe.MatchString(r.match) {
+			continue
+		}
+		v, has := src.fields[r.match]
+		if !has || v == nil || v == "" {
+			continue
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return "", false, err
+		}
+		var k string
+		err = q.QueryRow(ctx, `SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id
+			WHERE i.workspace_id = $1 AND p.key = $2 AND i.id <> $3 AND i.deleted_at IS NULL AND i.passive_at IS NULL
+			  AND i.fields @> jsonb_build_object($4::text, $5::jsonb) AND i.due_date = $6::date
+			ORDER BY i.number LIMIT 1`, wsID, r.project, src.id, r.match, string(raw), today).Scan(&k)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		return k, true, nil
+	}
+	return "", false, nil
 }
 
-// requireManualAllowed refuses a person's issue or renewal of the source's
-// own document when rules issue it (ADR-0141).
-func requireManualAllowed(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, holder bool) error {
-	if holder {
-		return nil
-	}
-	auto, err := autoIssuedOnly(ctx, q, wsID, t)
-	if err != nil || !auto {
+// requireNotPaymentDay refuses a person's issue or renewal, for the
+// customer and the drivers alike, on the source's payment day (ADR-0142).
+func requireNotPaymentDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) error {
+	key, ok, err := paymentDueToday(ctx, q, wsID, t, src, today)
+	if err != nil || !ok {
 		return err
 	}
-	return &ConflictError{Code: "document_auto_only",
-		Message: "this document is issued automatically only (new contract, completed payment); it cannot be issued by hand"}
+	return &ConflictError{Code: "document_payment_day", Message: fmt.Sprintf(
+		"today is the payment day (%s): the documents are renewed automatically once the payment is done", key)}
 }
 
 // requirePaid refuses a person's issue while the source owes a payment.

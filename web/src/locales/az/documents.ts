@@ -57,7 +57,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} ödənişi (${due}) edilməyib: etibarnamə ödəniş "Tamamlandı" olanda avtomatik yaranır.`,
-  autoOnly: "Müştərinin etibarnaməsi yalnız avtomatik yaranır: yeni müqavilədə və aylıq ödəniş \"Tamamlandı\" olanda. Düymə yalnız sürücülər üçündür.",
+  paymentDay: (key: string) => `Bu gün ödəniş günüdür (${key}): ödəniş tamamlananda ("Tamamlandı") müştərinin və sürücülərin etibarnaməsi avtomatik yenilənir. Bu gün əl ilə yaratmaq olmur.`,
   // Letters (ADR-0111).
   newLetter: "Yeni gedən sənəd",
   newLetterFrom: (name: string) => `Yeni gedən sənəd — ${name}`,

@@ -22,7 +22,7 @@ export const terr = {
     document_period_admin: "Verilmiş sənədin tarixlərini yalnız admin dəyişə bilər.",
     document_period_locked: "Verilmiş sənədin tarixləri yalnız verildiyi gün düzəldilə bilər.",
     document_unpaid: "Müştəri ödəniş etməyib: etibarnamə ödənişdən sonra avtomatik yaranır.",
-    document_auto_only: "Müştərinin etibarnaməsi əl ilə verilmir: yeni müqavilədə və aylıq ödəniş \"Tamamlandı\" olanda avtomatik yaranır.",
+    document_payment_day: "Bu gün ödəniş günüdür: etibarnamələr ödəniş tamamlananda avtomatik yenilənir, əl ilə yaratmaq olmur.",
     email_not_configured: "E-poçt göndərmək üçün SMTP qurulmayıb. Admin onu iş sahəsi ayarlarında qura bilər.",
     email_unverified: "E-poçt ünvanınız təsdiqlənməyib. Onu təsdiqləyin və ya başqa üzv seçin.",
     empty_file: "Faylda məlumat sətri yoxdur.",

@@ -1048,6 +1048,9 @@ func deleteItemTx(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, num
 			return err
 		}
 	}
+	if err := releaseAutoKey(ctx, tx, wsID, actorID, id, "item_deleted"); err != nil {
+		return err
+	}
 	// A deleted item's links go with it (ADR-0028); the other side's history
 	// records link.removed.
 	if err := removeItemLinks(ctx, tx, wsID, actorID, id); err != nil {

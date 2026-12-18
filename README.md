@@ -62,6 +62,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Bildiriş ünvanına gedən birbaşa xatırlatmalar da gündəlik bir mail-də: [ADR-0139](docs/adr/0139-reminder-mail-in-daily-mail.md)
 - Admin silinmiş sənədi bərpa edir, "Sənəd №" sütunu, cədvəldə hissə ilə axtarış: [ADR-0140](docs/adr/0140-restore-cancelled-doc-number-column-table-search.md)
 - MAH etibarnaməsi yalnız "Tamamlandı" ilə, müştəriyə əl ilə etibarnamə yoxdur: [ADR-0141](docs/adr/0141-poa-only-on-completed-payment.md)
+- Ödəniş günü etibarnaməni yalnız qayda yeniləyir, digər günlər əl ilə olar: [ADR-0142](docs/adr/0142-poa-payment-day.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

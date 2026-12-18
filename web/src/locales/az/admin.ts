@@ -227,8 +227,8 @@ export const ta = {
   issueStartFromField: (name: string) => `"${name}"-dən (+ ay)`,
   issueApprove: "Avtomatik təsdiqlə (imzalı hazırla)",
   issueApproveHint: "Sənəd təsdiqləyicini gözləmədən təsdiqlənmiş statusa keçir və imza ilə möhür əlavə olunur. Təsdiq qaydanı saxlayan adminin adına audit jurnalına yazılır. Sonradan sənədin məzmunu dəyişsə, adi təsdiq yenidən tələb olunur.",
-  issueExclusive: "Yalnız qayda versin",
-  issueExclusiveHint: "Müştərinin öz sənədini heç kim (admin də) əl ilə vermir və yeniləmir; sürücülərinki düymə ilə qalır.",
+  issueExclusive: "Ödəniş günü yalnız qayda versin",
+  issueExclusiveHint: "Ödəniş günü (ödənişin son tarixi bu gündürsə) müştərinin və sürücülərin sənədini heç kim əl ilə vermir: qayda ödəniş tamamlananda yeniləyir. Digər günlərdə düymə işləyir.",
   issueHint: "Qayda işləyəndə şablonun mənbə layihəsində uyğun qeyd tapılır və onun üçün sənəd yaradılır. Bir dövrdə (tətikləyən qeydin son tarixi) hər şəxs üçün bir sənəd olur. Əvvəlki sənəd hələ qüvvədədirsə, yenisi onun bitdiyi günün ertəsindən başlayır.",
   issueAutoApproved: "avtomatik təsdiq",
 

@@ -39,3 +39,13 @@ yaradılanda yaranır.
 - "Ödədi"ni geri alma (ADR-0135) yalnız həmin işarənin zəncirində olanları qaytarır. "Ödədi" sonuncu işarələnibsə,
   etibarnamə o zəncirdə yaranır və geri alma onu ləğv edir. "Portal" sonuncu işarələnibsə, etibarnamə Portal-ın
   zəncirində yaranır: "Ödədi"ni geri alanda o qala bilər, onda admin silir.
+
+## Əlavə (2026-12-18): silinən etibarnamə dövrü bağlamır
+
+Bir MAH 18.12-də "Tamamlandı" oldu, qayda işə düşdü, amma etibarnamə yaranmadı. Səbəb: bu dövr üçün etibarnaməni bir gün əvvəl
+köhnə qayda ("Ödədi" ilə) verib, sonra o silinib. Qayda hər dövrə bir sənəd verir (`auto_key`), silinmiş
+sənədin açarı isə qalırdı, ona görə dövr "artıq verilib" sayılırdı.
+
+Qərar: sənəd silinəndə (ciddi layihədə "Silindi" və ya adi silmə) onun `auto_key`-i buraxılır, audit jurnalına
+`document.auto_key_released` yazılır. Qayda növbəti dəfə işə düşəndə həmin dövrün sənədini yenidən verir. Əvvəllər
+silinmiş sənədlərin açarı bir dəfəlik audit olunan store əməliyyatı (`ReleaseAutoKey`) ilə buraxılır.
