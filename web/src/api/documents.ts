@@ -20,8 +20,8 @@ export interface IssuableTemplate {
   months?: number | null;
   /** The overdue, unpaid installment that holds the document back (ADR-0136); null or absent: it may be issued. */
   unpaid?: { key: string; due: string } | null;
-  /** Rules alone issue the source's own document (ADR-0141); the button issues holders' documents only. */
-  auto_only?: boolean;
+  /** The installment due today (ADR-0142): the rule renews the documents once it is paid; no issuing by hand today. */
+  payment_day?: string | null;
 }
 
 export interface HolderOption {

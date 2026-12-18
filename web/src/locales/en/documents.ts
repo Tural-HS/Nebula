@@ -59,7 +59,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `The item was created, but a driver was not added: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} (due ${due}) is not paid: the document is issued automatically once it is marked paid.`,
-  autoOnly: "The customer's document is issued automatically only: for a new contract and when the monthly payment is completed. The button is for drivers.",
+  paymentDay: (key: string) => `Today is the payment day (${key}): once the payment is completed, the customer's and the drivers' documents are renewed automatically. They cannot be issued by hand today.`,
   // Letters (ADR-0111).
   newLetter: "New outgoing letter",
   newLetterFrom: (name: string) => `New outgoing letter — ${name}`,

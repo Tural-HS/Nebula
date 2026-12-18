@@ -77,6 +77,9 @@ func checkStrictStatus(ctx context.Context, tx pgx.Tx, wsID, projectID, itemID, 
 // a registered document, its number is released (the register entry keeps
 // the record) and its live register entries are cancelled too.
 func strictCancelled(ctx context.Context, tx pgx.Tx, wsID, actorID, itemID uuid.UUID) error {
+	if err := releaseAutoKey(ctx, tx, wsID, actorID, itemID, "cancelled"); err != nil {
+		return err
+	}
 	var docNo *string
 	var register bool
 	err := tx.QueryRow(ctx, `SELECT d.doc_number, t.register IS NOT NULL FROM document_issues d
@@ -184,4 +187,33 @@ func takePooledNumber(ctx context.Context, tx pgx.Tx, fieldID uuid.UUID) (int64,
 		return 0, false, nil
 	}
 	return n, err == nil, err
+}
+
+// releaseAutoKey frees a removed document's rule dedupe key: the rule that
+// issued it issues the same period's document again the next time it runs
+// (e.g. the payment becomes done again), instead of counting the removed
+// one as issued.
+func releaseAutoKey(ctx context.Context, tx pgx.Tx, wsID, actorID, itemID uuid.UUID, reason string) error {
+	var key *string
+	err := tx.QueryRow(ctx, `WITH old AS (SELECT item_id, auto_key FROM document_issues
+			WHERE item_id = $1 AND auto_key IS NOT NULL FOR UPDATE)
+		UPDATE document_issues d SET auto_key = NULL FROM old WHERE d.item_id = old.item_id
+		RETURNING old.auto_key`, itemID).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && key == nil) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return appendEvent(ctx, tx, wsID, actorID, "item", itemID, "document.auto_key_released",
+		map[string]any{"auto_key": *key, "reason": reason})
+}
+
+// ReleaseAutoKey frees the rule dedupe key of a document removed before
+// keys were released on removal (operator repair), so its rule can issue
+// the period's document again.
+func (s *Store) ReleaseAutoKey(ctx context.Context, wsID, actorID, itemID uuid.UUID) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		return releaseAutoKey(ctx, tx, wsID, actorID, itemID, "operator_repair")
+	})
 }

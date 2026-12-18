@@ -281,10 +281,9 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
   const { templates } = info.data;
   const holders = info.data.holders.filter((h) => h.status.category !== "canceled");
   const holderTemplate = templates.find((t) => t.holder_type_key !== "");
-  // Rules alone issue the customer's own document (ADR-0141): the button
-  // issues drivers' documents only.
-  const selfBlocked = templates.some((t) => t.auto_only);
-  const chosen = holder || (selfBlocked && holders[0] ? String(holders[0].number) : "");
+  // On the payment day the rule renews every document once paid (ADR-0142).
+  const paymentDay = templates.find((t) => t.payment_day)?.payment_day ?? null;
+  const chosen = holder;
 
   return (
     <div className="space-y-3">
@@ -298,7 +297,7 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
               {tdoc.holderLabel}
               <Select value={chosen} onChange={(e) => { setHolder(e.target.value); }}>
-                {!selfBlocked && <option value="">{tdoc.holderSelf(item.title)}</option>}
+                <option value="">{tdoc.holderSelf(item.title)}</option>
                 {holders.map((h) => <option key={h.number} value={String(h.number)}>{h.title}</option>)}
               </Select>
             </label>
@@ -307,8 +306,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             <Button
               key={t.id}
               variant="primary"
-              disabled={m.issue.isPending || Boolean(t.unpaid) || (t.auto_only && !chosen)}
-              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : t.auto_only && !chosen ? tdoc.autoOnly : undefined}
+              disabled={m.issue.isPending || Boolean(t.unpaid) || Boolean(t.payment_day)}
+              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : t.payment_day ? tdoc.paymentDay(t.payment_day) : undefined}
               onClick={() => {
                 if (t.start) {
                   m.issue.reset();
@@ -326,8 +325,10 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
           ))}
         </div>
       )}
-      {canEdit && selfBlocked && (
-        <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.autoOnly}</p>
+      {paymentDay && (
+        <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900">
+          {tdoc.paymentDay(paymentDay)}
+        </p>
       )}
       {canEdit && templates.map((t) => t.unpaid && (
         <p key={t.id} role="status" className="text-xs text-amber-700 dark:text-amber-400">

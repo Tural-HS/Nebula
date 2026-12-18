@@ -1087,8 +1087,8 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 			if err := requirePaid(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
-			// Rules alone issue the source's own document (ADR-0141).
-			if err := requireManualAllowed(ctx, tx, p.WorkspaceID, t, holder != nil); err != nil {
+			// The payment day belongs to the rule (ADR-0142).
+			if err := requireNotPaymentDay(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
 		}
@@ -1183,7 +1183,7 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 			if err := requirePaid(ctx, tx, wsID, t, src, start); err != nil {
 				return err
 			}
-			if err := requireManualAllowed(ctx, tx, wsID, t, holder != nil); err != nil {
+			if err := requireNotPaymentDay(ctx, tx, wsID, t, src, start); err != nil {
 				return err
 			}
 		}
@@ -1639,9 +1639,9 @@ type IssuableTemplate struct {
 	// Unpaid: the overdue installment that holds a document back (ADR-0136),
 	// nil when it may be issued.
 	Unpaid *UnpaidInstallment `json:"unpaid"`
-	// AutoOnly: rules alone issue the source's own document (ADR-0141); the
-	// button issues holders' documents only.
-	AutoOnly bool `json:"auto_only"`
+	// PaymentDay: the installment due today (ADR-0142); the rule renews the
+	// documents once it is paid, and the button is off for the day.
+	PaymentDay *string `json:"payment_day"`
 }
 
 // UnpaidInstallment is an overdue, unpaid installment (ADR-0136).
@@ -2023,8 +2023,10 @@ func issuePeriods(ctx context.Context, tx pgx.Tx, wsID, itemID uuid.UUID, fields
 		if owes {
 			ts[i].Unpaid = &UnpaidInstallment{Key: key, Due: due.Format(time.DateOnly)}
 		}
-		if ts[i].AutoOnly, err = autoIssuedOnly(ctx, tx, wsID, t); err != nil {
+		if key, ok, err := paymentDueToday(ctx, tx, wsID, t, src, today); err != nil {
 			return err
+		} else if ok {
+			ts[i].PaymentDay = &key
 		}
 		months, ok, err := sourceMonths(ctx, tx, wsID, t, src.fields)
 		if err != nil {

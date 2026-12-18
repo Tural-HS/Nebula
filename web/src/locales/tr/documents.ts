@@ -59,7 +59,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Kayıt oluşturuldu, ama sürücü eklenmedi: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} (vade ${due}) ödenmedi: belge, ödeme işaretlenince otomatik oluşturulur.`,
-  autoOnly: "Müşterinin belgesi yalnızca otomatik oluşturulur: yeni sözleşmede ve aylık ödeme tamamlandığında. Düğme yalnızca sürücüler içindir.",
+  paymentDay: (key: string) => `Bugün ödeme günü (${key}): ödeme tamamlanınca müşterinin ve sürücülerin belgeleri otomatik yenilenir. Bugün elle oluşturulamaz.`,
   // Letters (ADR-0111).
   newLetter: "Yeni giden belge",
   newLetterFrom: (name: string) => `Giden belge oluştur — ${name}`,
