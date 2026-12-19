@@ -1,6 +1,11 @@
 package server
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // An exclusive issue_document rule (ADR-0142): on the customer's payment
 // day nobody issues by hand, for the customer or a driver; the rule renews
@@ -162,5 +167,41 @@ func TestClosedSourceGetsNoDocument(t *testing.T) {
 	}
 	if r := e.call("alice", "POST", oldPath+"/documents", map[string]any{"template_id": templateID}); r.Status != 409 || errCode(r) != "document_source_closed" {
 		t.Fatalf("issue for a closed contract: %d %s", r.Status, r.Raw)
+	}
+}
+
+// The start date is the day of issue (ADR-0145); AlignDocumentStarts
+// repairs documents issued before.
+func TestDocumentStartIsIssueDay(t *testing.T) {
+	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
+	cfg, _, _, _, _ := e.docSetup()
+	templateID := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", testTemplate(t, poaBody)).Body["id"].(string)
+	n := formatNumber(e.must(201, "carol", "POST", items, map[string]any{"title": "Müştəri", "fields": map[string]any{"full_name": "Müştəri"}}).Body["number"])
+	doc := e.must(201, "carol", "POST", items+"/"+n+"/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)
+	today := e.wsToday("acme").Format(time.DateOnly)
+	end := doc["fields"].(map[string]any)["valid_until"]
+	if doc["fields"].(map[string]any)["issue_date"] != today {
+		t.Fatalf("start: %v, want the day of issue %s", doc["fields"], today)
+	}
+	if _, err := e.pool.Exec(t.Context(), `UPDATE items SET fields = fields || '{"issue_date": "2020-01-01"}' WHERE id = $1::uuid`, doc["id"]); err != nil {
+		t.Fatal(err)
+	}
+	var ws uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT id FROM workspaces WHERE slug = 'acme'`).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.st.AlignDocumentStarts(t.Context(), ws, false)
+	if err != nil || len(got) != 1 || got[0].From != "2020-01-01" || got[0].To != today {
+		t.Fatalf("dry run: %v %v", got, err)
+	}
+	if _, err := e.st.AlignDocumentStarts(t.Context(), ws, true); err != nil {
+		t.Fatal(err)
+	}
+	f := e.must(200, "carol", "GET", docItems+"/"+formatNumber(doc["number"]), nil).Body["fields"].(map[string]any)
+	if f["issue_date"] != today || f["valid_until"] != end {
+		t.Fatalf("aligned: %v", f)
+	}
+	if got, _ := e.st.AlignDocumentStarts(t.Context(), ws, false); len(got) != 0 {
+		t.Fatalf("second run: %v", got)
 	}
 }

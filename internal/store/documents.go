@@ -986,7 +986,13 @@ func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t Doc
 			d := addMonths(start, months)
 			until = &d
 		}
-		values[t.StartField] = jsonString(start.Format(time.DateOnly))
+		// ADR-0145: the start field is the day of issue, the date the
+		// document itself carries ({{issued}}); the end keeps the schedule.
+		issued, err := workspaceToday(ctx, tx, wsID)
+		if err != nil {
+			return Item{}, err
+		}
+		values[t.StartField] = jsonString(issued.Format(time.DateOnly))
 		values[t.EndField] = jsonString(until.Format(time.DateOnly))
 	}
 	item, err := createItemTx(ctx, tx, CreateItemParams{

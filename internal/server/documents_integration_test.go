@@ -436,7 +436,7 @@ func TestDocumentTemplatesIssueSignRenew(t *testing.T) {
 	next := r.Body["item"].(map[string]any)
 	nf := next["fields"].(map[string]any)
 	oldEnd, _ := time.Parse(time.DateOnly, f["valid_until"].(string))
-	if next["key"] != "DOC-2" || nf["issue_date"] != oldEnd.AddDate(0, 0, 1).Format(time.DateOnly) || nf["dl_number"] != "XX000003" {
+	if next["key"] != "DOC-2" || nf["issue_date"] != e.wsToday("acme").Format(time.DateOnly) || nf["valid_until"] != monthLater(oldEnd.AddDate(0, 0, 1)).Format(time.DateOnly) || nf["dl_number"] != "XX000003" {
 		t.Fatalf("renewal: %v", next)
 	}
 	if r := e.call("carol", "POST", docItems+"/1/documents/renew", map[string]any{}); r.Status != 409 || errCode(r) != "already_renewed" {

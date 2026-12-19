@@ -65,6 +65,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Ödəniş günü etibarnaməni yalnız qayda yeniləyir, digər günlər əl ilə olar: [ADR-0142](docs/adr/0142-poa-payment-day.md)
 - Növbəti il (KASKO, İcbari) bitməyə 7 gün qalmış özü başlayır: [ADR-0143](docs/adr/0143-next-period-ahead.md)
 - Bağlanmış müqaviləyə etibarnamə verilmir: [ADR-0144](docs/adr/0144-closed-contract-no-poa.md)
+- Etibarnamənin başlanğıc tarixi = verildiyi gün: [ADR-0145](docs/adr/0145-poa-start-is-issue-day.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

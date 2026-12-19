@@ -163,12 +163,13 @@ func TestIssueDocumentAction(t *testing.T) {
 	if len(got) != 4 {
 		t.Fatalf("next period: %d documents", len(got))
 	}
-	next := monthLater(today).AddDate(0, 0, 1).Format(time.DateOnly)
+	// ADR-0145: the start is the day of issue; the end continues the series.
+	nextEnd := monthLater(monthLater(today).AddDate(0, 0, 1)).Format(time.DateOnly)
 	for _, d := range got {
 		if d["key"] != "DOC-3" && d["key"] != "DOC-4" {
 			continue
 		}
-		if d["status"].(map[string]any)["id"] != todo || d["fields"].(map[string]any)["issue_date"] != next {
+		if d["status"].(map[string]any)["id"] != todo || d["fields"].(map[string]any)["issue_date"] != today.Format(time.DateOnly) || d["fields"].(map[string]any)["valid_until"] != nextEnd {
 			t.Errorf("renewal %v: %v %v", d["key"], d["status"], d["fields"])
 		}
 	}
