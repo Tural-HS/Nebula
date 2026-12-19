@@ -206,3 +206,24 @@ func dateField(fields map[string]any, key string) (time.Time, bool) {
 	d, err := time.Parse(time.DateOnly, v)
 	return d, err == nil
 }
+
+// requireSourceOpen refuses a person's issue or renewal of a rule-issued
+// document (a template of an exclusive issue_document rule) for a closed
+// source (ADR-0144): a lease that is done or canceled gets no power of
+// attorney, for the customer or the drivers.
+func requireSourceOpen(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource) error {
+	var closed bool
+	err := q.QueryRow(ctx, `SELECT s.category IN ('done', 'canceled') FROM items i JOIN statuses s ON s.id = i.status_id WHERE i.id = $1`,
+		src.id).Scan(&closed)
+	if err != nil || !closed {
+		return err
+	}
+	var ruled bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation_rules r, jsonb_array_elements(r.actions) a
+		WHERE r.workspace_id = $1 AND r.is_enabled AND a->>'type' = $2 AND a->>'template_id' = $3
+		  AND a->'exclusive' = 'true'::jsonb)`, wsID, ActionIssueDocument, t.ID.String()).Scan(&ruled); err != nil || !ruled {
+		return err
+	}
+	return &ConflictError{Code: "document_source_closed",
+		Message: "the contract is closed: no power of attorney is issued for it"}
+}

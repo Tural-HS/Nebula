@@ -23,6 +23,7 @@ export const terr = {
     document_period_locked: "Verilmiş belgenin tarihleri yalnızca verildiği gün düzeltilebilir.",
     document_unpaid: "Müşteri ödeme yapmadı: belge ödemeden sonra otomatik oluşturulur.",
     document_payment_day: "Bugün ödeme günü: belgeler ödeme tamamlanınca otomatik yenilenir, elle oluşturulamaz.",
+    document_source_closed: "Sözleşme kapandı: bu müşteriye ve sürücülerine vekâlet verilmez.",
     email_not_configured: "E-posta göndermek için SMTP ayarlanmamış. Bir yönetici bunu çalışma alanı ayarlarından yapabilir.",
     email_unverified: "E-posta adresiniz doğrulanmamış. Adresinizi doğrulayın veya başka bir üye seçin.",
     empty_file: "Dosyada veri satırı yok.",

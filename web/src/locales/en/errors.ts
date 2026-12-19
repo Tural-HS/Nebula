@@ -23,6 +23,7 @@ export const terr = {
     document_period_locked: "The dates of an issued document can be corrected only on the day it was issued.",
     document_unpaid: "The customer has not paid: the document is issued automatically after the payment.",
     document_payment_day: "Today is the payment day: the documents are renewed automatically once the payment is completed; they cannot be issued by hand.",
+    document_source_closed: "The contract is closed: no power of attorney is issued for it.",
     email_not_configured: "SMTP is not set up for sending email. An admin can set it up in the workspace settings.",
     email_unverified: "Your email address is not verified. Verify it or choose another member.",
     empty_file: "The file has no data rows.",

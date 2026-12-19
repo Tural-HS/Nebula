@@ -1088,6 +1088,9 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 				return err
 			}
 			// The payment day belongs to the rule (ADR-0142).
+			if err := requireSourceOpen(ctx, tx, p.WorkspaceID, t, src); err != nil {
+				return err
+			}
 			if err := requireNotPaymentDay(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
@@ -1181,6 +1184,9 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 		}
 		if actor.UserID != uuid.Nil {
 			if err := requirePaid(ctx, tx, wsID, t, src, start); err != nil {
+				return err
+			}
+			if err := requireSourceOpen(ctx, tx, wsID, t, src); err != nil {
 				return err
 			}
 			if err := requireNotPaymentDay(ctx, tx, wsID, t, src, start); err != nil {

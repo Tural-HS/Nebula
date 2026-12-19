@@ -311,6 +311,9 @@ func autoSources(ctx context.Context, tx pgx.Tx, p AutoIssueParams, sourceProjec
 		WHERE workspace_id = $1 AND project_id = $2 AND deleted_at IS NULL AND passive_at IS NULL
 		  AND parent_id IS NULL AND id <> $3
 		  AND fields @> jsonb_build_object($4::text, $5::jsonb)
+		  -- ADR-0144: a closed contract (done or canceled) gets no document,
+		  -- e.g. a car's earlier lease with the same number plate.
+		  AND status_id IN (SELECT id FROM statuses WHERE category NOT IN ('done', 'canceled'))
 		ORDER BY number LIMIT $6`, p.WorkspaceID, sourceProject, p.Trigger.ID, p.Action.Match, string(raw), maxAutoSources)
 	if err != nil {
 		return nil, err
