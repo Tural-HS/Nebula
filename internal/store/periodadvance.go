@@ -74,7 +74,46 @@ func (s *Store) AdvancePeriods(ctx context.Context) (int, error) {
 	if err := s.closeEndedPeriods(ctx); err != nil {
 		return n, err
 	}
+	if err := s.closeClosedRowPeriods(ctx); err != nil {
+		return n, err
+	}
 	return n, nil
+}
+
+// closeClosedRowPeriods closes the open period items of rows that are done
+// or canceled (ADR-0144): a closed lease's insurance cards end with it.
+func (s *Store) closeClosedRowPeriods(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT o.workspace_id, o.project_id, o.id
+		FROM project_rules r
+		JOIN workspaces w ON w.id = r.workspace_id AND w.archived_at IS NULL
+		JOIN items row ON row.project_id = r.project_id AND row.deleted_at IS NULL
+		JOIN statuses rs ON rs.id = row.status_id AND rs.category IN ('done', 'canceled')
+		JOIN item_links l ON (l.source_id = row.id OR l.target_id = row.id) AND l.type = 'relates'
+		JOIN items o ON o.id = CASE WHEN l.source_id = row.id THEN l.target_id ELSE l.source_id END
+			AND o.project_id = (r.periods->>'project')::uuid AND o.deleted_at IS NULL
+		JOIN statuses os ON os.id = o.status_id AND os.category NOT IN ('done', 'canceled')
+		WHERE r.periods->>'sync' = 'true' AND jsonb_typeof(r.periods->'advance') = 'object'
+		LIMIT $1`, maxAdvancePerRun)
+	if err != nil {
+		return err
+	}
+	type open struct{ ws, project, item uuid.UUID }
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (open, error) {
+		var o open
+		return o, r.Scan(&o.ws, &o.project, &o.item)
+	})
+	if err != nil {
+		return err
+	}
+	for _, o := range list {
+		if err := s.inTx(ctx, func(tx pgx.Tx) error {
+			return closeRenewed(ctx, tx, o.ws, o.project, o.item)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // advanceOne starts one row's next period of one group. The current period

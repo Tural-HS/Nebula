@@ -114,6 +114,12 @@ func TestPeriodAdvance(t *testing.T) {
 		t.Fatalf("row: %v", row)
 	}
 
+	// A closed lease's periods are closed (ADR-0144).
+	if c := e.count(`SELECT count(*) FROM items i JOIN statuses s ON s.id = i.status_id
+		WHERE i.title = 'Lease 2' AND i.project_id = (SELECT id FROM projects WHERE key = 'ACME') AND s.category <> 'done'`); c != 0 {
+		t.Fatalf("closed lease has %d open periods", c)
+	}
+
 	// The current period closes once its end has passed.
 	if _, err := e.pool.Exec(ctx, `UPDATE items SET fields = fields || jsonb_build_object('p_end', $1::text) WHERE id = $2::uuid`,
 		day(today.AddDate(0, 0, -1)), ps[day(end)]["id"]); err != nil {
