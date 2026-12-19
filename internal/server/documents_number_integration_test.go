@@ -117,8 +117,9 @@ func TestDocumentNumbers(t *testing.T) {
 	if e.docNumberOf("DOC-1") != num {
 		t.Fatal("renewal changed the renewed document's number")
 	}
-	// A deleted document's number is not given again.
-	e.must(204, "carol", "DELETE", docItems+"/2", nil)
+	// A deleted document's number is not given again. Documents are
+	// deleted from the last one (ADR-0146): the renewal.
+	e.must(204, "carol", "DELETE", fmt.Sprintf("%s/%d", docItems, splitKeyNumber(renewed["key"].(string))), nil)
 	next := e.must(201, "carol", "POST", items+"/1/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)
 	if got := e.docNumberOf(next["key"].(string)); got != fmt.Sprintf("ETL-%d", n+2) {
 		t.Fatalf("after a delete: %s", got)
