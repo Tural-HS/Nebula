@@ -19,8 +19,10 @@ müştərinin ödənişi "Tamamlandı" olanda köhnə müştəriyə də etibarna
 | `issue_document` qaydası `match` ilə mənbə axtaranda statusu bağlanmış (done) və ya ləğv olunmuş (canceled) qeydləri keçir | Köhnə müqavilə yeni müştərinin ödənişi ilə sənəd almasın |
 | Qaydanın (`exclusive`) verdiyi şablonu bağlanmış müqavilə üçün heç kim (admin də) əl ilə vermir və yeniləmir: müştəriyə də, sürücülərə də (409 `document_source_closed`) | Bağlanmış müqavilənin etibarnaməsi olmur |
 | Başqa şablonlar (məs. məktub blankı) bu yoxlamadan keçmir | Onlar müqavilənin statusundan asılı deyil |
+| Müqavilə "Bağlanıb"/"Çıxarılıb" olanda onun açıq sığorta kartları (SIG) planlayıcı ilə "Bitib" olur | İstifadəçi: "o müştəri ilə artıq işimiz bitir" |
 
 ## Nəticələr
 
 - Bağlanmış müştərilər REY-in "Reyestr" görünüşündə görünmür (görünüş yalnız "Aktiv" statusunu göstərir). Onları "Hamısı"
-  və ya status filtri ilə tapmaq olar. Növbəti ilin sığortası da onlar üçün başlamır (ADR-0143).
+  və ya status filtri ilə tapmaq olar. Növbəti ilin sığortası da onlar üçün başlamır (ADR-0143). İlk işə düşəndə 9 bağlanmış müqavilənin 18 açıq SIG kartı
+  "Bitib" olacaq.
