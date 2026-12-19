@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,7 +70,38 @@ func checkStrictStatus(ctx context.Context, tx pgx.Tx, wsID, projectID, itemID, 
 		return false, &ConflictError{Code: "cancel_document_first",
 			Message: fmt.Sprintf("this entry belongs to document %s: cancel the document, its entry is cancelled with it", *liveDoc)}
 	}
+	if err := requireLastDocument(ctx, tx, itemID); err != nil {
+		return false, err
+	}
 	return true, nil
+}
+
+// requireLastDocument refuses removing a numbered document while a later
+// document of its template (a higher number) is still live (ADR-0146):
+// documents are removed from the end only (108, then 107, then 106), so
+// the numbers never leave a gap. Removing several at once works in that
+// order.
+func requireLastDocument(ctx context.Context, tx pgx.Tx, itemID uuid.UUID) error {
+	rows, err := tx.Query(ctx, `
+		WITH me AS (SELECT template_id, workspace_id, NULLIF(regexp_replace(doc_number, '\D', '', 'g'), '')::bigint AS n
+			FROM document_issues WHERE item_id = $1 AND doc_number IS NOT NULL)
+		SELECT p.key || '-' || i.number FROM document_issues d
+		JOIN me ON me.template_id = d.template_id AND me.workspace_id = d.workspace_id
+		JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
+		JOIN projects p ON p.id = i.project_id
+		JOIN statuses s ON s.id = i.status_id AND s.category <> 'canceled'
+		WHERE d.item_id <> $1 AND d.doc_number IS NOT NULL AND me.n IS NOT NULL
+		  AND NULLIF(regexp_replace(d.doc_number, '\D', '', 'g'), '')::bigint > me.n
+		ORDER BY NULLIF(regexp_replace(d.doc_number, '\D', '', 'g'), '')::bigint DESC LIMIT 20`, itemID)
+	if err != nil {
+		return err
+	}
+	later, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(later) == 0 {
+		return err
+	}
+	return &ConflictError{Code: "document_not_last",
+		Message: fmt.Sprintf("documents are removed from the last one: remove %s first (or select them together)", strings.Join(later, ", "))}
 }
 
 // strictCancelled runs after an item of a strict project was cancelled, in

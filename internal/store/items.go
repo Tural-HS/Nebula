@@ -1032,6 +1032,9 @@ func deleteItemTx(ctx context.Context, tx pgx.Tx, wsID, projectID uuid.UUID, num
 	if err := refreshFormulaParents(ctx, tx, wsID, nil, parent); err != nil { // ADR-0118
 		return err
 	}
+	if err := requireLastDocument(ctx, tx, id); err != nil { // ADR-0146
+		return err
+	}
 	if err := appendEvent(ctx, tx, wsID, actorID, "item", id, "item.deleted", extra); err != nil {
 		return err
 	}

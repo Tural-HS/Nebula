@@ -40,7 +40,7 @@ func TestStrictCancel(t *testing.T) {
 	}
 	keyA, _ := issue()
 	keyB, docB := issue()
-	keyC, _ := issue()
+	keyC, docC := issue()
 	if a, b, c := e.docNumberOf(keyA), e.docNumberOf(keyB), e.docNumberOf(keyC); a != "1" || b != "2" || c != "3" {
 		t.Fatalf("numbers %s %s %s", a, b, c)
 	}
@@ -62,7 +62,12 @@ func TestStrictCancel(t *testing.T) {
 		t.Fatalf("cancel entry alone: %d %s", r.Status, r.Raw)
 	}
 
-	// Cancelling B the same day frees 2 and cancels its entry.
+	// Documents are removed from the last one (ADR-0146): B (2) not while C (3) is live.
+	if r := e.call("carol", "PATCH", path(keyB), map[string]any{"version": docB["version"], "status_id": canceled}); r.Status != 409 || errCode(r) != "document_not_last" {
+		t.Fatalf("cancel B before C: %d %s", r.Status, r.Raw)
+	}
+	// Cancelling C, then B, the same day frees 3 and 2 and cancels their entries.
+	e.must(200, "carol", "PATCH", path(keyC), map[string]any{"version": docC["version"], "status_id": canceled})
 	e.must(200, "carol", "PATCH", path(keyB), map[string]any{"version": docB["version"], "status_id": canceled})
 	if got := e.docNumberOf(keyB); got != "" {
 		t.Fatalf("cancelled document keeps %q", got)
@@ -73,38 +78,37 @@ func TestStrictCancel(t *testing.T) {
 	}
 	keyD, _ := issue()
 	keyE, _ := issue()
-	if d, en := e.docNumberOf(keyD), e.docNumberOf(keyE); d != "2" || en != "4" {
-		t.Fatalf("after cancel: %s %s, want 2 4", d, en)
+	if d, en := e.docNumberOf(keyD), e.docNumberOf(keyE); d != "2" || en != "3" {
+		t.Fatalf("after cancel: %s %s, want 2 3", d, en)
 	}
 	// A hand-written letter also takes a freed number first.
-	e.must(200, "carol", "GET", path(keyD), nil)
-	docD := e.must(200, "carol", "GET", path(keyD), nil).Body
-	e.must(200, "carol", "PATCH", path(keyD), map[string]any{"version": docD["version"], "status_id": canceled})
+	docE := e.must(200, "carol", "GET", path(keyE), nil).Body
+	e.must(200, "carol", "PATCH", path(keyE), map[string]any{"version": docE["version"], "status_id": canceled})
 	letter := e.must(201, "alice", "POST", regItems, map[string]any{"title": "Bank", "type": "outgoing", "fields": map[string]any{"reg_kind": kinds["Məktub"]}}).Body
-	if no := letter["fields"].(map[string]any)["reg_no"]; no != 2.0 {
-		t.Fatalf("letter number %v, want 2", no)
+	if no := letter["fields"].(map[string]any)["reg_no"]; no != 3.0 {
+		t.Fatalf("letter number %v, want 3", no)
 	}
 
 	// Restarting the counter (ADR-0117) drops freed numbers at or above the
-	// new start, so the numbers come in order: 2 (still freed), then 4, 5.
-	e.must(200, "alice", "PATCH", path(keyE), map[string]any{"version": e.must(200, "alice", "GET", path(keyE), nil).Body["version"], "status_id": canceled})
+	// new start, so the numbers come in order: 2 (still freed), then 3, 4.
 	e.must(200, "alice", "PATCH", fmt.Sprintf("%s/%d", regItems, splitKeyNumber(letter["key"].(string))), map[string]any{"version": letter["version"], "status_id": canceled})
+	e.must(200, "alice", "PATCH", path(keyD), map[string]any{"version": e.must(200, "alice", "GET", path(keyD), nil).Body["version"], "status_id": canceled})
 	var pooled int
 	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM field_number_pool p JOIN field_definitions f ON f.id = p.field_id WHERE f.key = 'reg_no'`).Scan(&pooled); err != nil || pooled != 2 {
 		t.Fatalf("pool before restart: %d %v, want 2", pooled, err)
 	}
-	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 3}); r.Status != 422 {
+	if r := e.call("alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 1}); r.Status != 422 {
 		t.Fatalf("restart below a live number: %d %s", r.Status, r.Raw)
 	}
-	e.must(200, "alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 4})
-	for _, want := range []float64{2, 4, 5} {
+	e.must(200, "alice", "PATCH", fieldsPath+"/reg_no", map[string]any{"next_number": 3})
+	for _, want := range []float64{2, 3, 4} {
 		l := e.must(201, "alice", "POST", regItems, map[string]any{"title": "Bank", "type": "outgoing", "fields": map[string]any{"reg_kind": kinds["Məktub"]}}).Body
 		if no := l["fields"].(map[string]any)["reg_no"]; no != want {
 			t.Fatalf("after restart: letter number %v, want %v", no, want)
 		}
 	}
 	var dropped string
-	if err := e.pool.QueryRow(context.Background(), `SELECT payload->'changes'->>'number_pool_dropped' FROM events WHERE action = 'field.updated' ORDER BY occurred_at DESC LIMIT 1`).Scan(&dropped); err != nil || dropped != "[4]" {
+	if err := e.pool.QueryRow(context.Background(), `SELECT payload->'changes'->>'number_pool_dropped' FROM events WHERE action = 'field.updated' ORDER BY occurred_at DESC LIMIT 1`).Scan(&dropped); err != nil || dropped != "[3]" {
 		t.Fatalf("audit of dropped pool numbers: %q %v", dropped, err)
 	}
 

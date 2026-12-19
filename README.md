@@ -66,6 +66,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Növbəti il (KASKO, İcbari) bitməyə 7 gün qalmış özü başlayır: [ADR-0143](docs/adr/0143-next-period-ahead.md)
 - Bağlanmış müqaviləyə etibarnamə verilmir: [ADR-0144](docs/adr/0144-closed-contract-no-poa.md)
 - Etibarnamənin başlanğıc tarixi = verildiyi gün: [ADR-0145](docs/adr/0145-poa-start-is-issue-day.md)
+- Nömrəli sənəd yalnız sondan silinir: [ADR-0146](docs/adr/0146-remove-documents-from-the-end.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

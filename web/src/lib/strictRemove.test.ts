@@ -62,4 +62,14 @@ describe("removeEach", () => {
       vi.useRealTimers();
     }
   });
+  it("removes numbered documents from the last one (ADR-0146)", async () => {
+    const items = [item(5, { doc_number: "106" }), item(7, { doc_number: "108" }), item(6, { doc_number: "107" })];
+    const order: string[] = [];
+    const patch = vi.fn((it: Item) => {
+      order.push(it.doc_number ?? "");
+      return Promise.resolve(it);
+    });
+    await removeEach(items, () => gone, patch);
+    expect(order).toEqual(["108", "107", "106"]);
+  });
 });
