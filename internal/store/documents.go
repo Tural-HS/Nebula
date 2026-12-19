@@ -986,7 +986,13 @@ func issueTx(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, actor Viewer, t Doc
 			d := addMonths(start, months)
 			until = &d
 		}
-		values[t.StartField] = jsonString(start.Format(time.DateOnly))
+		// ADR-0145: the start field is the day of issue, the date the
+		// document itself carries ({{issued}}); the end keeps the schedule.
+		issued, err := workspaceToday(ctx, tx, wsID)
+		if err != nil {
+			return Item{}, err
+		}
+		values[t.StartField] = jsonString(issued.Format(time.DateOnly))
 		values[t.EndField] = jsonString(until.Format(time.DateOnly))
 	}
 	item, err := createItemTx(ctx, tx, CreateItemParams{
@@ -1088,6 +1094,9 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 				return err
 			}
 			// The payment day belongs to the rule (ADR-0142).
+			if err := requireSourceOpen(ctx, tx, p.WorkspaceID, t, src); err != nil {
+				return err
+			}
 			if err := requireNotPaymentDay(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
@@ -1181,6 +1190,9 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 		}
 		if actor.UserID != uuid.Nil {
 			if err := requirePaid(ctx, tx, wsID, t, src, start); err != nil {
+				return err
+			}
+			if err := requireSourceOpen(ctx, tx, wsID, t, src); err != nil {
 				return err
 			}
 			if err := requireNotPaymentDay(ctx, tx, wsID, t, src, start); err != nil {

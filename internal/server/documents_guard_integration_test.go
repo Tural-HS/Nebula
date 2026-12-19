@@ -91,7 +91,7 @@ func TestDocumentGuards(t *testing.T) {
 	if _, err := e.pool.Exec(context.Background(), `UPDATE document_issues SET created_at = created_at - interval '1 day'`); err != nil {
 		t.Fatal(err)
 	}
-	if r := e.call("alice", "PATCH", docPath, map[string]any{"version": doc["version"], "fields": map[string]any{"issue_date": day(today)}}); r.Status != 409 || errCode(r) != "document_period_locked" {
+	if r := e.call("alice", "PATCH", docPath, map[string]any{"version": doc["version"], "fields": map[string]any{"issue_date": day(today.AddDate(0, 0, -1))}}); r.Status != 409 || errCode(r) != "document_period_locked" {
 		t.Fatalf("admin edit next day: %d %s", r.Status, r.Raw)
 	}
 }

@@ -52,10 +52,9 @@ func TestDocumentsFollowPaymentSchedule(t *testing.T) {
 	if len(first) != 1 {
 		t.Fatalf("new contract documents: %v", first)
 	}
-	start, _ := time.Parse(time.DateOnly, first[0]["issue_date"].(string))
 	end, _ := time.Parse(time.DateOnly, first[0]["valid_until"].(string))
-	if start.Day() != loan.Day() || start.After(today) || end.Before(today) || day(monthLater(start)) != day(end) {
-		t.Fatalf("new contract period %v – %v (loan %s, today %s)", start, end, day(loan), day(today))
+	if first[0]["issue_date"] != day(today) || end.Before(today) || (end.Day() != loan.Day() && end.Day() < 28) {
+		t.Fatalf("new contract period %v – %v (loan %s, today %s)", first[0]["issue_date"], end, day(loan), day(today))
 	}
 
 	// Paying an installment: the document runs from its due date for a
@@ -76,7 +75,7 @@ func TestDocumentsFollowPaymentSchedule(t *testing.T) {
 		e.drain()
 		var got map[string]any
 		for _, f := range docsOf(name) {
-			if got == nil || f["issue_date"].(string) > got["issue_date"].(string) {
+			if got == nil || f["valid_until"].(string) > got["valid_until"].(string) {
 				got = f
 			}
 		}
@@ -93,17 +92,16 @@ func TestDocumentsFollowPaymentSchedule(t *testing.T) {
 		{"Gec", "C-3", today.AddDate(0, 0, -5)}, // paid five days late
 	} {
 		f := pay(c.name, c.contract, c.due)
-		if f["issue_date"] != day(c.due) || f["valid_until"] != day(monthLater(c.due)) {
+		if f["issue_date"] != day(today) || f["valid_until"] != day(monthLater(c.due)) {
 			t.Errorf("%s: %v – %v, want %s – %s", c.name, f["issue_date"], f["valid_until"], day(c.due), day(monthLater(c.due)))
 		}
 	}
 	// Two months late: the period that covers today, on the same day of month.
 	old := today.AddDate(0, 0, -70)
 	f := pay("Çox gec", "C-4", old)
-	s, _ := time.Parse(time.DateOnly, f["issue_date"].(string))
 	u, _ := time.Parse(time.DateOnly, f["valid_until"].(string))
-	if s.After(today) || u.Before(today) || (s.Day() != old.Day() && s.Day() < 28) {
-		t.Errorf("very late: %v – %v (due %s, today %s)", s, u, day(old), day(today))
+	if f["issue_date"] != day(today) || u.Before(today) || (u.Day() != old.Day() && u.Day() < 28) {
+		t.Errorf("very late: %v – %v (due %s, today %s)", f["issue_date"], u, day(old), day(today))
 	}
 
 	// By hand: the last paid installment's period, not today.
@@ -115,7 +113,7 @@ func TestDocumentsFollowPaymentSchedule(t *testing.T) {
 	e.must(201, "carol", "POST", payItems, map[string]any{"title": "Əl", "due_date": day(unpaid), "fields": map[string]any{"contract": "C-5"}})
 	e.drain()
 	got := e.must(201, "carol", "POST", items+"/"+n+"/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)["fields"].(map[string]any)
-	if got["issue_date"] != day(due) || got["valid_until"] != day(monthLater(due)) {
+	if got["issue_date"] != day(today) || got["valid_until"] != day(monthLater(due)) {
 		t.Fatalf("by hand: %v – %v, want %s", got["issue_date"], got["valid_until"], day(due))
 	}
 }

@@ -119,7 +119,7 @@ func TestDocumentMonthsPerCustomer(t *testing.T) {
 			t.Fatalf("%s: %d documents", name, len(d))
 		}
 		f := d[0]["fields"].(map[string]any)
-		if f["issue_date"] != day(loan) || f["valid_until"] != day(addMonthsTest(loan, months)) {
+		if f["issue_date"] != day(e.wsToday("acme")) || f["valid_until"] != day(addMonthsTest(loan, months)) {
 			t.Fatalf("%s: %v – %v, want %d months from %s", name, f["issue_date"], f["valid_until"], months, day(loan))
 		}
 	}
@@ -165,11 +165,11 @@ func TestDocumentMonthsPerCustomer(t *testing.T) {
 	var newest map[string]any
 	for _, x := range d {
 		f := x["fields"].(map[string]any)
-		if newest == nil || f["issue_date"].(string) > newest["issue_date"].(string) {
+		if newest == nil || f["valid_until"].(string) > newest["valid_until"].(string) {
 			newest = f
 		}
 	}
-	if newest["issue_date"] != day(third) || newest["valid_until"] != day(addMonthsTest(third, 3)) {
+	if newest["issue_date"] != day(e.wsToday("acme")) || newest["valid_until"] != day(addMonthsTest(third, 3)) {
 		t.Fatalf("renewed 3-month: %v – %v", newest["issue_date"], newest["valid_until"])
 	}
 
@@ -216,7 +216,7 @@ func TestDriverEndsWithCustomer(t *testing.T) {
 		t.Fatalf("driver documents: %d", len(d))
 	}
 	f := d[0]["fields"].(map[string]any)
-	if f["issue_date"] != loan.Format(time.DateOnly) || f["valid_until"] != addMonthsTest(loan, 6).Format(time.DateOnly) {
+	if f["issue_date"] != e.wsToday("acme").Format(time.DateOnly) || f["valid_until"] != addMonthsTest(loan, 6).Format(time.DateOnly) {
 		t.Fatalf("driver period %v – %v", f["issue_date"], f["valid_until"])
 	}
 }

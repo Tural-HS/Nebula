@@ -49,7 +49,7 @@ func TestManualIssueStartsOnPaymentDay(t *testing.T) {
 	rule := e.must(201, "alice", "POST", "/api/v1/workspaces/acme/automations", map[string]any{"name": "Ödəniş → etibarnamə", "trigger": "item.updated",
 		"conditions": []any{map[string]any{"field": "project", "op": "eq", "value": "PAY"}, map[string]any{"field": "status", "op": "eq", "value": inProgress}},
 		"actions":    []any{map[string]any{"type": "issue_document", "template_id": templateID, "match": "contract", "holders": "all", "start_on": "paid"}}}).Body
-	if f := issue("1"); f["issue_date"] != paidDay || f["valid_until"] != monthLater(today.AddDate(0, 0, -5)).Format(time.DateOnly) {
+	if f := issue("1"); f["issue_date"] != today.Format(time.DateOnly) || f["valid_until"] != monthLater(today.AddDate(0, 0, -5)).Format(time.DateOnly) {
 		t.Fatalf("paid five days ago: %v (want %s)", f, paidDay)
 	}
 	// Another customer's payment does not count.

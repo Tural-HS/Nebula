@@ -1,6 +1,11 @@
 package server
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // An exclusive issue_document rule (ADR-0142): on the customer's payment
 // day nobody issues by hand, for the customer or a driver; the rule renews
@@ -125,5 +130,78 @@ func TestRuleReissuesCancelledDocument(t *testing.T) {
 	}
 	if c := e.count(`SELECT count(*) FROM document_issues`); c != 2 {
 		t.Fatalf("documents in all: %d, want 2", c)
+	}
+}
+
+// A closed contract gets no power of attorney (ADR-0144): the rule skips a
+// done source with the same match value (a car's earlier lease) and nobody
+// issues it by hand.
+func TestClosedSourceGetsNoDocument(t *testing.T) {
+	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
+	cfg, wf, _, _, done := e.docSetup()
+	templateID := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", testTemplate(t, poaBody)).Body["id"].(string)
+	e.must(200, "alice", "DELETE", policyPath(wf, done), nil)
+	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "contract", "name": "contract", "type": "text"})
+	e.must(200, "alice", "PUT", bindPath("task", "contract"), map[string]any{"required": false})
+	e.must(201, "alice", "POST", projectsPath, map[string]any{"key": "PAY", "name": "Payments"})
+	payItems := "/api/v1/workspaces/acme/projects/PAY/items"
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/automations", map[string]any{"name": "Tamamlandı → etibarnamə", "trigger": "item.updated",
+		"conditions": []any{
+			map[string]any{"field": "project", "op": "eq", "value": "PAY"},
+			map[string]any{"field": "changed", "op": "includes", "value": "status_id"},
+			map[string]any{"field": "status_category", "op": "eq", "value": "done"},
+		},
+		"actions": []any{map[string]any{"type": "issue_document", "template_id": templateID, "match": "contract", "exclusive": true}}})
+	old := e.must(201, "carol", "POST", items, map[string]any{"title": "Köhnə", "fields": map[string]any{"full_name": "Köhnə", "contract": "C-1"}}).Body
+	e.must(201, "carol", "POST", items, map[string]any{"title": "Yeni", "fields": map[string]any{"full_name": "Yeni", "contract": "C-1"}})
+	oldPath := items + "/" + formatNumber(old["number"])
+	e.must(200, "alice", "PATCH", oldPath, map[string]any{"version": old["version"], "status_id": done})
+	pay := e.must(201, "carol", "POST", payItems, map[string]any{"title": "Yeni", "due_date": e.wsToday("acme").AddDate(0, 0, 5).Format("2006-01-02"), "fields": map[string]any{"contract": "C-1"}}).Body
+	e.must(200, "alice", "PATCH", payItems+"/"+formatNumber(pay["number"]), map[string]any{"version": pay["version"], "status_id": done})
+	e.drain()
+	if n := e.count(`SELECT count(*) FROM document_issues`); n != 1 {
+		t.Fatalf("documents: %d, want 1 (the open contract only)", n)
+	}
+	if n := e.count(`SELECT count(*) FROM document_issues d JOIN items i ON i.id = d.source_item_id WHERE i.id = $1::uuid`, old["id"]); n != 0 {
+		t.Fatalf("closed contract got a document")
+	}
+	if r := e.call("alice", "POST", oldPath+"/documents", map[string]any{"template_id": templateID}); r.Status != 409 || errCode(r) != "document_source_closed" {
+		t.Fatalf("issue for a closed contract: %d %s", r.Status, r.Raw)
+	}
+}
+
+// The start date is the day of issue (ADR-0145); AlignDocumentStarts
+// repairs documents issued before.
+func TestDocumentStartIsIssueDay(t *testing.T) {
+	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
+	cfg, _, _, _, _ := e.docSetup()
+	templateID := e.sendTemplate("alice", "POST", docTemplates, cfg, "poa.docx", testTemplate(t, poaBody)).Body["id"].(string)
+	n := formatNumber(e.must(201, "carol", "POST", items, map[string]any{"title": "Müştəri", "fields": map[string]any{"full_name": "Müştəri"}}).Body["number"])
+	doc := e.must(201, "carol", "POST", items+"/"+n+"/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)
+	today := e.wsToday("acme").Format(time.DateOnly)
+	end := doc["fields"].(map[string]any)["valid_until"]
+	if doc["fields"].(map[string]any)["issue_date"] != today {
+		t.Fatalf("start: %v, want the day of issue %s", doc["fields"], today)
+	}
+	if _, err := e.pool.Exec(t.Context(), `UPDATE items SET fields = fields || '{"issue_date": "2020-01-01"}' WHERE id = $1::uuid`, doc["id"]); err != nil {
+		t.Fatal(err)
+	}
+	var ws uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT id FROM workspaces WHERE slug = 'acme'`).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.st.AlignDocumentStarts(t.Context(), ws, false)
+	if err != nil || len(got) != 1 || got[0].From != "2020-01-01" || got[0].To != today {
+		t.Fatalf("dry run: %v %v", got, err)
+	}
+	if _, err := e.st.AlignDocumentStarts(t.Context(), ws, true); err != nil {
+		t.Fatal(err)
+	}
+	f := e.must(200, "carol", "GET", docItems+"/"+formatNumber(doc["number"]), nil).Body["fields"].(map[string]any)
+	if f["issue_date"] != today || f["valid_until"] != end {
+		t.Fatalf("aligned: %v", f)
+	}
+	if got, _ := e.st.AlignDocumentStarts(t.Context(), ws, false); len(got) != 0 {
+		t.Fatalf("second run: %v", got)
 	}
 }

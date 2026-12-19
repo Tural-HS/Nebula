@@ -31,7 +31,13 @@ export async function removeEach(
 ): Promise<RemoveResult> {
   const result: RemoveResult = { removed: [], failed: [] };
   let done = 0;
-  for (const it of items) {
+  // Numbered documents go from the last one (ADR-0146): 108, 107, 106.
+  const docNo = (it: Item) => {
+    const n = Number((it.doc_number ?? "").replace(/\D/g, ""));
+    return Number.isFinite(n) && n > 0 ? n : -1;
+  };
+  const ordered = [...items].sort((a, b) => docNo(b) - docNo(a));
+  for (const it of ordered) {
     const to = target(it);
     if (to) {
       try {
