@@ -373,6 +373,22 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 	if exists {
 		return AutoIssued{}, false, nil
 	}
+	// A person may issue by hand on the payment day too (ADR-0147): a live
+	// document they issued for this holder today stands, the rule does not
+	// issue a second one.
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_issues d
+		JOIN items i ON i.id = d.item_id JOIN statuses st ON st.id = i.status_id
+		JOIN workspaces w ON w.id = d.workspace_id
+		WHERE d.workspace_id = $1 AND d.template_id = $2 AND d.source_item_id = $3
+		  AND d.holder_item_id IS NOT DISTINCT FROM $4 AND d.auto_key IS NULL
+		  AND i.deleted_at IS NULL AND st.category <> 'canceled'
+		  AND (i.created_at AT TIME ZONE w.timezone)::date = $5::date)`,
+		p.WorkspaceID, t.ID, src.id, holderID, today.Format(time.DateOnly)).Scan(&exists); err != nil {
+		return AutoIssued{}, false, err
+	}
+	if exists {
+		return AutoIssued{}, false, nil
+	}
 
 	// The series' latest live, not cancelled, not yet renewed document:
 	// the new one continues it.
@@ -421,7 +437,7 @@ func (s *Store) autoIssueOne(ctx context.Context, tx pgx.Tx, p AutoIssueParams, 
 	if err != nil {
 		return AutoIssued{}, false, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE document_issues SET auto_key = $2 WHERE item_id = $1`, item.ID, key); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE document_issues SET auto_key = $2, issued_rule = left($3, 200) WHERE item_id = $1`, item.ID, key, p.RuleName); err != nil {
 		return AutoIssued{}, false, err
 	}
 	if pid := paymentFrom(ctx); pid != 0 {

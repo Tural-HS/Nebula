@@ -135,17 +135,6 @@ func paymentDueToday(ctx context.Context, q querier, wsID uuid.UUID, t DocumentT
 	return "", false, nil
 }
 
-// requireNotPaymentDay refuses a person's issue or renewal, for the
-// customer and the drivers alike, on the source's payment day (ADR-0142).
-func requireNotPaymentDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) error {
-	key, ok, err := paymentDueToday(ctx, q, wsID, t, src, today)
-	if err != nil || !ok {
-		return err
-	}
-	return &ConflictError{Code: "document_payment_day", Message: fmt.Sprintf(
-		"today is the payment day (%s): the documents are renewed automatically once the payment is done", key)}
-}
-
 // requirePaid refuses a person's issue while the source owes a payment.
 func requirePaid(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) error {
 	key, due, ok, err := unpaidInstallment(ctx, q, wsID, t, src, today)

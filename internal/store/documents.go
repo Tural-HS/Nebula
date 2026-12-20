@@ -1093,11 +1093,9 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 			if err := requirePaid(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
-			// The payment day belongs to the rule (ADR-0142).
+			// On the payment day too a person may issue (ADR-0147, replacing
+			// ADR-0142's lock); the rule then issues no second one.
 			if err := requireSourceOpen(ctx, tx, p.WorkspaceID, t, src); err != nil {
-				return err
-			}
-			if err := requireNotPaymentDay(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
 				return err
 			}
 		}
@@ -1193,9 +1191,6 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 				return err
 			}
 			if err := requireSourceOpen(ctx, tx, wsID, t, src); err != nil {
-				return err
-			}
-			if err := requireNotPaymentDay(ctx, tx, wsID, t, src, start); err != nil {
 				return err
 			}
 		}
@@ -1627,9 +1622,37 @@ type DocumentRef struct {
 	// item; nil when the source itself holds it (ADR-0099).
 	Holder *int64 `json:"holder"`
 	// DocNumber: the number given at issue ("ETL-7"), nil if not numbered.
-	DocNumber *string `json:"doc_number"`
+	DocNumber *string  `json:"doc_number"`
+	IssuedBy  IssuedBy `json:"issued_by"`
 
 	itemID, statusID, templateID uuid.UUID
+}
+
+// IssuedBy says how a document came to be (ADR-0147): by a rule
+// (Auto, the rule's name, and the person whose change set it off, such as
+// the payment tick) or by hand (User).
+type IssuedBy struct {
+	Auto    bool    `json:"auto"`
+	User    *string `json:"user"`    // the person who issued it by hand
+	Rule    *string `json:"rule"`    // the rule that issued it
+	Trigger *string `json:"trigger"` // the person whose change ran the rule
+}
+
+// issuedBySQL reads IssuedBy of the document item `i`: four columns
+// (auto, user, rule, trigger). Auto and user come from the creation event
+// (no actor: the system), the rule from document_issues.issued_rule, the
+// trigger from the payment event the document was issued for (ADR-0135).
+const issuedBySQL = `(SELECT ce.actor_id IS NULL FROM events ce WHERE ce.entity_id = i.id AND ce.action = 'item.created' ORDER BY ce.id LIMIT 1),
+	(SELECT u.display_name FROM events ce JOIN users u ON u.id = ce.actor_id WHERE ce.entity_id = i.id AND ce.action = 'item.created' ORDER BY ce.id LIMIT 1),
+	(SELECT ir.issued_rule FROM document_issues ir WHERE ir.item_id = i.id),
+	(SELECT u.display_name FROM events ce JOIN events te ON te.id = (ce.payload ->> 'payment_event')::bigint JOIN users u ON u.id = te.actor_id
+		WHERE ce.entity_id = i.id AND ce.action = 'item.created' ORDER BY ce.id LIMIT 1)`
+
+func scanIssuedBy(auto *bool, b *IssuedBy) {
+	b.Auto = auto != nil && *auto
+	if !b.Auto {
+		b.Rule, b.Trigger = nil, nil
+	}
 }
 
 // IssuableTemplate is a template the item can issue documents with.
@@ -1703,6 +1726,7 @@ type IssuedInfo struct {
 	SignedAllowed    bool       `json:"signed_allowed"`
 	SignedBlocking   string     `json:"signed_blocking,omitempty"`
 	DocNumber        *string    `json:"doc_number"`
+	IssuedBy         IssuedBy   `json:"issued_by"`
 }
 
 // DocumentInfo is the documents panel of an item: what it can issue (a
@@ -1931,7 +1955,8 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		// Documents issued from this item, in projects the viewer sees.
 		rows, err = tx.Query(ctx, `SELECT p.key || '-' || i.number, i.title, s.id, s.name, s.category,
 				i.fields ->> NULLIF(t.start_field, ''), i.fields ->> NULLIF(t.end_field, ''), i.created_at, i.id, t.id,
-				(SELECT h.number FROM items h WHERE h.id = d.holder_item_id AND h.parent_id = d.source_item_id), d.doc_number
+				(SELECT h.number FROM items h WHERE h.id = d.holder_item_id AND h.parent_id = d.source_item_id), d.doc_number,
+				`+issuedBySQL+`
 			FROM document_issues d
 			JOIN document_templates t ON t.id = d.template_id
 			JOIN items i ON i.id = d.item_id AND i.deleted_at IS NULL
@@ -1945,7 +1970,10 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		}
 		if info.Issued, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocumentRef, error) {
 			var d DocumentRef
-			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID, &d.Holder, &d.DocNumber)
+			var auto *bool
+			err := r.Scan(&d.Key, &d.Title, &d.Status.ID, &d.Status.Name, &d.Status.Category, &d.Start, &d.End, &d.CreatedAt, &d.itemID, &d.templateID, &d.Holder, &d.DocNumber,
+				&auto, &d.IssuedBy.User, &d.IssuedBy.Rule, &d.IssuedBy.Trigger)
+			scanIssuedBy(auto, &d.IssuedBy)
 			d.statusID = d.Status.ID
 			return d, err
 		}); err != nil {
@@ -1977,15 +2005,17 @@ func (s *Store) DocumentInfo(ctx context.Context, wsID, projectID uuid.UUID, num
 		// (the source is usually in another, possibly private, project).
 		var templateID uuid.UUID
 		var doc IssuedInfo
+		var auto *bool
 		err = tx.QueryRow(ctx, `SELECT d.template_id,
 				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.source_item_id AND i.deleted_at IS NULL`+visible+`),
 				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.holder_item_id AND i.deleted_at IS NULL`+visible+`),
 				(SELECT p.key || '-' || i.number FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = d.renewed_from AND i.deleted_at IS NULL`+visible+`),
 				(SELECT p.key || '-' || i.number FROM document_issues n JOIN items i ON i.id = n.item_id JOIN projects p ON p.id = i.project_id
 					WHERE n.renewed_from = d.item_id AND i.deleted_at IS NULL`+visible+` LIMIT 1),
-				d.doc_number
-			FROM document_issues d WHERE d.item_id = $1`, itemID, v.UserID, admin, v.AllowedProjects).
-			Scan(&templateID, &doc.Source, &doc.Holder, &doc.RenewedFrom, &doc.RenewedBy, &doc.DocNumber)
+				d.doc_number, `+issuedBySQL+`
+			FROM document_issues d JOIN items i ON i.id = d.item_id WHERE d.item_id = $1`, itemID, v.UserID, admin, v.AllowedProjects).
+			Scan(&templateID, &doc.Source, &doc.Holder, &doc.RenewedFrom, &doc.RenewedBy, &doc.DocNumber, &auto, &doc.IssuedBy.User, &doc.IssuedBy.Rule, &doc.IssuedBy.Trigger)
+		scanIssuedBy(auto, &doc.IssuedBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

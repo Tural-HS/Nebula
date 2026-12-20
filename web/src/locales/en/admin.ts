@@ -181,7 +181,7 @@ export const ta = {
   afterAutomationHint: "For example, a field copied from another project also triggers this rule. One level only: this rule's own changes trigger no rules.",
   condFields: {
     type: "Type", project: "Project", status: "Status", status_category: "Status category", assignee: "Assignee",
-    reporter: "Reporter", title: "Title", due_date: "Due date", changed: "Changed field",
+    reporter: "Reporter", title: "Title", due_date: "Due date", changed: "Changed field", past_due: "Past due date",
   } as Record<string, string>,
   ops: {
     eq: "equals", neq: "does not equal", in: "is one of", not_in: "is not one of", contains: "contains",
@@ -234,6 +234,18 @@ export const ta = {
   issueHint: "When the rule runs, the matching record in the template's source project gets a document. One document per person per period (the triggering item's due date). If the previous one is still valid, the new one starts the day after it ends.",
   issueAutoApproved: "auto-approved",
 
+  changes: {
+    title: "Changes",
+    hint: "Who changed what, when, in which item, across all projects. The filters go into the address, so a filtered list can be shared as a link.",
+    project: "Project", all: "All projects", who: "Who", everyone: "Everyone", system: "System (automatic)",
+    field: "Field", anyField: "Any field", from: "From", to: "To", item: "Item",
+    itemPlaceholder: "MAH-12 or a name", clear: "Clear filters", none: "No changes with these filters.",
+    cols: { time: "Time", who: "Who", item: "Item", what: "What changed" },
+    byRule: (rule: string) => `rule: ${rule}`,
+    base: { status_id: "Status", due_date: "Due date", assignee_id: "Assignee", title: "Title", description: "Description", passive: "Passive" },
+    actions: { "item.created": "Created", "item.deleted": "Deleted", "item.restored": "Restored", "item.payment_reverted": "Payment reverted" },
+    yes: "Yes", no: "No",
+  },
   auditApply: "Apply",
   auditCols: { time: "Time", who: "Who", action: "Event", data: "Details" },
   deliveryCols: { attempt: "Attempt", error: "Error" },

@@ -28,7 +28,7 @@ const sourceInfo: DocumentInfo = {
     { number: 8, key: "REY-8", title: "Sürücü İki", status: { id: "d1", name: "Aktiv", category: "todo" }, version: 2 },
     { number: 9, key: "REY-9", title: "Sürücü Üç", status: { id: "dx", name: "Ləğv", category: "canceled" }, version: 4 },
   ],
-  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false, holder: 8, doc_number: "ETL-3" }],
+  issued: [{ key: "ETB-1", title: "Sürücü İki", status: { id: "x", name: "Qüvvədədir", category: "in_progress" }, start: "2026-12-08", end: "2027-01-08", created_at: "2026-12-08T10:00:00Z", signed_allowed: false, holder: 8, doc_number: "ETL-3", issued_by: { auto: true, user: null, rule: "MAH: Tamamlandı olanda etibarnamə", trigger: "Nazira" } }],
   document: null,
   sources: [],
   pdf_enabled: false,
@@ -37,7 +37,7 @@ const sourceInfo: DocumentInfo = {
 const docInfo = (signed: boolean, pdf = false): DocumentInfo => ({
   templates: [], holders: [], issued: [], sources: [], pdf_enabled: pdf,
   document: { template_id: "tpl", template: "Etibarnamə", archived: false, source: "REY-7", holder: "REY-8", renewed_from: null,
-    renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval", doc_number: "ETL-5" },
+    renewed_by: null, signatures: 1, uploaded_status_id: "active", signed_allowed: signed, signed_blocking: signed ? undefined : "no approval", doc_number: "ETL-5", issued_by: { auto: false, user: "Elmar", rule: null, trigger: null } },
 });
 
 let info: DocumentInfo = sourceInfo;
@@ -171,6 +171,18 @@ describe("DocumentsSection", () => {
     setup(item({ key: "ETB-1", number: 1 }));
     await screen.findByText("ETL-5");
     expect(screen.getByText(tdoc.docNumber)).toBeTruthy();
+  });
+
+  it("shows who issued each document: the rule and the person, or the hand (ADR-0147)", async () => {
+    info = sourceInfo;
+    setup(item());
+    const block = await screen.findByTestId("drivers-block");
+    expect(block.textContent).toContain(tdoc.autoShort);
+    expect(block.querySelector(`[title="${tdoc.issuedAuto("MAH: Tamamlandı olanda etibarnamə", "Nazira")}"]`)).toBeTruthy();
+    cleanup();
+    info = docInfo(false);
+    setup(item({ key: "ETB-1", number: 1 }));
+    expect((await screen.findByTestId("issued-by")).textContent).toBe(tdoc.issuedManual("Elmar"));
   });
 
   it("removing a driver asks first, then moves them to the cancelled status", async () => {

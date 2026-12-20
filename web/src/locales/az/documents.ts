@@ -46,6 +46,12 @@ export const tdoc = {
   driverName: "Ad, soyad, ata adı",
   docNumber: "Sənəd №",
   numberShort: (n: string) => `№ ${n}`,
+  issuedBy: "Kim verdi",
+  issuedManual: (user: string) => `Əl ilə · ${user}`,
+  issuedAuto: (rule: string | null, trigger: string | null) =>
+    ["Avtomatik", rule ? `qayda «${rule}»` : null, trigger ? `${trigger} dəyişikliyi ilə` : null].filter(Boolean).join(" · "),
+  autoShort: "Avto",
+  manualShort: (user: string | null) => (user ? `Əl ilə: ${user}` : "Əl ilə"),
   addDriver: "+ Sürücü əlavə et",
   askHolders: (n: string) => `Əlavə ${n} olacaq?`,
   answerNo: "Xeyr",
@@ -57,7 +63,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} ödənişi (${due}) edilməyib: etibarnamə ödəniş "Tamamlandı" olanda avtomatik yaranır.`,
-  paymentDay: (key: string) => `Bu gün ödəniş günüdür (${key}): ödəniş tamamlananda ("Tamamlandı") müştərinin və sürücülərin etibarnaməsi avtomatik yenilənir. Bu gün əl ilə yaratmaq olmur.`,
+  paymentDay: (key: string) => `Bu gün ödəniş günüdür (${key}): ödəniş tamamlananda ("Tamamlandı") müştərinin və sürücülərin etibarnaməsi avtomatik yenilənir. Əl ilə də vermək olar; onda sistem ikinci etibarnamə yaratmır.`,
   // Letters (ADR-0111).
   newLetter: "Yeni gedən sənəd",
   newLetterFrom: (name: string) => `Yeni gedən sənəd — ${name}`,

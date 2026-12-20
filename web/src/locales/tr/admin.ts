@@ -180,7 +180,7 @@ export const ta = {
   afterAutomationHint: "Örneğin başka projeden kopyalanan alan da bu kuralı tetikler. Yalnızca bir seviye: bu kuralın kendi değişiklikleri hiçbir kuralı tetiklemez.",
   condFields: {
     type: "Tür", project: "Proje", status: "Durum", status_category: "Durum kategorisi", assignee: "Sorumlu",
-    reporter: "Oluşturan", title: "Başlık", due_date: "Bitiş tarihi", changed: "Değişen alan",
+    reporter: "Oluşturan", title: "Başlık", due_date: "Bitiş tarihi", changed: "Değişen alan", past_due: "Son tarih geçti",
   } as Record<string, string>,
   ops: {
     eq: "eşittir", neq: "eşit değildir", in: "şunlardan biri", not_in: "şunlardan biri değil", contains: "içerir",
@@ -233,6 +233,18 @@ export const ta = {
   issueHint: "Kural çalıştığında şablonun kaynak projesindeki eşleşen kayıt için belge oluşturulur. Dönem başına (tetikleyen işin son tarihi) kişi başına bir belge. Önceki belge hâlâ geçerliyse yenisi bittiği günün ertesinde başlar.",
   issueAutoApproved: "otomatik onay",
 
+  changes: {
+    title: "Değişiklikler",
+    hint: "Tüm projelerde kim, ne zaman, hangi kayıtta neyi değiştirdi. Filtreler adrese yazılır: filtrelenmiş listenin bağlantısı paylaşılabilir.",
+    project: "Proje", all: "Tüm projeler", who: "Kim", everyone: "Herkes", system: "Sistem (otomatik)",
+    field: "Alan", anyField: "Herhangi bir alan", from: "Başlangıç", to: "Bitiş", item: "Kayıt",
+    itemPlaceholder: "MAH-12 veya ad", clear: "Filtreleri temizle", none: "Bu filtrelerle değişiklik yok.",
+    cols: { time: "Zaman", who: "Kim", item: "Kayıt", what: "Ne değişti" },
+    byRule: (rule: string) => `kural: ${rule}`,
+    base: { status_id: "Durum", due_date: "Son tarih", assignee_id: "Sorumlu", title: "Başlık", description: "Açıklama", passive: "Pasif" },
+    actions: { "item.created": "Oluşturuldu", "item.deleted": "Silindi", "item.restored": "Geri yüklendi", "item.payment_reverted": "Ödeme geri alındı" },
+    yes: "Evet", no: "Hayır",
+  },
   auditApply: "Uygula",
   auditCols: { time: "Zaman", who: "Kim", action: "Olay", data: "Veri" },
   deliveryCols: { attempt: "Deneme", error: "Hata" },

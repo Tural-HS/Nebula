@@ -179,7 +179,7 @@ export const ta = {
   afterAutomationHint: "Məsələn, başqa layihədən köçürülən sahə də bu qaydanı işə salır. Yalnız bir səviyyə: bu qaydanın öz dəyişiklikləri heç bir qaydanı işə salmır.",
   condFields: {
     type: "Tip", project: "Layihə", status: "Status", status_category: "Status kateqoriyası", assignee: "İcraçı",
-    reporter: "Müəllif", title: "Başlıq", due_date: "Son tarix", changed: "Dəyişən sahə",
+    reporter: "Müəllif", title: "Başlıq", due_date: "Son tarix", changed: "Dəyişən sahə", past_due: "Son tarix keçib",
   } as Record<string, string>,
   ops: {
     eq: "bərabərdir", neq: "bərabər deyil", in: "bunlardan biridir", not_in: "bunlardan deyil", contains: "ehtiva edir",
@@ -232,6 +232,18 @@ export const ta = {
   issueHint: "Qayda işləyəndə şablonun mənbə layihəsində uyğun qeyd tapılır və onun üçün sənəd yaradılır. Bir dövrdə (tətikləyən qeydin son tarixi) hər şəxs üçün bir sənəd olur. Əvvəlki sənəd hələ qüvvədədirsə, yenisi onun bitdiyi günün ertəsindən başlayır.",
   issueAutoApproved: "avtomatik təsdiq",
 
+  changes: {
+    title: "Dəyişikliklər",
+    hint: "Bütün layihələrdə kim, nə vaxt, hansı qeyddə nəyi dəyişib. Filtrlər ünvana yazılır: süzülmüş siyahının linkini göndərmək olar.",
+    project: "Layihə", all: "Bütün layihələr", who: "Kim", everyone: "Hamı", system: "Sistem (avtomatik)",
+    field: "Sahə", anyField: "İstənilən sahə", from: "Tarixdən", to: "Tarixədək", item: "Qeyd",
+    itemPlaceholder: "MAH-12 və ya ad", clear: "Filtrləri təmizlə", none: "Bu filtrlərlə dəyişiklik yoxdur.",
+    cols: { time: "Vaxt", who: "Kim", item: "Qeyd", what: "Nə dəyişib" },
+    byRule: (rule: string) => `qayda: ${rule}`,
+    base: { status_id: "Status", due_date: "Son tarix", assignee_id: "İcraçı", title: "Başlıq", description: "Təsvir", passive: "Passiv" },
+    actions: { "item.created": "Yaradıldı", "item.deleted": "Silindi", "item.restored": "Bərpa edildi", "item.payment_reverted": "Ödəniş geri alındı" } as Record<string, string>,
+    yes: "Bəli", no: "Xeyr",
+  },
   auditApply: "Tətbiq et",
   auditCols: { time: "Vaxt", who: "Kim", action: "Hadisə", data: "Məlumat" },
   deliveryCols: { attempt: "Cəhd", error: "Xəta" },

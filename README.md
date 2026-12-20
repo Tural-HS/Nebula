@@ -67,6 +67,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Bağlanmış müqaviləyə etibarnamə verilmir: [ADR-0144](docs/adr/0144-closed-contract-no-poa.md)
 - Etibarnamənin başlanğıc tarixi = verildiyi gün: [ADR-0145](docs/adr/0145-poa-start-is-issue-day.md)
 - Nömrəli sənəd yalnız sondan silinir: [ADR-0146](docs/adr/0146-remove-documents-from-the-end.md)
+- "Ödədi" götürüləndə status geri qayıdır, etibarnaməni kimin verdiyi kartda görünür, admin panelində "Dəyişikliklər": [ADR-0147](docs/adr/0147-paid-untick-issuer-and-changes.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

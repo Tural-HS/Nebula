@@ -203,8 +203,11 @@ func TestMemberRequestTracking(t *testing.T) {
 	})
 
 	t.Run("late resolve needs a reason; an admin may excuse it", func(t *testing.T) {
-		e.exec(`UPDATE member_requests SET due_at = now() - interval '8 days', effective_due_at = now() - interval '8 days',
-			near_at = now() - interval '9 days' WHERE id = $1`, id)
+		// Far enough back that the week of waiting above (which moves the
+		// effective due date on by its working time) still leaves working
+		// minutes late on a weekend too.
+		e.exec(`UPDATE member_requests SET due_at = now() - interval '20 days', effective_due_at = now() - interval '20 days',
+			near_at = now() - interval '21 days' WHERE id = $1`, id)
 		if r := e.must(200, "eve", "GET", path(id, ""), nil).Body; r["overdue"] != true {
 			t.Fatalf("overdue: %v", r["overdue"])
 		}

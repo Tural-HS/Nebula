@@ -217,6 +217,52 @@ export const useAuditLog = (ws: string, action: string, before: number) =>
     },
   });
 
+/** One field of a change (ADR-0147); statuses and people come by name. */
+export interface ChangeField {
+  key: string;
+  from: unknown;
+  to: unknown;
+}
+
+/** One item event in the admins' history of changes (ADR-0147). */
+export interface ChangeEntry {
+  id: number;
+  occurred_at: string;
+  action: string;
+  actor_id: string | null;
+  /** The person's name; null: the system. */
+  actor: string | null;
+  rule: string | null;
+  project: string;
+  item_key: string;
+  item_title: string;
+  changes: ChangeField[];
+}
+
+export interface ChangesFilter {
+  project: string;
+  /** A user id, or "system". */
+  actor: string;
+  from: string;
+  to: string;
+  item: string;
+  field: string;
+}
+
+export const useItemChanges = (ws: string, f: ChangesFilter, before: number) =>
+  useQuery({
+    queryKey: ["ws", ws, "changes", f, before] as const,
+    queryFn: () => {
+      const q = new URLSearchParams({ limit: "50" });
+      for (const k of Object.keys(f) as (keyof ChangesFilter)[]) {
+        if (f[k]) q.set(k, f[k]);
+      }
+      if (before) q.set("before", String(before));
+      return api<{ changes: ChangeEntry[]; next_before: number | null }>("GET", ws$(ws) + "/changes?" + q.toString());
+    },
+    placeholderData: (prev) => prev,
+  });
+
 /** A mutation that invalidates the given queries on success. */
 export function useAdminMutation<V, R>(fn: (vars: V) => Promise<R>, invalidate: QueryKey[]) {
   const qc = useQueryClient();

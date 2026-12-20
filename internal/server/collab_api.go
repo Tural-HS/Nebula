@@ -25,6 +25,7 @@ func (a *api) itemCollabRoutes(r chi.Router) {
 func (a *api) workspaceCollabRoutes(r chi.Router) {
 	admin := r.With(requireRole(store.RoleAdmin))
 	admin.Get("/audit-log", a.auditLog)
+	admin.Get("/changes", a.itemChanges)
 	admin.Post("/webhooks/{webhookID}/ping", a.pingWebhook)
 }
 
@@ -227,6 +228,37 @@ func (a *api) auditLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, activityResponse(list, next))
+}
+
+// itemChanges: the readable history of item changes across all projects,
+// with filters (ADR-0147).
+func (a *api) itemChanges(w http.ResponseWriter, r *http.Request) {
+	q, ok := strictQuery(w, r)
+	if !ok {
+		return
+	}
+	before, ok := parseBefore(w, q)
+	if !ok {
+		return
+	}
+	limit, ok := pageLimit(w, q, 50)
+	if !ok {
+		return
+	}
+	list, next, err := a.store.ItemChanges(r.Context(), store.ChangesParams{
+		WorkspaceID: workspaceFrom(r).ID, Project: q.Get("project"), Actor: q.Get("actor"),
+		From: q.Get("from"), To: q.Get("to"), Item: q.Get("item"), Field: q.Get("field"),
+		Before: before, Limit: limit,
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	resp := map[string]any{"changes": list, "next_before": nil}
+	if next > 0 {
+		resp["next_before"] = next
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (a *api) pingWebhook(w http.ResponseWriter, r *http.Request) {

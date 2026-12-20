@@ -48,6 +48,12 @@ export const tdoc = {
   driverName: "Ad soyad",
   docNumber: "Belge no.",
   numberShort: (n: string) => `No. ${n}`,
+  issuedBy: "Kim verdi",
+  issuedManual: (user: string) => `Elle · ${user}`,
+  issuedAuto: (rule: string | null, trigger: string | null) =>
+    ["Otomatik", rule ? `kural «${rule}»` : null, trigger ? `${trigger} değişikliğiyle` : null].filter(Boolean).join(" · "),
+  autoShort: "Oto",
+  manualShort: (user: string | null) => (user ? `Elle: ${user}` : "Elle"),
   addDriver: "+ Sürücü ekle",
   askHolders: (n: string) => `Ek ${n} olacak mı?`,
   answerNo: "Hayır",
@@ -59,7 +65,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Kayıt oluşturuldu, ama sürücü eklenmedi: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} (vade ${due}) ödenmedi: belge, ödeme işaretlenince otomatik oluşturulur.`,
-  paymentDay: (key: string) => `Bugün ödeme günü (${key}): ödeme tamamlanınca müşterinin ve sürücülerin belgeleri otomatik yenilenir. Bugün elle oluşturulamaz.`,
+  paymentDay: (key: string) => `Bugün ödeme günü (${key}): ödeme tamamlanınca müşterinin ve sürücülerin belgeleri otomatik yenilenir. Elle de oluşturabilirsiniz; o zaman sistem ikincisini oluşturmaz.`,
   // Letters (ADR-0111).
   newLetter: "Yeni giden belge",
   newLetterFrom: (name: string) => `Giden belge oluştur — ${name}`,
