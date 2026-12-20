@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, describeError, path } from "./client";
-import { keys, type ItemPatch } from "./hooks";
+import { keys, refreshAfterRules, type ItemPatch } from "./hooks";
 import type { FieldValue, Item, ItemPage } from "./types";
 
 /** Items one bulk request may change (server: store.MaxBulkItems). */
@@ -111,7 +111,10 @@ export function useBulkItems(ws: string, project: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ targets, change }: { targets: readonly Item[]; change: BulkChange }) => postBulk(ws, project, targets, change),
-    onSettled: () => { refreshItems(qc, ws, project); },
+    onSettled: () => {
+      refreshItems(qc, ws, project);
+      refreshAfterRules(qc, ws, project);
+    },
   });
 }
 
@@ -159,9 +162,10 @@ export function useOptimisticUpdate(ws: string, project: string) {
       replaceInLists(qc, ws, project, item);
       qc.setQueryData(keys.item(ws, project, item.number), item);
     },
-    onSettled: (_d, _e, vars) => {
+    onSettled: (d, _e, vars) => {
       void qc.invalidateQueries({ queryKey: keys.items(ws, project) });
       void qc.invalidateQueries({ queryKey: keys.item(ws, project, vars.item.number) });
+      if (d) refreshAfterRules(qc, ws, project, vars.item.number);
     },
   });
 }

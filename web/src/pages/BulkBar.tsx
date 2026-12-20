@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { BulkFailedError, bulkItemText, postBulk, useBulkItems, type BulkChange, type BulkItemError } from "../api/bulk";
 import { api, ApiError, path } from "../api/client";
-import { keys } from "../api/hooks";
+import { keys, refreshAfterRules } from "../api/hooks";
 import type { FieldDefinition, FieldValue, Item, ItemType, Member, Status } from "../api/types";
 import { PassiveDialog } from "../components/PassiveDialog";
 import { useToast } from "../components/toast-context";
@@ -143,6 +143,7 @@ export function BulkBar({ ws, project, projectKey, selected, types, assignable, 
     } finally {
       setRemoving(null);
       void qc.invalidateQueries({ queryKey: keys.items(ws, project) });
+      refreshAfterRules(qc, ws, project);
     }
   };
 

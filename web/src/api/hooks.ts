@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { api, path } from "./client";
 import type { ActivityPage, Choice, Comment, CommentPage, FieldDefinition, FieldSums, FieldValue, Item, ItemPage, ItemType, Me, Member, Project, ProjectMember, Status, StatusCategory, TransitionTarget, Workspace } from "./types";
@@ -313,6 +313,23 @@ export interface ItemPatch {
   parent?: number | string | null;
 }
 
+/**
+ * Rules run a moment after a change, on the server (ADR-0147): a status a
+ * rule sets (back from "Tamamlandı" when "Ödədi" is taken off, or to it when
+ * ticked) reaches the page only if it looks again. The lists, the calendar
+ * and the item are read again shortly after each edit.
+ */
+export const RULE_REFRESH_MS = [1500, 4000, 10_000] as const;
+
+export function refreshAfterRules(qc: QueryClient, ws: string, project: string, n?: number) {
+  for (const ms of RULE_REFRESH_MS) {
+    setTimeout(() => {
+      void qc.invalidateQueries({ queryKey: keys.items(ws, project) });
+      if (n !== undefined) void qc.invalidateQueries({ queryKey: keys.item(ws, project, n) });
+    }, ms);
+  }
+}
+
 export function useUpdateItem(ws: string, project: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -326,6 +343,7 @@ export function useUpdateItem(ws: string, project: string) {
       void qc.invalidateQueries({ queryKey: keys.item(ws, project, vars.n) });
       // A subtask's status or parent changes its parents' progress (ADR-0021).
       if (item?.parent || vars.patch.parent !== undefined) void qc.invalidateQueries({ queryKey: keys.itemPrefix(ws, project) });
+      if (item) refreshAfterRules(qc, ws, project, vars.n);
     },
   });
 }
