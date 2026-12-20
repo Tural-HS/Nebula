@@ -45,6 +45,18 @@ export interface DocumentRef {
   holder: number | null;
   /** The number given at issue ("ETL-7", ADR-0101); null if not numbered. */
   doc_number: string | null;
+  issued_by: IssuedBy;
+}
+
+/** How a document came to be (ADR-0147): by a rule, or by a person's hand. */
+export interface IssuedBy {
+  auto: boolean;
+  /** The person who issued it by hand. */
+  user: string | null;
+  /** The rule that issued it (null for documents issued before ADR-0147). */
+  rule: string | null;
+  /** The person whose change (e.g. the payment tick) ran the rule. */
+  trigger: string | null;
 }
 
 export interface IssuedInfo {
@@ -60,6 +72,7 @@ export interface IssuedInfo {
   signed_allowed: boolean;
   signed_blocking?: string;
   doc_number: string | null;
+  issued_by: IssuedBy;
 }
 
 /** An item of another project this item issues documents for, by a rule's match field (ADR-0109). */

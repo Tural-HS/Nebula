@@ -48,6 +48,12 @@ export const tdoc = {
   driverName: "Full name",
   docNumber: "Document no.",
   numberShort: (n: string) => `No. ${n}`,
+  issuedBy: "Issued by",
+  issuedManual: (user: string) => `By hand · ${user}`,
+  issuedAuto: (rule: string | null, trigger: string | null) =>
+    ["Automatic", rule ? `rule “${rule}”` : null, trigger ? `after ${trigger}'s change` : null].filter(Boolean).join(" · "),
+  autoShort: "Auto",
+  manualShort: (user: string | null) => (user ? `By hand: ${user}` : "By hand"),
   addDriver: "+ Add driver",
   askHolders: (n: string) => `Will there be an additional ${n}?`,
   answerNo: "No",
@@ -59,7 +65,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `The item was created, but a driver was not added: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} (due ${due}) is not paid: the document is issued automatically once it is marked paid.`,
-  paymentDay: (key: string) => `Today is the payment day (${key}): once the payment is completed, the customer's and the drivers' documents are renewed automatically. They cannot be issued by hand today.`,
+  paymentDay: (key: string) => `Today is the payment day (${key}): once the payment is completed, the customer's and the drivers' documents are renewed automatically. You may also issue by hand; the rule then issues no second one.`,
   // Letters (ADR-0111).
   newLetter: "New outgoing letter",
   newLetterFrom: (name: string) => `New outgoing letter — ${name}`,

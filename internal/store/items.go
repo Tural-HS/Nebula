@@ -38,6 +38,7 @@ type Item struct {
 	Fields      map[string]any `json:"fields"`
 	DueDate     *string        `json:"due_date"` // YYYY-MM-DD, in the workspace's time zone
 	Overdue     bool           `json:"overdue"`  // past due and not done/canceled (ADR-0009)
+	PastDue     bool           `json:"-"`        // due date before today, whatever the status (rule condition "past_due", ADR-0147)
 	Parent      *ItemParent    `json:"parent"`   // nil for a top-level item (ADR-0021)
 	Subtasks    SubtaskSummary `json:"subtasks"`
 	// Approval is the pending approval request (ADR-0026); nil when none.
@@ -75,6 +76,7 @@ const itemSelect = `SELECT i.id, i.number, p.key, i.project_id, i.title, i.descr
 	i.reporter_id, i.fields, i.version, i.created_at, i.updated_at,
 	t.id, t.key, t.name, s.id, s.name, s.category, i.due_date::text,
 	COALESCE(i.due_date < (now() AT TIME ZONE w.timezone)::date AND s.category IN ('todo', 'in_progress'), false),
+	COALESCE(i.due_date < (now() AT TIME ZONE w.timezone)::date, false),
 	par.number, par.title, sub.total, sub.closed,
 	ar.id, ar.to_status_id, ars.name, ars.category, ar.requested_by, ar.approvals, ar.min_approvals,
 	ar.due_on::text, COALESCE(ar.due_on < (now() AT TIME ZONE w.timezone)::date, false),
@@ -107,7 +109,7 @@ func scanItem(row pgx.Row) (Item, error) {
 	var sla ItemSLA
 	err := row.Scan(&it.ID, &it.Number, &projectKey, &it.ProjectID, &it.Title, &it.Description, &it.AssigneeID,
 		&it.ReporterID, &it.Fields, &it.Version, &it.CreatedAt, &it.UpdatedAt,
-		&it.Type.ID, &it.Type.Key, &it.Type.Name, &it.Status.ID, &it.Status.Name, &it.Status.Category, &it.DueDate, &it.Overdue,
+		&it.Type.ID, &it.Type.Key, &it.Type.Name, &it.Status.ID, &it.Status.Name, &it.Status.Category, &it.DueDate, &it.Overdue, &it.PastDue,
 		&parentNumber, &parentTitle, &it.Subtasks.Count, &it.Subtasks.Done,
 		&apID, &apTo, &apToName, &apToCat, &apBy, &apCount, &apMin, &apDue, &apOverdue,
 		&hasSLA, &sla.StartedAt, &sla.ResponseDue, &sla.ResolutionDue, &sla.RespondedAt, &sla.ResolvedAt,
@@ -970,6 +972,7 @@ func Snapshot(it Item) map[string]any {
 		"reporter":        nil,
 		"due_date":        nil,
 		"parent":          nil,
+		"past_due":        it.PastDue,
 	}
 	if it.Parent != nil {
 		v["parent"] = it.Parent.Key

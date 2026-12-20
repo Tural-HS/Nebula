@@ -11,11 +11,12 @@ import { downloadAttachment } from "../api/attachments";
 import { ApiError, retryRateLimited } from "../api/client";
 import {
   documentKeys, itemKeyHref, previewDocument, renderDocument, splitKey, useDocumentInfo, useDocumentMutations,
-  type DocumentFormat, type DocumentRef, type DocumentSource, type HolderOption, type IssuableTemplate, type IssuedResponse,
+  type DocumentFormat, type DocumentRef, type DocumentSource, type HolderOption, type IssuableTemplate, type IssuedBy, type IssuedResponse,
 } from "../api/documents";
 import { useFields, useItem, useItemTypes, useUpdateItem } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
+import { cn } from "../lib/cn";
 import { missingText, paperDate } from "../lib/documents";
 import { CreateItemDialog } from "../pages/CreateItemDialog";
 import { IssueDialog } from "./IssueDialog";
@@ -104,6 +105,7 @@ function OwnDocuments({ ws, project, item, canEdit, nested = false, onSaveDescri
                         {tdoc.period(paperDate(doc.start), paperDate(doc.end))}
                       </span>
                     )}
+                    <IssuedByBadge by={doc.issued_by} />
                     <StatusBadge name={doc.status.name} category={doc.status.category} />
                   </Link>
                   {canEdit && doc.signed_allowed && <SignedExport ws={ws} doc={doc} pdf={d.pdf_enabled} />}
@@ -306,8 +308,8 @@ function SourcePanel({ ws, project, item, canEdit }: { ws: string; project: stri
             <Button
               key={t.id}
               variant="primary"
-              disabled={m.issue.isPending || Boolean(t.unpaid) || Boolean(t.payment_day)}
-              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : t.payment_day ? tdoc.paymentDay(t.payment_day) : undefined}
+              disabled={m.issue.isPending || Boolean(t.unpaid)}
+              title={t.unpaid ? tdoc.unpaidHold(t.unpaid.key, paperDate(t.unpaid.due)) : undefined}
               onClick={() => {
                 if (t.start) {
                   m.issue.reset();
@@ -406,6 +408,7 @@ function DriversBlock({ ws, project, item, canEdit, holderTypeKey, formFields }:
       <span className="flex flex-wrap items-center gap-2">
         <Link to={itemKeyHref(ws, doc.key) ?? "#"} className="font-mono text-xs text-brand-700 hover:underline dark:text-brand-300">{doc.key}</Link>
         {doc.doc_number && <span className="font-mono text-xs text-zinc-600 dark:text-zinc-300">{tdoc.numberShort(doc.doc_number)}</span>}
+        <IssuedByBadge by={doc.issued_by} />
         <StatusBadge name={doc.status.name} category={doc.status.category} />
         {doc.end && <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{tdoc.validUntil(paperDate(doc.end))}</span>}
         {canEdit && doc.signed_allowed && <SignedExport ws={ws} doc={doc} pdf={pdf} />}
@@ -503,6 +506,8 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
         <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.template}</dt>
         <dd>{doc.template}</dd>
         {doc.doc_number && (<><dt className="text-zinc-500 dark:text-zinc-400">{tdoc.docNumber}</dt><dd className="font-mono">{doc.doc_number}</dd></>)}
+        <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.issuedBy}</dt>
+        <dd data-testid="issued-by">{issuedByText(doc.issued_by)}</dd>
         <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.source}</dt>
         <dd>{ref(doc.source)}</dd>
         <dt className="text-zinc-500 dark:text-zinc-400">{tdoc.holder}</dt>
@@ -572,3 +577,24 @@ function IssuedPanel({ ws, project, item, canEdit }: { ws: string; project: stri
   );
 }
 
+
+/** "Avtomatik · qayda «…» · Nazira-nın dəyişikliyi ilə" or "Əl ilə · Nazira" (ADR-0147). */
+function issuedByText(b: IssuedBy | undefined): string {
+  if (!b) return "—";
+  if (!b.auto) return tdoc.issuedManual(b.user ?? "—");
+  return tdoc.issuedAuto(b.rule, b.trigger);
+}
+
+/** A small "Avto" / "Əl ilə" chip; the full text is its tooltip. */
+function IssuedByBadge({ by }: { by: IssuedBy | undefined }) {
+  if (!by) return null;
+  return (
+    <span
+      title={issuedByText(by)}
+      className={cn("shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium",
+        by.auto ? "bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200")}
+    >
+      {by.auto ? tdoc.autoShort : tdoc.manualShort(by.user)}
+    </span>
+  );
+}

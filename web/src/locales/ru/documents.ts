@@ -48,6 +48,12 @@ export const tdoc = {
   driverName: "ФИО",
   docNumber: "Номер документа",
   numberShort: (n: string) => `№ ${n}`,
+  issuedBy: "Кем выдана",
+  issuedManual: (user: string) => `Вручную · ${user}`,
+  issuedAuto: (rule: string | null, trigger: string | null) =>
+    ["Автоматически", rule ? `правило «${rule}»` : null, trigger ? `после изменения: ${trigger}` : null].filter(Boolean).join(" · "),
+  autoShort: "Авто",
+  manualShort: (user: string | null) => (user ? `Вручную: ${user}` : "Вручную"),
   addDriver: "+ Добавить водителя",
   askHolders: (n: string) => `Будет дополнительный ${n}?`,
   answerNo: "Нет",
@@ -59,7 +65,7 @@ export const tdoc = {
   holdersFailed: (m: string) => `Запись создана, но водитель не добавлен: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
   unpaidHold: (key: string, due: string) => `${key} (срок ${due}) не оплачен: документ создаётся автоматически после отметки «Оплачено».`,
-  paymentDay: (key: string) => `Сегодня день оплаты (${key}): после завершения оплаты доверенности клиента и водителей продлеваются автоматически. Сегодня вручную создать нельзя.`,
+  paymentDay: (key: string) => `Сегодня день оплаты (${key}): после завершения оплаты доверенности клиента и водителей продлеваются автоматически. Можно создать и вручную — тогда система не создаст вторую.`,
   // Letters (ADR-0111).
   newLetter: "Новый исходящий документ",
   newLetterFrom: (name: string) => `Создать исходящий документ — ${name}`,

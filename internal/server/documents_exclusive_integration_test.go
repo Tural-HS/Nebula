@@ -41,24 +41,33 @@ func TestExclusiveDocumentRule(t *testing.T) {
 			"fields": map[string]any{"full_name": "Sürücü", "dl_number": "XX0000" + contract}}).Body
 		return items + "/" + n + "/documents", d
 	}
-	// Payment day today: no issuing by hand, for the customer or the driver.
-	docs, driver := customer("01")
+	// Payment day today: issuing by hand works too (ADR-0147).
+	docs, _ := customer("01")
 	pay := e.must(201, "carol", "POST", payItems, map[string]any{"title": "Müştəri", "due_date": today.Format("2006-01-02"), "fields": map[string]any{"contract": "01"}}).Body
 	if tpl := e.must(200, "carol", "GET", docs, nil).Body["templates"].([]any)[0].(map[string]any); tpl["payment_day"] != "PAY-"+formatNumber(pay["number"]) {
 		t.Fatalf("panel payment_day: %v", tpl["payment_day"])
 	}
-	for _, body := range []map[string]any{{"template_id": templateID}, {"template_id": templateID, "holder": driver["number"]}} {
-		for _, user := range []string{"carol", "alice"} {
-			if r := e.call(user, "POST", docs, body); r.Status != 409 || errCode(r) != "document_payment_day" {
-				t.Fatalf("%s issues on the payment day %v: %d %s", user, body, r.Status, r.Raw)
-			}
-		}
-	}
-	// Done: the rule renews the customer's and the driver's.
+	e.must(201, "carol", "POST", docs, map[string]any{"template_id": templateID})
+	// Done: the rule issues the driver's; the customer's, issued by hand
+	// today, is not issued twice.
 	e.must(200, "alice", "PATCH", payItems+"/"+formatNumber(pay["number"]), map[string]any{"version": pay["version"], "status_id": done})
 	e.drain()
 	if c := e.count(`SELECT count(*) FROM document_issues`); c != 2 {
-		t.Fatalf("documents after done: %d, want 2 (customer and driver)", c)
+		t.Fatalf("documents after done: %d, want 2 (customer by hand, driver by the rule)", c)
+	}
+	if c := e.count(`SELECT count(*) FROM document_issues WHERE auto_key IS NOT NULL AND holder_item_id IS NOT NULL`); c != 1 {
+		t.Fatalf("rule-issued driver documents: %d, want 1", c)
+	}
+	// The card says who issued each (ADR-0147).
+	for _, d := range e.must(200, "carol", "GET", docs, nil).Body["issued"].([]any) {
+		by := d.(map[string]any)["issued_by"].(map[string]any)
+		if d.(map[string]any)["holder"] == nil {
+			if by["auto"] != false || by["user"] == nil || by["rule"] != nil {
+				t.Fatalf("customer's document issued_by: %v", by)
+			}
+		} else if by["auto"] != true || by["rule"] != "Tamamlandı → etibarnamə" || by["user"] != nil {
+			t.Fatalf("driver's document issued_by: %v", by)
+		}
 	}
 
 	// Another customer, payment due in ten days: the button works for both.

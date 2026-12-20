@@ -15,7 +15,7 @@ import { Card, SettingsLayout } from "./SettingsLayout";
 import { useFeedback } from "./useErrorToast";
 import { useConfirm } from "../../components/confirm-context";
 
-const BASE_FIELDS = ["type", "project", "status", "status_category", "assignee", "reporter", "title", "due_date"];
+const BASE_FIELDS = ["type", "project", "status", "status_category", "assignee", "reporter", "title", "due_date", "past_due"];
 const OPS: ConditionOp[] = ["eq", "neq", "in", "not_in", "contains", "is_empty", "is_not_empty"];
 const CHANGEABLE = ["title", "description", "status_id", "assignee_id"];
 
@@ -182,7 +182,10 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
     after_automation: afterAutomation,
     conditions: conds.map((c): Condition => {
       if (c.field === "changed") return { field: "changed", op: "includes", value: c.text };
-      const v = conditionValue(c.op, c.text);
+      let v = conditionValue(c.op, c.text);
+      // Yes/no values are booleans, not the strings "true"/"false" (ADR-0147).
+      const yesNo = c.field === "past_due" || fieldByKey.get(c.field.replace(/^fields\./, ""))?.type === "boolean";
+      if (yesNo && (v === "true" || v === "false")) v = v === "true";
       return v === undefined ? { field: c.field, op: c.op } : { field: c.field, op: c.op, value: v };
     }),
     actions: acts.map((a): RuleAction => {
@@ -591,6 +594,7 @@ function ValueInput({ field, value, ctx, onChange }: { field: string; value: str
   if (field === "type") return pick(ctx.types.map((x) => [x.key, x.name]));
   if (field === "status") return pick(ctx.types.flatMap((x) => x.statuses.map((s): [string, string] => [s.id, `${x.name} / ${s.name}`])));
   if (field === "status_category") return pick(Object.entries(t.category));
+  if (field === "past_due") return pick([["true", t.yes], ["false", t.no]]);
   if (field === "assignee" || field === "reporter") return pick(ctx.members.map((m) => [m.user_id, m.display_name]));
   if (def && (def.type === "select" || def.type === "multi_select")) return pick((def.options.choices ?? []).filter((c) => !c.archived).map((c) => [c.id, c.label]));
   if (def?.type === "boolean") return pick([["true", t.yes], ["false", t.no]]);

@@ -34,6 +34,7 @@ const MyRequestsPage = named(() => import("./pages/MyRequestsPage"), "MyRequests
 const MyRequestPage = named(() => import("./pages/MyRequestsPage"), "MyRequestPage");
 const MemberRequestPage = named(() => import("./pages/MyRequestsPage"), "MemberRequestPage");
 const AuditLogPage = named(() => import("./pages/settings/AuditLogPage"), "AuditLogPage");
+const ChangesPage = named(() => import("./pages/settings/ChangesPage"), "ChangesPage");
 const AutomationsPage = named(() => import("./pages/settings/AutomationsPage"), "AutomationsPage");
 const EmailPage = named(() => import("./pages/settings/EmailPage"), "EmailPage");
 const FieldsPage = named(() => import("./pages/settings/FieldsPage"), "FieldsPage");
@@ -118,6 +119,7 @@ export function App() {
             <Route path="/w/:ws/settings/api-tokens" element={<TokensPage />} />
             <Route path="/w/:ws/settings/automations" element={<AutomationsPage />} />
             <Route path="/w/:ws/settings/request-stats" element={<RequestStatsPage />} />
+            <Route path="/w/:ws/settings/changes" element={<ChangesPage />} />
             <Route path="/w/:ws/settings/audit" element={<AuditLogPage />} />
             <Route path="*" element={<EmptyState>{t.notFound}</EmptyState>} />
           </Routes>

@@ -25,6 +25,7 @@ const sections = [
   ["api-tokens", ttk.nav],
   ["automations", ta.nav.automations],
   ["request-stats", tmr.stats.nav],
+  ["changes", ta.changes.title],
   ["audit", ta.nav.audit],
 ] as const;
 

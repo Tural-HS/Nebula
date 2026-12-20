@@ -27,3 +27,8 @@ ADR-0141 müştəriyə əl ilə etibarnaməni tam bağlamışdı. Bu, səhv sili
 
 - "Kimin adına" siyahısında müştəri yenidən var.
 - MAH qaydası (`holders: all`) ödəniş "Tamamlandı" olanda müştərini və bütün sürücüləri yeniləyir.
+
+## Əlavə (2026-12-20)
+
+Ödəniş günü əl ilə vermə qadağası [ADR-0147](0147-paid-untick-issuer-and-changes.md) ilə götürüldü: ödəniş günü də
+əl ilə vermək olur, qayda isə həmin gün əl ilə verilmiş canlı etibarnamə varsa ikincisini vermir.
