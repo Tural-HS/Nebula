@@ -42,3 +42,23 @@ describe("bulk client", () => {
     expect(JSON.parse(init?.body as string)).toEqual({ items: [{ number: 2, version: 4 }], status_id: "s1" });
   });
 });
+
+describe("refreshAfterRules (ADR-0147)", () => {
+  it("reads the lists and the item again after the rules have had time to run", async () => {
+    const { QueryClient } = await import("@tanstack/react-query");
+    const { RULE_REFRESH_MS, keys: k, refreshAfterRules: refresh } = await import("./hooks");
+    vi.useFakeTimers();
+    try {
+      const qc = new QueryClient();
+      const spy = vi.spyOn(qc, "invalidateQueries").mockResolvedValue();
+      refresh(qc, "fintez", "MAH", 1);
+      expect(spy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(RULE_REFRESH_MS.at(-1) ?? 0);
+      expect(spy).toHaveBeenCalledTimes(RULE_REFRESH_MS.length * 2);
+      expect(spy).toHaveBeenCalledWith({ queryKey: k.items("fintez", "MAH") });
+      expect(spy).toHaveBeenCalledWith({ queryKey: k.item("fintez", "MAH", 1) });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -33,3 +33,9 @@ götürüldü. Status "Tamamlandı" qaldı, ödəniş isə yox idi. Qayda yalnı
 - Bu ADR-dən əvvəl avtomatik verilmiş etibarnamələrdə qaydanın adı yoxdur: kartda "Avtomatik" və (varsa) ödənişi
   edən şəxs görünür.
 - Mövcud "Audit jurnalı" (texniki, bütün hadisələr) qalır.
+
+## Əlavə (2026-12-20): ekran qaydanın nəticəsini özü görür
+
+Qaydalar dəyişiklikdən bir-iki saniyə sonra serverdə işləyir. Cədvəl, təqvim və kart isə yalnız dəyişiklikdən dərhal
+sonra yenilənirdi: "Ödədi" götürüləndə təqvimdə kartın üstündəki xətt qalırdı, status isə artıq dəyişmişdi. İndi hər
+dəyişiklikdən (kart, cədvəl xanası, toplu dəyişiklik) 1,5, 4 və 10 saniyə sonra siyahılar və kart yenidən oxunur.
