@@ -211,7 +211,7 @@ services:
   # ---------------------------------------------------------------------------------------------
   gotenberg:
     <<: *hardening
-    image: ${GOTENBERG_IMAGE:-gotenberg/gotenberg:9.13.0-libreoffice@sha256:a38a3414a8b22b78eb8f912a6160907907a6c9fd66db0bd2c0295089b469d33a}
+    image: ${GOTENBERG_IMAGE:-gotenberg/gotenberg:9.16.0-libreoffice@sha256:688e1574bc4506aef9d4b9dafbbbbdee33f5e6e8b8684e212559675f67a38467}
     command:
       - gotenberg
       - --gotenberg-hide-banner
