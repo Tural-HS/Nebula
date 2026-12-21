@@ -41,6 +41,11 @@ export const thm = {
   noNotifications: "Уведомлений нет.",
   requests: "Мои заявки",
   allRequests: "Все заявки",
+  changes: "Последние изменения",
+  allChanges: "Все изменения",
+  noChanges: "Изменений пока нет.",
+  system: "Система",
+  moreChanges: (n: number) => `и ещё ${String(n)}`,
   watching: "Отслеживаемые задачи",
   notes: {
     title: "Мои заметки",

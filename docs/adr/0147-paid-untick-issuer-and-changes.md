@@ -39,3 +39,9 @@ götürüldü. Status "Tamamlandı" qaldı, ödəniş isə yox idi. Qayda yalnı
 Qaydalar dəyişiklikdən bir-iki saniyə sonra serverdə işləyir. Cədvəl, təqvim və kart isə yalnız dəyişiklikdən dərhal
 sonra yenilənirdi: "Ödədi" götürüləndə təqvimdə kartın üstündəki xətt qalırdı, status isə artıq dəyişmişdi. İndi hər
 dəyişiklikdən (kart, cədvəl xanası, toplu dəyişiklik) 1,5, 4 və 10 saniyə sonra siyahılar və kart yenidən oxunur.
+
+## Əlavə (2026-12-21): ana səhifədə "Son dəyişikliklər"
+
+Admin və sahib ana səhifədə ("Mənim işlərim") sağ sütunda öz workspace-inin son 5 dəyişikliyini görür: kart, sahə
+("Ödədi: Bəli → Xeyr"), kim və nə vaxt. "Hamısına bax" linki filtrli "Dəyişikliklər" səhifəsini açır. Üzvlər bu paneli
+görmür və sorğu da göndərilmir (`GET /changes` yalnız admin üçündür).

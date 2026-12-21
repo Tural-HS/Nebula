@@ -7,9 +7,11 @@ import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { api, ApiError } from "../api/client";
+import { useRecentChanges } from "../api/admin";
+import { itemKeyHref } from "../api/documents";
 import { formKeys, type MyRequestPage } from "../api/forms";
 import { HOME_LIMIT, HOME_MAX, isHomeShow, useHome, type Home, type HomeItem, type HomePinned, type HomeShow, type HomeWorkspace } from "../api/home";
-import { useMe } from "../api/hooks";
+import { useFields, useMe } from "../api/hooks";
 import { useAcceptMyInvitation, useMyInvitations } from "../api/invitations";
 import { useMarkRead, useNotifications } from "../api/notifications";
 import { CreateWorkspaceDialog, NewWorkspaceButton } from "../components/CreateWorkspace";
@@ -28,6 +30,7 @@ import { ts } from "../i18n-search";
 import { tth } from "../i18n-theme";
 import { ACCENT_SCALES, DEFAULT_ACCENT, isAccent } from "../lib/accent";
 import { ageDays } from "../lib/approvalInbox";
+import { fieldName, show as showValue } from "../lib/changes";
 import { cn } from "../lib/cn";
 import { formatDate, formatDateTime, formatRelative } from "../lib/format";
 import { COUNTERS, counterHref, firstName, formatToday, homeListHref, isCalm, itemHref, orderCards, rowDate } from "../lib/home";
@@ -64,6 +67,7 @@ export function HomePage() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <Attention home={home} />
             <aside className="min-w-0 space-y-6">
+              <ChangesPanels list={home.workspaces} />
               <NotificationsPanel />
               <RequestsPanel />
               <WatchingPanel home={home} />
@@ -433,6 +437,67 @@ function NotificationsPanel() {
               </Link>
             </li>
           ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Admins see the newest changes of their workspaces, a click away from the
+ *  full "Dəyişikliklər" page (ADR-0147). Others see nothing. */
+function ChangesPanels({ list }: { list: HomeWorkspace[] }) {
+  const admin = list.filter((w) => w.role === "admin" || w.role === "owner");
+  return admin.map((w) => <ChangesPanel key={w.slug} ws={w} multi={admin.length > 1} />);
+}
+
+function ChangesPanel({ ws, multi }: { ws: HomeWorkspace; multi: boolean }) {
+  const q = useRecentChanges(ws.slug, PANEL_ROWS);
+  const fields = useFields(ws.slug);
+  const byKey = new Map((fields.data ?? []).map((f) => [f.key, f]));
+  const list = q.data?.changes ?? [];
+  const id = `home-changes-${ws.slug}`;
+  return (
+    <section aria-labelledby={id} data-testid="home-changes">
+      <SectionTitle
+        id={id}
+        extra={
+          <Link to={`/w/${encodeURIComponent(ws.slug)}/settings/changes`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
+            {thm.allChanges}
+          </Link>
+        }
+      >
+        {thm.changes}{multi && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {ws.name}</span>}
+      </SectionTitle>
+      {q.isPending ? (
+        <Spinner />
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : list.length === 0 ? (
+        <p className={cn(panelBox, "p-3 text-zinc-500 dark:text-zinc-400")}>{thm.noChanges}</p>
+      ) : (
+        <ul className={panelBox}>
+          {list.map((c) => {
+            const first = c.changes[0];
+            return (
+              <li key={c.id}>
+                <Link to={itemKeyHref(ws.slug, c.item_key) ?? `/w/${encodeURIComponent(ws.slug)}/settings/changes`} className={panelLink}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 font-mono text-xs text-zinc-500 dark:text-zinc-400">{c.item_key}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.item_title}</span>
+                  </span>
+                  {first && (
+                    <span className="block truncate text-xs">
+                      {fieldName(first.key, byKey)}: {showValue(first, "from", byKey)} → <span className="font-medium">{showValue(first, "to", byKey)}</span>
+                      {c.changes.length > 1 && <span className="text-zinc-500 dark:text-zinc-400"> {thm.moreChanges(c.changes.length - 1)}</span>}
+                    </span>
+                  )}
+                  <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={formatDateTime(c.occurred_at)}>
+                    {c.actor ?? (c.rule ? `${thm.system} · ${c.rule}` : thm.system)} · {formatRelative(c.occurred_at)}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

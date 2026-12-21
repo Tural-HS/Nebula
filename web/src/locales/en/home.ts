@@ -39,6 +39,11 @@ export const thm = {
   noNotifications: "No notifications.",
   requests: "My requests",
   allRequests: "All requests",
+  changes: "Recent changes",
+  allChanges: "See all",
+  noChanges: "No changes yet.",
+  system: "System",
+  moreChanges: (n: number) => `and ${String(n)} more`,
   watching: "Items I watch",
   notes: {
     title: "My notes",

@@ -21,3 +21,9 @@ export function show(ch: ChangeField, side: "from" | "to", byKey: Map<string, Fi
   if (typeof v === "number") return String(v);
   return JSON.stringify(v);
 }
+
+/** A changed key as people read it: the field's name, or the base column's. */
+export function fieldName(key: string, byKey: Map<string, FieldDefinition>): string {
+  if (key.startsWith("fields.")) return byKey.get(key.slice(7))?.name ?? key.slice(7);
+  return (ta.changes.base as Record<string, string>)[key] ?? key;
+}

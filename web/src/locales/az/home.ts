@@ -34,6 +34,11 @@ export const thm = {
   noNotifications: "Bildiriş yoxdur.",
   requests: "Tələblərim",
   allRequests: "Bütün tələblər",
+  changes: "Son dəyişikliklər",
+  allChanges: "Hamısına bax",
+  noChanges: "Hələ dəyişiklik yoxdur.",
+  system: "Sistem",
+  moreChanges: (n: number) => `və daha ${String(n)}`,
   watching: "İzlədiyim tapşırıqlar",
   notes: {
     title: "Qeydlərim",
