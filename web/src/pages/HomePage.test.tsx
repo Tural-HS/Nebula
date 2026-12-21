@@ -51,6 +51,10 @@ beforeEach(() => {
       project: "FIN", item_key: "FIN-9", item_title: "Ödəniş", changes: [{ key: "fields.paid", from: true, to: false }, { key: "status", from: "Tamamlandı", to: "Görüləcək" }],
     }], next_before: null }));
     if (url.endsWith("/fields")) return Promise.resolve(json({ fields: [] }));
+    if (url.includes("/member-requests/stats")) {
+      const r = (user_id: string, display_name: string, overdue_now: number, score: number | null) => ({ user_id, display_name, received: 3, resolved: 2, open: 1, overdue_now, score });
+      return Promise.resolve(json({ from: "2031-03-01", to: "2031-03-31", timezone: "Asia/Baku", total: r("", "", 1, null), rows: [r("a", "Ada Synthetic", 0, 90), r("b", "Bo Synthetic", 1, 40)], min_resolved: 1 }));
+    }
     if (url.endsWith("/me")) return Promise.resolve(json({ id: "u", email: "erin@example.com", display_name: "Erin Synthetic" }));
     return Promise.resolve(json({}));
   }));
@@ -149,12 +153,19 @@ describe("HomePage: recent changes (ADR-0147)", () => {
     expect(within(panel).getByText(/Nora Synthetic/)).toBeTruthy();
     expect(within(panel).getByRole("link", { name: /Hamısına bax|See all/ }).getAttribute("href")).toBe("/w/acme/settings/changes");
     expect(calls.filter((c) => c.includes("/changes?limit="))).toEqual([expect.stringContaining("/workspaces/acme/changes?limit=5")]);
+    const stats = await screen.findByTestId("home-request-stats");
+    const names = (await within(stats).findAllByRole("listitem")).map((li) => li.textContent);
+    expect(names[0]).toContain("Bo Synthetic");
+    expect(within(stats).getByRole("link").getAttribute("href")).toBe("/w/acme/settings/request-stats");
+    expect(calls.some((c) => c.includes("/workspaces/acme/member-requests/stats") && c.includes("2031-03-01"))).toBe(true);
   });
 
   it("shows members no changes panel", async () => {
     renderAt("/");
     await screen.findByTestId("home-attention");
     expect(screen.queryByTestId("home-changes")).toBeNull();
+    expect(screen.queryByTestId("home-request-stats")).toBeNull();
+    expect(calls.some((c) => c.includes("/member-requests/stats"))).toBe(false);
     expect(calls.some((c) => c.includes("/changes?"))).toBe(false);
   });
 });

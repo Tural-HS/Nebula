@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import { useRecentChanges } from "../api/admin";
 import { itemKeyHref } from "../api/documents";
+import { useRequestStats } from "../api/requestStats";
 import { formKeys, type MyRequestPage } from "../api/forms";
 import { HOME_LIMIT, HOME_MAX, isHomeShow, useHome, type Home, type HomeItem, type HomePinned, type HomeShow, type HomeWorkspace } from "../api/home";
 import { useFields, useMe } from "../api/hooks";
@@ -31,6 +32,8 @@ import { tth } from "../i18n-theme";
 import { ACCENT_SCALES, DEFAULT_ACCENT, isAccent } from "../lib/accent";
 import { ageDays } from "../lib/approvalInbox";
 import { fieldName, show as showValue } from "../lib/changes";
+import { formatPct, periodRange } from "../lib/requestStats";
+import { activeLocale } from "../i18n/locale";
 import { cn } from "../lib/cn";
 import { formatDate, formatDateTime, formatRelative } from "../lib/format";
 import { COUNTERS, counterHref, firstName, formatToday, homeListHref, isCalm, itemHref, orderCards, rowDate } from "../lib/home";
@@ -447,7 +450,62 @@ function NotificationsPanel() {
  *  full "Dəyişikliklər" page (ADR-0147). Others see nothing. */
 function ChangesPanels({ list }: { list: HomeWorkspace[] }) {
   const admin = list.filter((w) => w.role === "admin" || w.role === "owner");
-  return admin.map((w) => <ChangesPanel key={w.slug} ws={w} multi={admin.length > 1} />);
+  return admin.map((w) => (
+    <div key={w.slug} className="space-y-6">
+      <RequestStatsPanel ws={w} multi={admin.length > 1} />
+      <ChangesPanel ws={w} multi={admin.length > 1} />
+    </div>
+  ));
+}
+
+/** This month's request metrics (ADR-0127) for admins: totals and the people
+ *  with overdue requests or the lowest score first, linked to the full panel. */
+function RequestStatsPanel({ ws, multi }: { ws: HomeWorkspace; multi: boolean }) {
+  const { from, to } = periodRange("month", ws.today);
+  const q = useRequestStats(ws.slug, from, to);
+  const id = `home-stats-${ws.slug}`;
+  const lang = activeLocale();
+  const rows = [...(q.data?.rows ?? [])]
+    .sort((a, b) => b.overdue_now - a.overdue_now || (a.score ?? 101) - (b.score ?? 101) || a.display_name.localeCompare(b.display_name))
+    .slice(0, PANEL_ROWS);
+  const total = q.data?.total;
+  return (
+    <section aria-labelledby={id} data-testid="home-request-stats">
+      <SectionTitle
+        id={id}
+        extra={
+          <Link to={`/w/${encodeURIComponent(ws.slug)}/settings/request-stats`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
+            {thm.allStats}
+          </Link>
+        }
+      >
+        {thm.requestStats}{multi && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {ws.name}</span>}
+      </SectionTitle>
+      {q.isPending ? (
+        <Spinner />
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : !total || q.data.rows.length === 0 ? (
+        <p className={cn(panelBox, "p-3 text-zinc-500 dark:text-zinc-400")}>{thm.noStats}</p>
+      ) : (
+        <div className={panelBox}>
+          <p className="px-3 py-2 text-xs text-zinc-500 dark:text-zinc-400">
+            {thm.statsTotals(total.received, total.resolved, total.open)}
+            {total.overdue_now > 0 && <span className="font-medium text-red-700 dark:text-red-400"> · {thm.statsOverdue(total.overdue_now)}</span>}
+          </p>
+          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {rows.map((r) => (
+              <li key={r.user_id} className="flex items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate">{r.display_name}</span>
+                {r.overdue_now > 0 && <span className="shrink-0 text-xs font-medium text-red-700 dark:text-red-400">{thm.statsOverdue(r.overdue_now)}</span>}
+                <span className="shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400" title={thm.statsScore}>{formatPct(r.score, lang)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function ChangesPanel({ ws, multi }: { ws: HomeWorkspace; multi: boolean }) {
