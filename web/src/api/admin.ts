@@ -263,6 +263,14 @@ export const useItemChanges = (ws: string, f: ChangesFilter, before: number) =>
     placeholderData: (prev) => prev,
   });
 
+/** The newest few changes, for the admin's home page widget. */
+export const useRecentChanges = (ws: string, limit: number) =>
+  useQuery({
+    queryKey: ["ws", ws, "changes", "recent", limit] as const,
+    queryFn: () => api<{ changes: ChangeEntry[] }>("GET", ws$(ws) + "/changes?limit=" + String(limit)),
+    staleTime: 30_000,
+  });
+
 /** A mutation that invalidates the given queries on success. */
 export function useAdminMutation<V, R>(fn: (vars: V) => Promise<R>, invalidate: QueryKey[]) {
   const qc = useQueryClient();

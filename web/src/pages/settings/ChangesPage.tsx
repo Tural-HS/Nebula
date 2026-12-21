@@ -7,7 +7,7 @@ import { useFields, useMembers, useProjects } from "../../api/hooks";
 import type { FieldDefinition } from "../../api/types";
 import { Button, EmptyState, ErrorState, Input, Label, Select, Spinner } from "../../components/ui";
 import { ta } from "../../i18n-admin";
-import { show } from "../../lib/changes";
+import { fieldName, show } from "../../lib/changes";
 import { formatDateTime } from "../../lib/format";
 import { Card, SettingsLayout } from "./SettingsLayout";
 
@@ -173,9 +173,4 @@ function Row({ ws, c, byKey }: { ws: string; c: ChangeEntry; byKey: Map<string, 
       </td>
     </tr>
   );
-}
-
-function fieldName(key: string, byKey: Map<string, FieldDefinition>): string {
-  if (key.startsWith("fields.")) return byKey.get(key.slice(7))?.name ?? key.slice(7);
-  return (ta.changes.base as Record<string, string>)[key] ?? key;
 }
