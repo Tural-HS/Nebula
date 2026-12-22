@@ -25,6 +25,14 @@ export const BADGE_COLOR = "#10b981";
 const isBadge = (f: FieldDefinition) => f.type === "boolean" && f.options.card_badge === true;
 
 /**
+ * Fields a calendar card can show: select fields and yes/no card badges. A
+ * select with a single choice (one branch) would put the same word on every
+ * card, so it is left out until it has a second one.
+ */
+export const canShowOnCard = (f: FieldDefinition) =>
+  !f.archived && (((f.type === "select" || f.type === "multi_select") && (f.options.choices?.length ?? 0) > 1) || isBadge(f));
+
+/**
  * The card fields among the view's columns ("field.<key>"), in column order:
  * select fields and yes/no fields marked as card badges.
  */
@@ -33,7 +41,7 @@ export function cardFields(columns: readonly string[], fields: ReadonlyMap<strin
   for (const c of columns) {
     if (!c.startsWith("field.")) continue;
     const f = fields.get(c.slice("field.".length));
-    if (f && !f.archived && (f.type === "select" || f.type === "multi_select" || isBadge(f))) out.push(f);
+    if (f && canShowOnCard(f)) out.push(f);
   }
   return out;
 }

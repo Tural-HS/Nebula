@@ -64,6 +64,8 @@ describe("CalendarView", () => {
     const title = card.closest("button")?.title ?? "";
     expect(title).toMatch(/1.?315/);
     expect(title).toContain("665");
+    // The overdue strips carry the amount too (the agenda has none).
+    if (!compact) expect(screen.getAllByTestId("calendar-late").every((s) => /1.?315/.test(s.textContent))).toBe(true);
     fireEvent.click(card);
     expect(onOpen).toHaveBeenCalledWith(1);
   });

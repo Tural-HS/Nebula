@@ -67,6 +67,12 @@ function dueAmount(item: Item, by: { plan: string; paid: string } | null): strin
   return amountOf(item, by.plan);
 }
 
+/** The unpaid amount on an overdue strip. */
+function LateAmount({ item }: { item: Item }) {
+  const amount = dueAmount(item, use(CardAmount));
+  return amount ? <span data-testid="calendar-late-amount" className="shrink-0 tabular-nums">{amount}</span> : null;
+}
+
 /** Status category as a dot colour on the card. */
 const STATUS_DOT: Record<Item["status"]["category"], string> = {
   todo: "bg-zinc-400 dark:bg-zinc-500",
@@ -381,6 +387,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
               >
                 <span className="shrink-0 font-mono text-2xs">{l.item.key}</span>
                 <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
+                <LateAmount item={l.item} />
                 <span className="shrink-0">{t.lateBy(l.days)}</span>
               </button>
             </li>
@@ -493,11 +500,14 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
           data-late={l.level}
           title={`${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
           onClick={() => { onOpen(l.item.number); }}
-          className={cn("flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-2xs", LATE_CHIP[l.level])}
+          className={cn("flex min-w-0 flex-col rounded px-1 py-0.5 text-left text-2xs", LATE_CHIP[l.level])}
         >
-          <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
-          <span className="shrink-0 tabular-nums">{l.days}</span>
-          <span className="sr-only">{t.lateBy(l.days)}</span>
+          <span className="flex w-full min-w-0 items-center gap-1">
+            <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
+            <span className="shrink-0 tabular-nums">{l.days}</span>
+            <span className="sr-only">{t.lateBy(l.days)}</span>
+          </span>
+          <LateAmount item={l.item} />
         </button>
       ))}
       {lateShown.more > 0 && (
