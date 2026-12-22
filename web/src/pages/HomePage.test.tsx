@@ -144,6 +144,20 @@ describe("HomePage", () => {
   });
 });
 
+describe("HomePage: layout", () => {
+  it("names the workspace in rows only when there are several, and keeps its card", async () => {
+    const { unmount } = renderAt("/");
+    expect((await screen.findAllByTestId("home-row"))[1]?.textContent).toContain("ACME");
+    unmount();
+    home.workspaces = [ws("acme")];
+    renderAt("/");
+    const row = (await screen.findAllByTestId("home-row"))[1];
+    expect(row?.textContent).toContain("Maliyyə");
+    expect(row?.textContent).not.toContain("ACME");
+    expect(within(screen.getByTestId("workspace-cards")).getAllByRole("link")).toHaveLength(1);
+  });
+});
+
 describe("HomePage: recent changes (ADR-0147)", () => {
   it("shows admins the newest changes with a link to the full page", async () => {
     home.workspaces = [ws("acme", { role: "admin" }), ws("beta")];

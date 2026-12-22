@@ -6,10 +6,10 @@ import { cn } from "../lib/cn";
 import { useToast } from "./toast-context";
 import { Button } from "./ui";
 
-// Personal sticky notes on the home page (ADR-0052): a row of coloured
+// Personal sticky notes in the home page's side panel (ADR-0052): coloured
 // cards; pinned ones first. Only their author sees them.
 
-const SHOWN = 8;
+const SHOWN = 4;
 
 /** Paper colour per note; text stays zinc-900 / zinc-100, AA on every one. */
 const PAPER: Record<NoteColor, string> = {
@@ -48,18 +48,18 @@ export function StickyNotes() {
 
   return (
     <section aria-labelledby={`${id}-h`} className="space-y-2">
-      <div className="flex items-baseline gap-2">
+      <div className="flex items-center gap-2">
         <h2 id={`${id}-h`} className="text-sm font-semibold">{thm.notes.title}</h2>
         <span className="text-xs text-zinc-500 dark:text-zinc-400">{thm.notes.hint}</span>
         {!adding && (
-          <Button variant="ghost" className="ml-auto" onClick={() => { setAdding(true); }}>{thm.notes.add}</Button>
+          <Button variant="ghost" className="-my-1 -mr-2 ml-auto shrink-0" onClick={() => { setAdding(true); }}>{thm.notes.add}</Button>
         )}
       </div>
       {list.length === 0 && !adding && notes.isSuccess && (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">{thm.notes.empty}</p>
       )}
       {(list.length > 0 || adding) && (
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
           {adding && (
             <li>
               <NoteEditor
@@ -117,7 +117,7 @@ function NoteCard({ note, onSave, onPin, onRemove }: {
   return (
     <article
       aria-label={preview}
-      className={cn("group flex h-full min-h-28 flex-col rounded-lg p-3 shadow-sm ring-1", PAPER[note.color])}
+      className={cn("group flex h-full flex-col rounded-lg p-3 shadow-sm ring-1", PAPER[note.color])}
     >
       <p className="flex-1 text-sm whitespace-pre-wrap text-zinc-900 [overflow-wrap:anywhere] dark:text-zinc-100">
         {note.pinned && <span className="mr-1" role="img" aria-label={thm.notes.pin}>📌</span>}
