@@ -30,3 +30,8 @@ Solğun, qırıq çərçivəli görünüş istifadəçi qərarı ilə götürül
 
 Növbəti ödəniş günü keçib ödəniş işarələnməyibsə, kart qırmızı olur; ödəniş günündə hələ adi qalır. Rəng pilləsi (sarı, narıncı)
 yoxdur: bu müştəri artıq ikinci ayı gecikdirir. "Ödədi" işarələnəndə kart itir.
+
+## Əlavə (2026-12-22): digər kartlarla eyni
+
+"Növbəti ödəniş · məbləğ" sətri götürüldü, istifadəçi qərarı ilə: kart digər kartların eynisidir (ad, status nöqtəsi, etiketlər).
+Növbəti ödəniş olduğu, məbləğ və ödənilməmiş ay kartın üstünə gələndə yazılır və ekran oxuyucusuna verilir.

@@ -59,8 +59,11 @@ describe("CalendarView", () => {
     );
     const card = await screen.findByTestId("calendar-next");
     if (!compact) expect(card.closest("[data-day]")?.getAttribute("data-day")).toBe("2031-12-25");
-    expect(card.textContent).toMatch(/1.?315/);
-    expect(card.title).toContain("665");
+    // Looks like any other card; what it stands for is in the tooltip.
+    expect(card.textContent).not.toMatch(/1.?315/);
+    const title = card.closest("button")?.title ?? "";
+    expect(title).toMatch(/1.?315/);
+    expect(title).toContain("665");
     fireEvent.click(card);
     expect(onOpen).toHaveBeenCalledWith(1);
   });

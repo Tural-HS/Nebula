@@ -17,7 +17,7 @@ import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { tw } from "../i18n-workdays";
-import { LATE_CHIP, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay } from "../lib/overdue";
+import { LATE_CHIP, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
 import { byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, type Month, type NextDue } from "../lib/calendar";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
@@ -252,7 +252,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                 ))}
                 {(next.get(d) ?? []).map((n) => (
                   <li key={"next:" + n.item.id} className="px-3 py-1.5">
-                    <NextCard today={today} next={n} report={report} onOpen={onOpen} className="min-h-11 text-sm" />
+                    <NextCard today={today} next={n} report={report} members={members} onOpen={onOpen} className="min-h-11 text-sm" />
                   </li>
                 ))}
               </ul>
@@ -350,7 +350,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
           ))}
           {dayNext.map((n) => (
             <li key={"next:" + n.item.id}>
-              <NextCard today={today} next={n} report={report} onOpen={(num) => { setDayOpen(null); onOpen(num); }} />
+              <NextCard today={today} next={n} report={report} members={members} onOpen={(num) => { setDayOpen(null); onOpen(num); }} />
             </li>
           ))}
           {dayLate.map((l) => (
@@ -391,33 +391,31 @@ function DayNote({ info }: { info: DayInfo }) {
   );
 }
 
-/** An unpaid customer's later payment day. It looks like any other card but
- *  is not one to drag, since the item itself is still on its old date. Once
- *  the day has passed unpaid it is red: a second month is now owed. */
-function NextCard({ next, today, report, onOpen, className }: { next: NextDue; today: string; report: ReportConfig | null; onOpen: (n: number) => void; className?: string }) {
+/** An unpaid customer's later payment day: the same card as any other, but
+ *  not one to drag, since the item itself is still on its old date. Once the
+ *  day has passed unpaid it is red: a second month is now owed. What it
+ *  stands for is in the tooltip and the accessible name. */
+function NextCard({ next, today, report, members, onOpen, compact = false, className }: {
+  next: NextDue; today: string; report: ReportConfig | null; members: Map<string, Member>; onOpen: (n: number) => void; compact?: boolean; className?: string;
+}) {
   const { item } = next;
   const missed = next.day < today;
   const amount = (key: string | undefined) => {
     const v = key ? item.fields[key] : undefined;
     return typeof v === "number" || (typeof v === "string" && v !== "") ? formatDecimal(v) : "";
   };
-  const plan = amount(report?.plan_field);
-  const title = tc.nextPaymentTitle(plan, item.due_date ? formatDate(item.due_date) : "", amount(report?.remaining_field));
+  const about = tc.nextPaymentTitle(amount(report?.plan_field), item.due_date ? formatDate(item.due_date) : "", amount(report?.remaining_field));
+  const title = `${item.key} ${item.title}. ${about}`;
+  const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
   return (
     <button
       type="button"
-      data-testid="calendar-next"
-      data-overdue={missed || undefined}
-      title={`${item.key} ${item.title}. ${title}`}
+      title={title}
+      aria-label={[title, item.status.name, ...(missed ? [t.overdue] : []), ...chips].join(", ")}
       onClick={() => { onOpen(item.number); }}
-      className={cn("flex w-full min-w-0 flex-col gap-1 rounded-md bg-white px-1.5 py-1 text-left text-xs shadow-xs ring-1 ring-zinc-200 transition-shadow hover:shadow-sm hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700", missed && LATE_EDGE[3], missed && "text-red-700 ring-red-300 dark:text-red-400 dark:ring-red-800", className)}
+      className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
     >
-      <span className="flex w-full min-w-0 items-center gap-1.5">
-        <span aria-hidden title={item.status.name} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[item.status.category])} />
-        <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
-      </span>
-      <span aria-hidden className={cn("w-full truncate text-2xs", !missed && "text-zinc-500 dark:text-zinc-400")}>{tc.nextPayment}{plan && ` · ${plan}`}</span>
-      <span className="sr-only">{title}{missed && ` ${t.overdue}`}</span>
+      <CardBody data-testid="calendar-next" item={{ ...item, overdue: missed }} level={missed ? 3 : 0} members={members} compact={compact} className={className} />
     </button>
   );
 }
@@ -466,7 +464,7 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
           {tc.more(more)}
         </button>
       )}
-      {nextShown.shown.map((n) => <NextCard today={todayDate} key={"next:" + n.item.id} next={n} report={report} onOpen={onOpen} />)}
+      {nextShown.shown.map((n) => <NextCard compact today={todayDate} key={"next:" + n.item.id} next={n} report={report} members={members} onOpen={onOpen} />)}
       {nextShown.more > 0 && (
         <button type="button" onClick={onMore} className="self-start rounded px-1 text-2xs font-medium text-zinc-600 hover:underline dark:text-zinc-400">
           {tc.moreNext(nextShown.more)}
@@ -545,14 +543,16 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
   );
 }
 
-function CardBody({ item, members, compact = false, className, style, ref, ...rest }: {
-  item: Item; members: Map<string, Member>; compact?: boolean; ref?: Ref<HTMLDivElement>;
+function CardBody({ item, members, compact = false, level: fixedLevel, className, style, ref, ...rest }: {
+  item: Item; members: Map<string, Member>; compact?: boolean;
+  /** Lateness band to show; by default it follows the item's due date. */
+  level?: LateLevel; ref?: Ref<HTMLDivElement>;
 } & HTMLAttributes<HTMLDivElement>) {
   const defs = use(CardFields);
   const chips = cardChips(item, defs);
   const shownChips = compact ? chips.slice(0, CELL_CHIPS) : chips;
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
-  const level = item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0;
+  const level = fixedLevel ?? (item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0);
   const done = item.status.category === "done" || item.status.category === "canceled";
   // The first choice chip's colour marks the card's left edge, unless
   // lateness does; badges (ADR-0105) never do.
