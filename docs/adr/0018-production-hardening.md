@@ -109,6 +109,9 @@ Risk: Keycloak-ın paylanmasını dəyişmiş oluruq (uyğunluğu yoxlamaq bizim
 - Trivy 0.76.2, release parametrləri ilə, **istisnasız**: guava `33.8.0-jre` kimi tanınır, düzəlişi olan HIGH/CRITICAL zəiflik **0**.
 - Yamaqlı image `start --optimized` ilə 2,4 s-də açılır; realm importu, OIDC discovery, parol ilə token (`email_verified` daxil), refresh token, userinfo, admin API (istifadəçi siyahısı) işləyir; səhv parol rədd edilir; loglarda heç bir exception yoxdur.
 
+**Yamaq götürüldü (2026-12-22):** Keycloak 26.8.4 guava 33.7.2 ilə gəlir (düzəlişli). Build qeyd edildiyi kimi
+sındı, yamaq Dockerfile-dan silindi və Keycloak indi öz guava-sı ilə qurulur.
+
 ## Nəticələr
 
 - Sirlər Nebula konteynerinin env-ində yoxdur; `nebula.env` ləğv edilib, sirr olmayan SMTP parametrləri `.env`-dədir.
