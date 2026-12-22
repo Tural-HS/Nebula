@@ -2,6 +2,21 @@
 # Every entry: narrowest scope (paths/purls), a reason, and an expiry. An expired entry fails the
 # gate again, which forces a fresh decision. Remove an entry as soon as upstream ships the fix.
 #
-# Empty since v0.4.111: Keycloak 26.8.2-5 (2026-12-14) ships the fixed sqlite-libs and glibc, so the
-# CVE-2026-119373/119379/119586 and CVE-2026-136270 entries were removed.
-vulnerabilities: []
+# Keycloak 26.8.4 (2026-12-21) fixes glibc CVE-2026-146838; sqlite-libs is still unfixed there.
+vulnerabilities:
+  - id: CVE-2026-154739
+    statement: >-
+      sqlite-libs 3.34.1-12.el9_9 in the Keycloak 26.8.4 base image (UBI9-micro, no package manager; the
+      fix 3.34.1-13.el9_9 is not in any Keycloak image yet, latest 26.8.4 of 2026-12-21). Only rpm uses
+      sqlite there; Keycloak (Java, PostgreSQL) never opens SQLite files and the container is read-only
+      without a shell. Remove when quay.io/keycloak/keycloak ships a rebuild with sqlite-libs >= 13.el9_9
+      (repin the digest in deploy/production/keycloak/Dockerfile). Accepted 2026-12-22.
+    expired_at: 2027-01-05
+  - id: CVE-2026-154740
+    statement: >-
+      sqlite-libs 3.34.1-12.el9_9 in the Keycloak 26.8.4 base image (UBI9-micro, no package manager; the
+      fix 3.34.1-13.el9_9 is not in any Keycloak image yet, latest 26.8.4 of 2026-12-21). Only rpm uses
+      sqlite there; Keycloak (Java, PostgreSQL) never opens SQLite files and the container is read-only
+      without a shell. Remove when quay.io/keycloak/keycloak ships a rebuild with sqlite-libs >= 13.el9_9
+      (repin the digest in deploy/production/keycloak/Dockerfile). Accepted 2026-12-22.
+    expired_at: 2027-01-05

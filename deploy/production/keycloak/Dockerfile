@@ -2,7 +2,7 @@
 # Keycloak with build-time options baked in, so the container runs `start --optimized` (no
 # re-augmentation at boot, faster start, read-only /opt/keycloak).
 # Build: docker build -t nebula-keycloak:<version> deploy/production/keycloak
-FROM quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406 AS builder
+FROM quay.io/keycloak/keycloak:26.8.4@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504 AS builder
 ENV KC_DB=postgres \
     KC_HEALTH_ENABLED=true \
     KC_METRICS_ENABLED=true \
@@ -10,7 +10,7 @@ ENV KC_DB=postgres \
 # Single node: local caches, no cluster discovery. Switch to KC_CACHE=ispn (jdbc-ping) for HA.
 
 # --- guava override (CVE-2026-102554, guava deserialization DoS; ADR-0018) -------------------
-# Keycloak 26.8.2 still bundles guava 33.6.0; the fix is in guava >= 33.7.2. We swap in 33.8.0
+# Keycloak 26.8.4 still bundles guava 33.6.0; the fix is in guava >= 33.7.2. We swap in 33.8.0
 # (same failureaccess 1.0.3) before `kc.sh build`. The jar is verified by SHA-256 here; it was
 # checked against Maven Central's SHA-1 and Guava's release PGP signature (key
 # BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE) when this pin was set.
@@ -34,7 +34,7 @@ RUN set -eu; \
 
 RUN /opt/keycloak/bin/kc.sh build
 
-FROM quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+FROM quay.io/keycloak/keycloak:26.8.4@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
 COPY --chmod=0755 nebula-entrypoint.sh /opt/keycloak/bin/nebula-entrypoint.sh
 # Nebula login theme (ADR-0036): CSS + images extending keycloak.v2. Themes are read at runtime,
