@@ -59,3 +59,10 @@ yalnız URL-də idi, cədvəlin sütunları sabit idi, cəm yox idi. Bundan əla
 | Admin cədvəl başlığını siçanla tutub başqa başlığın soluna/sağına atır; "Sütunlar" siyahısında hər sətrin ⠿ tutacağı var, 8-dən çox sütunda axtarış qutusu çıxır. ↑/↓ düymələri klaviatura üçün qalır | 40-a yaxın sütunda ↑/↓ ilə bir-bir addımlamaq yorucu idi | Kitabxana (dnd-kit): yeni asılılıq; HTML5 drag-and-drop başlıq və siyahı üçün kifayətdir |
 | Sıranı dəyişmək (sürüşdürmə, ↑/↓, "Standart sütunlar") yalnız admin üçün göstərilir; üzv sütunu göstərib-gizlədə bilər, yeni sütun sona əlavə olunur | Paylaşılan cədvəlin düzülüşünü adminlər idarə edir; ümumi görünüşü onsuz da yalnız sahibi və admin saxlaya bilər (server, `canEdit`) | Serverdə şəxsi görünüşlərin sırasını da yoxlamaq: üzvün öz görünüşü başqasına təsir etmir, mürəkkəblik dəyməz |
 | Sürüşdürmə yalnız siçanla, geniş ekranda; açar sütunu (`key`) və il nüsxələri (ADR-0083) yerindən tərpənmir; ölçü tutacağından başlayan sürüşdürmə ölçünü dəyişir | Toxunma ekranında başlıq sürüşdürməsi cədvəlin sürüşməsi ilə toqquşur | — |
+
+## Əlavə (2026-12-22): linkə təkrar klik standart görünüşü yenidən açır
+
+Standart görünüş yalnız layihə ilk dəfə açılanda tətbiq olunurdu. Layihənin içində onun linkinə yenidən basanda URL
+boşalırdı və cədvəl "Hamısı" vəziyyətinə düşürdü. İndi səhifənin öz URL dəyişiklikləri tarixçədə işarələnir
+(`history.state`). İşarəsiz boş linkə hər keçid (filtr və açıq kart olmadan) standart görünüşü yenidən tətbiq edir.
+Səhifədə "Hamısı" seçimi isə qalır.
