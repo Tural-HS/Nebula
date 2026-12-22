@@ -53,3 +53,13 @@ bu sualın cavabı olmalıdır.
 - ⌘K-nı ana səhifədə bütün workspace-lər üzrə axtarışa çevirmək (ADR-0024 workspace sərhədini dəyişir).
 - Gözləyən dəvətləri ana səhifədə göstərmək (indi yalnız email linki; dəvət e-poçt ünvanına bağlıdır, ADR-0016).
 - "Bu həftə" pəncərəsini iş günləri ilə saymaq (indi 7 təqvim günü, layihə filtri ilə eyni).
+
+## Əlavə (2026-12-22): iki tarazlı sütun
+
+Admin panelləri (ADR-0147) əlavə olunandan sonra sağ sütun uzandı, solda isə boş yer qaldı.
+
+- Sol sütun: "Diqqət tələb edir", "Son dəyişikliklər", "İzlədiyim tapşırıqlar" (enli sətirlər). Sağ sütun: "Qeydlərim", tələb
+  göstəriciləri, bildirişlər, "Tələblərim". Tək workspace-in kartı da sağdadır; bir neçə workspace varsa, kartlar əvvəlki kimi aşağıdadır.
+- Siyahıda səbəb, layihə və son tarix öz sütunlarında düzülür. Workspace adı yalnız bir neçə workspace olanda yazılır.
+- Telefonda sayğaclar və sürətli keçidlər 2×2 görünür; sayğac zolağı artıq sağa-sola sürüşmür, dördü də ekrandadır.
+- Qeydlərdən ilk 4-ü göstərilir (əvvəl 8), qalanı "Daha N qeyd göstər" ilə açılır.

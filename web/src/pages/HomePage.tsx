@@ -59,25 +59,35 @@ export function HomePage() {
   );
   else {
     const home = q.data;
+    const single = home.workspaces.length === 1;
+    // Admins see their workspaces' request metrics and newest changes, a
+    // click away from the full pages (ADR-0127, ADR-0147). Others see nothing.
+    const admin = home.workspaces.filter((w) => w.role === "admin" || w.role === "owner");
     body = (
       <>
         {!show && <PinnedLinks list={home.pinned ?? []} multi={home.workspaces.length > 1} />}
         <CounterStrip home={home} active={show} />
-        {!show && <StickyNotes />}
         {show ? (
           <FullList show={show} home={home} loading={q.isPlaceholderData} />
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <Attention home={home} />
+            {/* Lists whose rows need the width on the left, short panels on
+                the right, so neither column runs far past the other. */}
+            <div className="min-w-0 space-y-6">
+              <Attention home={home} />
+              {admin.map((w) => <ChangesPanel key={w.slug} ws={w} multi={admin.length > 1} />)}
+              <WatchingPanel home={home} />
+            </div>
             <aside className="min-w-0 space-y-6">
-              <ChangesPanels list={home.workspaces} />
+              <StickyNotes />
+              {admin.map((w) => <RequestStatsPanel key={w.slug} ws={w} multi={admin.length > 1} />)}
               <NotificationsPanel />
               <RequestsPanel />
-              <WatchingPanel home={home} />
+              {single && <WorkspaceCards list={home.workspaces} />}
             </aside>
           </div>
         )}
-        <WorkspaceCards list={home.workspaces} />
+        {(show || !single) && <WorkspaceCards list={home.workspaces} grid />}
         <ArchivedWorkspaces />
       </>
     );
@@ -123,8 +133,7 @@ function Greeting() {
 }
 
 // ---------------------------------------------------------------------------
-// Counters: KPI cards (ADR-0035); the strip scrolls sideways inside itself,
-// so a 375 px page never does.
+// Counters: KPI cards (ADR-0035), two by two on phones so all four show.
 // ---------------------------------------------------------------------------
 
 const COUNTER_TONE: Record<string, string> = {
@@ -134,13 +143,13 @@ const COUNTER_TONE: Record<string, string> = {
 
 function CounterStrip({ home, active }: { home: Home; active: HomeShow | null }) {
   return (
-    <nav aria-label={thm.counters} className="-mx-4 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:thin] md:mx-0 md:px-0">
-      <ul className="flex gap-2 md:grid md:grid-cols-4 md:gap-3">
+    <nav aria-label={thm.counters}>
+      <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {COUNTERS.map((c) => {
           const n = home.counters[c.key];
           const on = active === c.show;
           return (
-            <li key={c.key} className="min-w-[9.5rem] shrink-0 md:min-w-0">
+            <li key={c.key} className="min-w-0">
               <Link
                 to={counterHref(c.show, home.workspaces)}
                 aria-label={thm.counterLabel(thm.counter[c.key], n)}
@@ -154,7 +163,7 @@ function CounterStrip({ home, active }: { home: Home; active: HomeShow | null })
                 <span aria-hidden className={cn("text-2xl leading-8 font-semibold tracking-tight tabular-nums", n ? COUNTER_TONE[c.key] ?? "text-zinc-900 dark:text-zinc-50" : "text-zinc-500 dark:text-zinc-400")}>
                   {n}
                 </span>
-                <span aria-hidden className="text-xs whitespace-nowrap text-zinc-500 dark:text-zinc-400">{thm.counter[c.key]}</span>
+                <span aria-hidden className="text-xs text-zinc-500 dark:text-zinc-400">{thm.counter[c.key]}</span>
               </Link>
             </li>
           );
@@ -199,21 +208,21 @@ function PinnedLinks({ list, multi }: { list: HomePinned[]; multi: boolean }) {
   return (
     <nav aria-labelledby="home-pinned">
       <h2 id="home-pinned" className="sr-only">{thm.pinned}</h2>
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {list.map((p) => (
           <li key={`${p.workspace.slug}/${p.project.key}`} className="min-w-0">
             <Link
               to={`/w/${encodeURIComponent(p.workspace.slug)}/p/${encodeURIComponent(p.project.key)}`}
-              className="group flex h-full min-h-16 items-center gap-3 rounded-xl bg-white px-4 py-3 ring-1 ring-zinc-200 transition-colors hover:bg-brand-50 hover:ring-brand-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-zinc-900 dark:ring-zinc-800 dark:hover:bg-zinc-800"
+              className="group flex h-full min-h-14 items-center gap-2.5 rounded-xl bg-white px-3 py-2.5 ring-1 ring-zinc-200 transition-colors hover:bg-brand-50 hover:ring-brand-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-zinc-900 dark:ring-zinc-800 dark:hover:bg-zinc-800"
             >
               <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-xs font-semibold text-white dark:bg-brand-500 dark:text-zinc-950">
                 {p.project.key.slice(0, 3)}
               </span>
               <span className="min-w-0">
-                <span className="block truncate font-medium" title={p.project.name}>{p.project.name}</span>
+                <span className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]" title={p.project.name}>{p.project.name}</span>
                 {multi && <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{p.workspace.name}</span>}
               </span>
-              <span aria-hidden className="ml-auto text-zinc-400 transition-transform group-hover:translate-x-0.5">→</span>
+              <span aria-hidden className="ml-auto text-zinc-400 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none max-sm:hidden">→</span>
             </Link>
           </li>
         ))}
@@ -236,7 +245,7 @@ function RowDateLabel({ it }: { it: HomeItem }) {
   return <span className={cn("whitespace-nowrap tabular-nums", d.overdue && "font-medium text-red-700 dark:text-red-400")}>{thm.due(formatDate(d.date))}</span>;
 }
 
-function ItemRow({ it }: { it: HomeItem }) {
+function ItemRow({ it, multi }: { it: HomeItem; multi: boolean }) {
   const stripe = STRIPE[it.reason];
   return (
     <li className="relative">
@@ -248,13 +257,15 @@ function ItemRow({ it }: { it: HomeItem }) {
         className="flex min-w-0 flex-col gap-1 py-2.5 pr-3 pl-4 hover:bg-zinc-50 sm:flex-row sm:items-center sm:gap-3 dark:hover:bg-zinc-800/50"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 font-mono text-xs text-zinc-500 dark:text-zinc-400">{it.key}</span>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{it.title}</span>
+          <span className="shrink-0 font-mono text-xs text-zinc-500 sm:min-w-14 dark:text-zinc-400">{it.key}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" title={it.title}>{it.title}</span>
         </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500 sm:flex-nowrap sm:justify-end dark:text-zinc-400">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500 sm:flex-nowrap sm:gap-x-3 dark:text-zinc-400">
           <span className={cn("shrink-0 rounded px-1.5 py-0.5 font-medium ring-1 ring-inset", REASON_STYLE[it.reason])}>{thm.reason[it.reason]}</span>
-          <span className="min-w-0 sm:max-w-48"><Where project={it.project.name} workspace={it.workspace} /></span>
-          <RowDateLabel it={it} />
+          <span className={cn("min-w-0", multi ? "sm:w-44" : "truncate sm:w-32")} title={it.project.name}>
+            {multi ? <Where project={it.project.name} workspace={it.workspace} /> : it.project.name}
+          </span>
+          <span className="sm:min-w-36 sm:text-right"><RowDateLabel it={it} /></span>
         </span>
       </Link>
     </li>
@@ -290,7 +301,7 @@ function Attention({ home }: { home: Home }) {
         <p className={cn(listBox, "p-4 text-sm text-zinc-500 dark:text-zinc-400")}>{thm.listEmpty}</p>
       ) : (
         <ul data-testid="home-attention" className={listBox}>
-          {home.items.map((it) => <ItemRow key={`${it.workspace.slug}/${it.key}`} it={it} />)}
+          {home.items.map((it) => <ItemRow key={`${it.workspace.slug}/${it.key}`} it={it} multi={home.workspaces.length > 1} />)}
         </ul>
       )}
     </section>
@@ -312,7 +323,7 @@ function FullList({ show, home, loading }: { show: HomeShow; home: Home; loading
       ) : (
         <>
           <ul data-testid="home-list" className={listBox}>
-            {home.items.map((it) => <ItemRow key={`${it.workspace.slug}/${it.key}`} it={it} />)}
+            {home.items.map((it) => <ItemRow key={`${it.workspace.slug}/${it.key}`} it={it} multi={home.workspaces.length > 1} />)}
           </ul>
           {home.total > home.items.length && <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{thm.truncated(home.items.length, home.total)}</p>}
         </>
@@ -446,18 +457,6 @@ function NotificationsPanel() {
   );
 }
 
-/** Admins see the newest changes of their workspaces, a click away from the
- *  full "Dəyişikliklər" page (ADR-0147). Others see nothing. */
-function ChangesPanels({ list }: { list: HomeWorkspace[] }) {
-  const admin = list.filter((w) => w.role === "admin" || w.role === "owner");
-  return admin.map((w) => (
-    <div key={w.slug} className="space-y-6">
-      <RequestStatsPanel ws={w} multi={admin.length > 1} />
-      <ChangesPanel ws={w} multi={admin.length > 1} />
-    </div>
-  ));
-}
-
 /** This month's request metrics (ADR-0127) for admins: totals and the people
  *  with overdue requests or the lowest score first, linked to the full panel. */
 function RequestStatsPanel({ ws, multi }: { ws: HomeWorkspace; multi: boolean }) {
@@ -541,16 +540,19 @@ function ChangesPanel({ ws, multi }: { ws: HomeWorkspace; multi: boolean }) {
                 <Link to={itemKeyHref(ws.slug, c.item_key) ?? `/w/${encodeURIComponent(ws.slug)}/settings/changes`} className={panelLink}>
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="shrink-0 font-mono text-xs text-zinc-500 dark:text-zinc-400">{c.item_key}</span>
-                    <span className="min-w-0 flex-1 truncate">{c.item_title}</span>
+                    <span className="min-w-0 flex-1 truncate" title={c.item_title}>{c.item_title}</span>
+                    <time dateTime={c.occurred_at} title={formatDateTime(c.occurred_at)} className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">{formatRelative(c.occurred_at)}</time>
                   </span>
+                  <span className="mt-0.5 flex min-w-0 flex-col text-xs sm:flex-row sm:gap-3">
                   {first && (
-                    <span className="block truncate text-xs">
+                    <span className="min-w-0 flex-1 truncate">
                       {fieldName(first.key, byKey)}: {showValue(first, "from", byKey)} → <span className="font-medium">{showValue(first, "to", byKey)}</span>
                       {c.changes.length > 1 && <span className="text-zinc-500 dark:text-zinc-400"> {thm.moreChanges(c.changes.length - 1)}</span>}
                     </span>
                   )}
-                  <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={formatDateTime(c.occurred_at)}>
-                    {c.actor ?? (c.rule ? `${thm.system} · ${c.rule}` : thm.system)} · {formatRelative(c.occurred_at)}
+                    <span className="truncate text-zinc-500 sm:ml-auto sm:max-w-[45%] dark:text-zinc-400" title={c.actor ?? c.rule ?? undefined}>
+                      {c.actor ?? (c.rule ? `${thm.system} · ${c.rule}` : thm.system)}
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -614,7 +616,7 @@ function WatchingPanel({ home }: { home: Home }) {
                 <StatusBadge name={w.status.name} category={w.status.category} />
               </span>
               <span className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-                <Where project={w.project.name} workspace={w.workspace} />
+                {home.workspaces.length > 1 ? <Where project={w.project.name} workspace={w.workspace} /> : <span className="truncate">{w.project.name}</span>}
                 <span className="shrink-0" title={formatDateTime(w.updated_at)}>· {formatRelative(w.updated_at)}</span>
               </span>
             </Link>
@@ -629,11 +631,11 @@ function WatchingPanel({ home }: { home: Home }) {
 // Workspace cards
 // ---------------------------------------------------------------------------
 
-function WorkspaceCards({ list }: { list: HomeWorkspace[] }) {
+function WorkspaceCards({ list, grid = false }: { list: HomeWorkspace[]; grid?: boolean }) {
   return (
     <section aria-labelledby="home-workspaces">
       <SectionTitle id="home-workspaces">{t.workspaces}</SectionTitle>
-      <ul data-testid="workspace-cards" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul data-testid="workspace-cards" className={cn("grid gap-3", grid && "sm:grid-cols-2 lg:grid-cols-3")}>
         {orderCards(list).map((w) => <WorkspaceCard key={w.id} w={w} />)}
       </ul>
     </section>
