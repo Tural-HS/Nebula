@@ -7,6 +7,7 @@ import { useToast } from "../components/toast-context";
 import { Button, Dialog, FieldError, Input, Label, Select } from "../components/ui";
 import { t } from "../i18n";
 import { tv } from "../i18n-views";
+import { canShowOnCard } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { valueType } from "../lib/formula";
 import { statusGroups } from "../lib/statusNames";
@@ -365,8 +366,7 @@ export function CardFieldsPicker({ columns, fields, onChange, inline }: {
   inline?: boolean;
 }) {
   // Yes/no fields marked as card badges (ADR-0105) can be picked too.
-  const selects = [...fields.values()].filter((f) => !f.archived &&
-    (f.type === "select" || f.type === "multi_select" || (f.type === "boolean" && f.options.card_badge === true)));
+  const selects = [...fields.values()].filter(canShowOnCard);
   if (selects.length === 0) return null;
   return (
     <Popover label={tv.cardFields} inline={inline}>

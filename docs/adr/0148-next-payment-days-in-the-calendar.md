@@ -40,3 +40,9 @@ Növbəti ödəniş olduğu, məbləğ və ödənilməmiş ay kartın üstünə 
 
 Təqvimdə hər ödənilməmiş kart adın altında aylıq məbləği göstərir: hesabatın plan sahəsi. "Ödədi" işarələnmiş və ya bağlanmış
 (tamamlanmış, silinmiş) kartda məbləğ yoxdur. Bu, dövrün "ödədi" sahəsi və hesabatın plan sahəsi olan layihələrdə işləyir.
+
+## Əlavə (2026-12-22): gecikmə zolaqlarında məbləğ, tək seçimli sahələr
+
+- Gecikmə zolaqları da ödənilməmiş aylıq məbləği göstərir.
+- Yalnız bir seçimi olan siyahı sahəsi (məsələn, tək filial) təqvim kartında etiket olmur və "Kartda göstər" siyahısında yoxdur: hər
+  kartda eyni söz heç nə demir. İkinci seçim yarananda özü qayıdır. Cədvəldə sütun qalır.

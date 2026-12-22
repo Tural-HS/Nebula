@@ -21,6 +21,13 @@ describe("cardFields", () => {
   });
 });
 
+describe("canShowOnCard", () => {
+  it("leaves out a select with a single choice", () => {
+    const branch: FieldDefinition = { ...def("branch", "select"), options: { choices: [{ id: "a", label: "Main", color: null }] } };
+    expect(cardFields(["field.branch", "field.format"], new Map([["branch", branch], ["format", def("format", "select")]])).map((f) => f.key)).toEqual(["format"]);
+  });
+});
+
 describe("cardChips", () => {
   it("turns select and multi-select values into chips, skipping unknown ids", () => {
     const item = { fields: { format: "a", platforms: ["b", "zzz", "a"], empty: null } } as unknown as Item;
