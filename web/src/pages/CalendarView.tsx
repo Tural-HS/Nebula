@@ -8,7 +8,8 @@ import { createContext, use, useEffect, useMemo, useState, type CSSProperties, t
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
 import { api, path } from "../api/client";
-import { itemsQueryString, keys, useItems, type ItemFilters } from "../api/hooks";
+import { useCycle } from "../api/cycle";
+import { itemsQueryString, keys, useItems, useProjectRules, type ItemFilters, type ReportConfig } from "../api/hooks";
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { ChoiceChip } from "../components/ChoiceChip";
@@ -17,11 +18,12 @@ import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { tw } from "../i18n-workdays";
 import { LATE_CHIP, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay } from "../lib/overdue";
-import { byDay, monthDays, monthGrid, monthOf, monthTitle, overdueOn, overflow, shiftMonth, weekday, type Month } from "../lib/calendar";
+import { byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, type Month, type NextDue } from "../lib/calendar";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
+import { formatDecimal } from "../lib/views";
 import { dayLookup, type DayInfo } from "../lib/workdays";
 import { itemSaveErrorText } from "../lib/approvals";
 
@@ -123,8 +125,15 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   // been late is marked in its band colour (ADR-0057). The first page (the
   // longest overdue first) is enough for a month view. "month" is due by the
   // end of this month, earlier months included, so its late items show too.
-  const showLate = !compact && !byField && (!filters.due || filters.due === "overdue" || filters.due === "month");
-  const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate);
+  const lateFilter = !byField && (!filters.due || filters.due === "overdue" || filters.due === "month");
+  const showLate = !compact && lateFilter;
+  // A late item stays on its unpaid month's date; its payment days since
+  // then show as faded cards (ADR-0148), on phones too. Guests cannot read
+  // the cycle.
+  const cycle = useCycle(ws, project, canEdit && lateFilter);
+  const showNext = lateFilter && cycle.data?.enabled === true && cycle.data.due_day_field !== null && cycle.data.paid_field !== null;
+  const report = useProjectRules(ws, project).data?.report ?? null;
+  const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate || showNext);
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
@@ -154,6 +163,11 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const late = useMemo(
     () => (showLate ? lateDays(flattenPages(lateQ.data?.pages ?? []), grid.first, grid.last, today) : new Map<string, LateDay<Item>[]>()),
     [showLate, lateQ.data, grid.first, grid.last, today],
+  );
+
+  const next = useMemo(
+    () => (showNext ? nextDues(flattenPages(lateQ.data?.pages ?? []), cycle.data, from, to, today) : new Map<string, NextDue[]>()),
+    [showNext, lateQ.data, cycle.data, from, to, today],
   );
 
   const sensors = useSensors(
@@ -217,7 +231,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   if (range.query.isError) return <div className="flex h-full flex-col">{header}<ErrorState error={range.query.error} onRetry={() => void range.query.refetch()} /></div>;
 
   if (compact) {
-    const days = monthDays(month).filter((d) => dated.has(d));
+    const days = monthDays(month).filter((d) => dated.has(d) || next.has(d));
     return (
       <CardFields value={cardFields}>
       <div className="flex h-full flex-col">
@@ -234,6 +248,11 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                 {(dated.get(d) ?? []).map((it) => (
                   <li key={it.id}>
                     <AgendaRow item={it} members={members} onOpen={onOpen} />
+                  </li>
+                ))}
+                {(next.get(d) ?? []).map((n) => (
+                  <li key={"next:" + n.item.id} className="px-3 py-1.5">
+                    <NextCard next={n} report={report} onOpen={onOpen} className="min-h-11 text-sm" />
                   </li>
                 ))}
               </ul>
@@ -263,6 +282,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   }
 
   const dayList = dayOpen ? (dated.get(dayOpen) ?? []) : [];
+  const dayNext = dayOpen ? (next.get(dayOpen) ?? []) : [];
   const dayLate = dayOpen ? (late.get(dayOpen) ?? []) : [];
   return (
     <CardFields value={cardFields}>
@@ -293,6 +313,8 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                   info={lookup.info(d)}
                   items={dated.get(d) ?? []}
                   late={late.get(d) ?? []}
+                  next={next.get(d) ?? []}
+                  report={report}
                   members={members}
                   canEdit={canEdit}
                   onOpen={onOpen}
@@ -323,6 +345,11 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
               <button type="button" className="w-full text-left" onClick={() => { setDayOpen(null); onOpen(it.number); }}>
                 <CardBody item={it} members={members} />
               </button>
+            </li>
+          ))}
+          {dayNext.map((n) => (
+            <li key={"next:" + n.item.id}>
+              <NextCard next={n} report={report} onOpen={(num) => { setDayOpen(null); onOpen(num); }} />
             </li>
           ))}
           {dayLate.map((l) => (
@@ -363,13 +390,39 @@ function DayNote({ info }: { info: DayInfo }) {
   );
 }
 
-function DayCell({ day, inMonth, today, info, items, late, members, canEdit, onOpen, onMore }: {
-  day: string; inMonth: boolean; today: boolean; info: DayInfo; items: Item[]; late: LateDay<Item>[]; members: Map<string, Member>; canEdit: boolean;
+/** An unpaid customer's later payment day: faded and dashed, not a card to
+ *  drag, since the item itself is still on its old date. */
+function NextCard({ next, report, onOpen, className }: { next: NextDue; report: ReportConfig | null; onOpen: (n: number) => void; className?: string }) {
+  const { item } = next;
+  const amount = (key: string | undefined) => {
+    const v = key ? item.fields[key] : undefined;
+    return typeof v === "number" || (typeof v === "string" && v !== "") ? formatDecimal(v) : "";
+  };
+  const plan = amount(report?.plan_field);
+  const title = tc.nextPaymentTitle(plan, item.due_date ? formatDate(item.due_date) : "", amount(report?.remaining_field));
+  return (
+    <button
+      type="button"
+      data-testid="calendar-next"
+      title={`${item.key} ${item.title}. ${title}`}
+      onClick={() => { onOpen(item.number); }}
+      className={cn("flex w-full min-w-0 flex-col rounded-md border border-dashed border-zinc-400 px-1.5 py-1 text-left text-xs text-zinc-600 hover:border-zinc-500 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:border-zinc-600 dark:text-zinc-400 dark:hover:border-zinc-500", className)}
+    >
+      <span className="w-full truncate font-medium">{item.title}</span>
+      <span aria-hidden className="w-full truncate text-2xs">{tc.nextPayment}{plan && ` · ${plan}`}</span>
+      <span className="sr-only">{title}</span>
+    </button>
+  );
+}
+
+function DayCell({ day, inMonth, today, info, items, late, next, report, members, canEdit, onOpen, onMore }: {
+  day: string; inMonth: boolean; today: boolean; info: DayInfo; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
   onOpen: (n: number) => void; onMore: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "day:" + day, disabled: !canEdit });
   const { shown, more } = overflow(items, PER_DAY);
   const lateShown = overflow(late, PER_DAY);
+  const nextShown = overflow(next, PER_DAY);
   const note = dayNote(info);
   const label = `${tc.weekdaysLong[weekday(day)]}, ${formatDate(day)}${note ? ` (${note})` : ""}`;
   return (
@@ -404,6 +457,12 @@ function DayCell({ day, inMonth, today, info, items, late, members, canEdit, onO
       {more > 0 && (
         <button type="button" onClick={onMore} className="self-start rounded px-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-400">
           {tc.more(more)}
+        </button>
+      )}
+      {nextShown.shown.map((n) => <NextCard key={"next:" + n.item.id} next={n} report={report} onOpen={onOpen} />)}
+      {nextShown.more > 0 && (
+        <button type="button" onClick={onMore} className="self-start rounded px-1 text-2xs font-medium text-zinc-600 hover:underline dark:text-zinc-400">
+          {tc.moreNext(nextShown.more)}
         </button>
       )}
       {lateShown.shown.map((l) => (

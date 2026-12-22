@@ -68,6 +68,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Etibarnamənin başlanğıc tarixi = verildiyi gün: [ADR-0145](docs/adr/0145-poa-start-is-issue-day.md)
 - Nömrəli sənəd yalnız sondan silinir: [ADR-0146](docs/adr/0146-remove-documents-from-the-end.md)
 - "Ödədi" götürüləndə status geri qayıdır, etibarnaməni kimin verdiyi kartda görünür, admin panelində "Dəyişikliklər": [ADR-0147](docs/adr/0147-paid-untick-issuer-and-changes.md)
+- Gecikən müştərinin növbəti ödəniş günləri təqvimdə solğun kartla görünür: [ADR-0148](docs/adr/0148-next-payment-days-in-the-calendar.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

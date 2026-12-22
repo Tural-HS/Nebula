@@ -78,8 +78,8 @@ export interface SnapshotRow {
 const base = (ws: string, project: string) => path`/workspaces/${ws}/projects/${project}/cycle`;
 const cycleKey = (ws: string, project: string) => [...keys.items(ws, project), "cycle"] as const;
 
-export const useCycle = (ws: string, project: string) =>
-  useQuery({ queryKey: cycleKey(ws, project), queryFn: () => api<Cycle>("GET", base(ws, project)) });
+export const useCycle = (ws: string, project: string, enabled = true) =>
+  useQuery({ enabled, queryKey: cycleKey(ws, project), queryFn: () => api<Cycle>("GET", base(ws, project)) });
 
 export const useCloses = (ws: string, project: string) =>
   useQuery({
