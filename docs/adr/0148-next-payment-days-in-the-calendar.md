@@ -1,0 +1,22 @@
+# ADR-0148: Gecikən müştərinin növbəti ödəniş günləri təqvimdə
+
+- Status: qəbul edilib
+- Tarix: 2026-12-22
+
+## Kontekst
+
+Aylıq dövr ödənilməmiş kartı köhnə son tarixində saxlayır (ADR-0055). Noyabrı ödəməyən müştərinin kartı 25 noyabrda qalır və
+25 dekabrdakı ödəniş günü təqvimdə görünmür: işçi həmin gün ödəniş gözləndiyini bilmir.
+
+## Qərar
+
+- Təqvim gecikən və ödənilməmiş kartın son tarixindən sonrakı hər ay üçün, cari ay daxil olmaqla, ödəniş günündə solğun,
+  qırıq çərçivəli kart göstərir: ad, "Növbəti ödəniş" və aylıq məbləğ. Üstünə gələndə köhnə ayın tarixi və qalığı yazılır.
+- Gün dövrün öz qaydası ilə hesablanır: ödəniş günü sahəsi, boşdursa başlanğıc tarixi; ayın uzunluğuna görə qısaldılır.
+- Bu yalnız görüntüdür: yeni kart yaranmır, son tarix, gecikmə, risk və cəmlər dəyişmir. Solğun kart sürüklənmir, klik əsl kartı açır.
+- Gələcək aylar göstərilmir: digər müştərilər də orada yalnız ay bağlanandan sonra görünür.
+
+## Nəticələr
+
+- Telefondakı siyahıda da görünür. Qonaqlar dövr ayarlarını oxuya bilmədiyi üçün görmür.
+- Buraxılmış ayların məbləği "Qalıq" sahəsinə əlavə olunmur; bu ayrıca qərardır.

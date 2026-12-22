@@ -109,3 +109,44 @@ export function monthTitle(m: Month): string {
   const [y, mo] = m.split("-").map(Number);
   return `${tc.months[(mo ?? 1) - 1] ?? ""} ${String(y)}`;
 }
+
+/** An unpaid late item's payment day in a later month. */
+export interface NextDue {
+  item: Item;
+  day: string;
+}
+
+/**
+ * The payment days that came after the one a late item is still on
+ * (ADR-0148). The monthly cycle leaves an unpaid item on its old due date
+ * (ADR-0055), so its later days would not show in the calendar at all. One
+ * entry per month after the due date, up to today's month, on the day the
+ * cycle itself would use: the due-day field, else the start field, clamped
+ * to the month.
+ */
+export function nextDues(
+  late: readonly Item[],
+  cycle: { enabled: boolean; due_day_field: string | null; due_start_field?: string | null; paid_field: string | null } | undefined,
+  first: string,
+  last: string,
+  today: string,
+): Map<string, NextDue[]> {
+  const out = new Map<string, NextDue[]>();
+  if (!cycle?.enabled || !cycle.due_day_field || !cycle.paid_field) return out;
+  for (const item of late) {
+    if (!item.due_date || !item.overdue || item.fields[cycle.paid_field] === true) continue;
+    const dates = [cycle.due_day_field, cycle.due_start_field].map((k) => (k ? item.fields[k] : undefined));
+    const source = dates.find((v): v is string => typeof v === "string" && DAY.test(v));
+    if (!source) continue;
+    for (let m = shiftMonth(monthOf(item.due_date), 1); m <= monthOf(today) && m <= monthOf(last); m = shiftMonth(m, 1)) {
+      const end = monthDays(m).at(-1) ?? m + "-28";
+      const wanted = `${m}-${source.slice(8, 10)}`;
+      const day = wanted < end ? wanted : end;
+      if (day < first || day > last) continue;
+      const list = out.get(day);
+      if (list) list.push({ item, day });
+      else out.set(day, [{ item, day }]);
+    }
+  }
+  return out;
+}
