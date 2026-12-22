@@ -20,3 +20,8 @@ Aylıq dövr ödənilməmiş kartı köhnə son tarixində saxlayır (ADR-0055).
 
 - Telefondakı siyahıda da görünür. Qonaqlar dövr ayarlarını oxuya bilmədiyi üçün görmür.
 - Buraxılmış ayların məbləği "Qalıq" sahəsinə əlavə olunmur; bu ayrıca qərardır.
+
+## Əlavə (2026-12-22): adi kart görünüşü
+
+Solğun, qırıq çərçivəli görünüş istifadəçi qərarı ilə götürüldü: kart təqvimin digər kartları kimi görünür, altında
+"Növbəti ödəniş" və məbləğ yazılır. Davranış dəyişmir: sürüklənmir, klik əsl kartı açır.

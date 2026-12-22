@@ -49,7 +49,7 @@ describe("CalendarView", () => {
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it.each([false, true])("shows the next payment day as a faded card that opens the item (phone: %s)", async (compact) => {
+  it.each([false, true])("shows the next payment day as a card that opens the item (phone: %s)", async (compact) => {
     const onOpen = vi.fn();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
