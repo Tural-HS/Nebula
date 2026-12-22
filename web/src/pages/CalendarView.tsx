@@ -51,6 +51,22 @@ const CELL_CHIPS = 2;
 /** The select fields cards show as chips (ADR-0087). */
 const CardFields = createContext<readonly FieldDefinition[]>([]);
 
+/** The fields behind a card's payment amount (ADR-0148): the report's plan
+ *  field, and the cycle's paid field that hides it. Null: no amounts. */
+const CardAmount = createContext<{ plan: string; paid: string } | null>(null);
+
+/** A numeric field as text, "" when empty. */
+function amountOf(item: Item, key: string | undefined): string {
+  const v = key ? item.fields[key] : undefined;
+  return typeof v === "number" || (typeof v === "string" && v !== "") ? formatDecimal(v) : "";
+}
+
+/** What the customer still has to pay this month; "" once paid or closed. */
+function dueAmount(item: Item, by: { plan: string; paid: string } | null): string {
+  if (!by || item.fields[by.paid] === true || item.status.category === "done" || item.status.category === "canceled") return "";
+  return amountOf(item, by.plan);
+}
+
 /** Status category as a dot colour on the card. */
 const STATUS_DOT: Record<Item["status"]["category"], string> = {
   todo: "bg-zinc-400 dark:bg-zinc-500",
@@ -130,9 +146,12 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   // A late item stays on its unpaid month's date; its payment days since
   // then show as cards too (ADR-0148), on phones too. Guests cannot read
   // the cycle.
-  const cycle = useCycle(ws, project, canEdit && lateFilter);
+  const cycle = useCycle(ws, project, canEdit);
   const showNext = lateFilter && cycle.data?.enabled === true && cycle.data.due_day_field !== null && cycle.data.paid_field !== null;
   const report = useProjectRules(ws, project).data?.report ?? null;
+  const plan = report?.plan_field;
+  const paid = cycle.data?.paid_field;
+  const amountBy = useMemo(() => (plan && paid ? { plan, paid } : null), [plan, paid]);
   const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate || showNext);
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
@@ -233,7 +252,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   if (compact) {
     const days = monthDays(month).filter((d) => dated.has(d) || next.has(d));
     return (
-      <CardFields value={cardFields}>
+      <CardFields value={cardFields}><CardAmount value={amountBy}>
       <div className="flex h-full flex-col">
         {header}
         <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
@@ -277,7 +296,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
           )}
         </div>
       </div>
-      </CardFields>
+      </CardAmount></CardFields>
     );
   }
 
@@ -285,7 +304,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const dayNext = dayOpen ? (next.get(dayOpen) ?? []) : [];
   const dayLate = dayOpen ? (late.get(dayOpen) ?? []) : [];
   return (
-    <CardFields value={cardFields}>
+    <CardFields value={cardFields}><CardAmount value={amountBy}>
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragCancel={() => { setDrag(null); }} onDragEnd={onDragEnd}>
       <div className="flex h-full flex-col">
         {header}
@@ -369,7 +388,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
         </ul>
       </Dialog>
     </DndContext>
-    </CardFields>
+    </CardAmount></CardFields>
   );
 }
 
@@ -400,11 +419,7 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
 }) {
   const { item } = next;
   const missed = next.day < today;
-  const amount = (key: string | undefined) => {
-    const v = key ? item.fields[key] : undefined;
-    return typeof v === "number" || (typeof v === "string" && v !== "") ? formatDecimal(v) : "";
-  };
-  const about = tc.nextPaymentTitle(amount(report?.plan_field), item.due_date ? formatDate(item.due_date) : "", amount(report?.remaining_field));
+  const about = tc.nextPaymentTitle(amountOf(item, report?.plan_field), item.due_date ? formatDate(item.due_date) : "", amountOf(item, report?.remaining_field));
   const title = `${item.key} ${item.title}. ${about}`;
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
   return (
@@ -522,6 +537,7 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id, data: { item }, disabled: !canEdit });
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
+  const amount = dueAmount(item, use(CardAmount));
   return (
     <CardBody
       ref={setNodeRef}
@@ -531,7 +547,7 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
       members={members}
       compact={compact}
       aria-roledescription={canEdit ? tc.dragHint : undefined}
-      aria-label={[`${item.key} ${item.title}`, item.status.name, ...chips].join(", ")}
+      aria-label={[`${item.key} ${item.title}`, item.status.name, ...(amount ? [amount] : []), ...chips].join(", ")}
       onClick={() => { onOpen(item.number); }}
       onKeyDown={(e) => {
         // Space and Enter are taken by the keyboard sensor while dragging.
@@ -550,6 +566,7 @@ function CardBody({ item, members, compact = false, level: fixedLevel, className
 } & HTMLAttributes<HTMLDivElement>) {
   const defs = use(CardFields);
   const chips = cardChips(item, defs);
+  const amount = dueAmount(item, use(CardAmount));
   const shownChips = compact ? chips.slice(0, CELL_CHIPS) : chips;
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
   const level = fixedLevel ?? (item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0);
@@ -584,6 +601,7 @@ function CardBody({ item, members, compact = false, level: fixedLevel, className
         {item.overdue && <span className="sr-only">{t.overdue}</span>}
         {name && !compact && <Avatar name={name} />}
       </span>
+      {amount && <span data-testid="calendar-amount" className={cn("truncate text-2xs tabular-nums", !level && "text-zinc-600 dark:text-zinc-400")}>{amount}</span>}
       {shownChips.length > 0 && (
         <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="calendar-chips">
           {shownChips.map((c) => (c.badge

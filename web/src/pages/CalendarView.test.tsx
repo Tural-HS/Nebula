@@ -60,7 +60,7 @@ describe("CalendarView", () => {
     const card = await screen.findByTestId("calendar-next");
     if (!compact) expect(card.closest("[data-day]")?.getAttribute("data-day")).toBe("2031-12-25");
     // Looks like any other card; what it stands for is in the tooltip.
-    expect(card.textContent).not.toMatch(/1.?315/);
+    expect(card.textContent).toMatch(/1.?315/);
     const title = card.closest("button")?.title ?? "";
     expect(title).toMatch(/1.?315/);
     expect(title).toContain("665");
@@ -78,5 +78,29 @@ describe("CalendarView", () => {
     const card = await screen.findByTestId("calendar-next");
     expect(card.getAttribute("data-overdue")).toBe(overdue);
     expect(card.className.includes("text-red-700")).toBe(overdue !== null);
+  });
+
+  it("shows the amount on every unpaid card and not on paid or closed ones", async () => {
+    const pay = { pay_day: "2031-01-24", monthly: 420 };
+    const due = [
+      { ...item("2031-12-24", pay, 2), overdue: false },
+      { ...item("2031-12-24", { ...pay, paid: true }, 3), overdue: false },
+      { ...item("2031-12-24", pay, 4), overdue: false, status: { id: "d", name: "Done", category: "done" } },
+    ];
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      const body = url.includes("/cycle") ? cycle
+        : url.includes("/rules") ? { report: { plan_field: "monthly", remaining_field: "balance" } }
+        : url.includes("/items") ? { items: url.includes("due_from") ? due : [], next_cursor: null }
+        : {};
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today="2031-12-22" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("calendar-amount");
+    const cards = screen.getAllByTestId("calendar-item");
+    expect(cards.map((c) => c.textContent.includes("420"))).toEqual([true, false, false]);
   });
 });

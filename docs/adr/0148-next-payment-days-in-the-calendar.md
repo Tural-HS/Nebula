@@ -35,3 +35,8 @@ yoxdur: bu müştəri artıq ikinci ayı gecikdirir. "Ödədi" işarələnəndə
 
 "Növbəti ödəniş · məbləğ" sətri götürüldü, istifadəçi qərarı ilə: kart digər kartların eynisidir (ad, status nöqtəsi, etiketlər).
 Növbəti ödəniş olduğu, məbləğ və ödənilməmiş ay kartın üstünə gələndə yazılır və ekran oxuyucusuna verilir.
+
+## Əlavə (2026-12-22): məbləğ bütün ödənilməmiş kartlarda
+
+Təqvimdə hər ödənilməmiş kart adın altında aylıq məbləği göstərir: hesabatın plan sahəsi. "Ödədi" işarələnmiş və ya bağlanmış
+(tamamlanmış, silinmiş) kartda məbləğ yoxdur. Bu, dövrün "ödədi" sahəsi və hesabatın plan sahəsi olan layihələrdə işləyir.
