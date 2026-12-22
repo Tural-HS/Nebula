@@ -14,7 +14,6 @@ export const tc = {
   months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
   more: (n: number) => `+${String(n)} more`,
   moreLate: (n: number) => `+${String(n)} overdue`,
-  nextPayment: "Next payment",
   nextPaymentTitle: (amount: string, since: string, debt: string) => `Next payment${amount && `: ${amount}`}. The ${since} payment is still open${debt && ` (${debt} left)`}.`,
   moreNext: (n: number) => `+${String(n)} next payments`,
   dayItems: (day: string, n: number) => `${day}: ${items(n)}`,

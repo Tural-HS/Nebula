@@ -9,7 +9,6 @@ export const tc = {
   months: ["Yanvar", "Fevral", "Mart", "Aprel", "May", "İyun", "İyul", "Avqust", "Sentyabr", "Oktyabr", "Noyabr", "Dekabr"],
   more: (n: number) => `+${String(n)} daha`,
   moreLate: (n: number) => `+${String(n)} gecikən`,
-  nextPayment: "Növbəti ödəniş",
   nextPaymentTitle: (amount: string, since: string, debt: string) => `Növbəti ödəniş${amount && `: ${amount}`}. ${since} ödənişi hələ bağlanmayıb${debt && ` (qalıq ${debt})`}.`,
   moreNext: (n: number) => `+${String(n)} növbəti ödəniş`,
   dayItems: (day: string, n: number) => `${day}: ${String(n)} tapşırıq`,
