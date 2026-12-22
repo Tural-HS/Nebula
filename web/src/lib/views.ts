@@ -299,3 +299,26 @@ export function formatFieldValue(def: FieldDefinition | undefined, v: FieldValue
       return Array.isArray(v) ? v.join(", ") : String(v);
   }
 }
+
+/**
+ * What a link without page state shows: its saved view, or the project's
+ * default view (ADR-0014). The page writes that state into the URL only after
+ * its first render, so it is worked out here for the render itself: the
+ * plain "all items" table never appears for a moment. null: the views are
+ * still loading and it is not known yet.
+ */
+export function openingParams(
+  raw: URLSearchParams,
+  o: { inPage: boolean; loading: boolean; views: readonly SavedView[] | undefined; defaultViewId: string | null | undefined },
+): URLSearchParams | null {
+  if (hasState(raw)) return raw;
+  const saved = raw.get("saved");
+  // The page's own bare URL is "all items"; one with an open item is left to the page.
+  if (!saved && (o.inPage || raw.has("item"))) return raw;
+  if (o.loading) return null;
+  const v = o.views?.find((x) => x.id === (saved ?? o.defaultViewId));
+  if (!v) return raw;
+  const next = writeState(stateFromView(v), raw);
+  next.set("saved", v.id);
+  return next;
+}

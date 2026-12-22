@@ -65,6 +65,7 @@ test("a second click on the project's link opens its default view again", async 
   expect(res.status()).toBe(201);
   const view = (await res.json()) as { id: string };
   expect((await alice.patch(`workspaces/${seed.ws}/projects/POL`, { data: { default_view_id: view.id } })).ok()).toBe(true);
+  expect((await alice.post(`workspaces/${seed.ws}/projects/POL/items`, { data: { title: "Sınaq polisi" } })).status()).toBe(201);
   await alice.dispose();
 
   await page.goto(`/w/${seed.ws}/p/POL`);
@@ -79,4 +80,20 @@ test("a second click on the project's link opens its default view again", async 
   await strip.getByRole("link", { name: "POL — Polislər" }).click();
   await expect(page).toHaveURL(new RegExp(`saved=${view.id}`));
   await expect(picker).toHaveValue(view.id);
+
+  // And the plain table never shows on the way, not even for one render.
+  const assignee = page.getByRole("columnheader", { name: /İcraçı/ });
+  await expect(page.getByRole("columnheader", { name: /Status/ })).toBeVisible();
+  await expect(assignee).toHaveCount(0);
+  await page.evaluate(() => {
+    const seen = window as unknown as { plainTable?: boolean };
+    seen.plainTable = false;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll("th, [role=columnheader]")].some((h) => h.textContent.includes("İcraçı"))) seen.plainTable = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await strip.getByRole("link", { name: "POL — Polislər" }).click();
+  await expect(page).toHaveURL(new RegExp(`saved=${view.id}`));
+  await expect(page.getByRole("columnheader", { name: /Status/ })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { plainTable?: boolean }).plainTable)).toBe(false);
 });

@@ -36,7 +36,7 @@ import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
 import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
 import { tf } from "../i18n-formulas";
-import { emptyState, filtersOf, hasState, placeColumn, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
+import { emptyState, filtersOf, hasState, openingParams, placeColumn, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
 import { AddRow } from "../components/AddRow";
 import { CreateItemDialog } from "./CreateItemDialog";
 import { NewLetterButton } from "../components/NewLetter";
@@ -81,12 +81,25 @@ const isInPage = (st: unknown) => typeof st === "object" && st !== null && "item
 export function ItemsPage() {
   const density = useDensity();
   const { ws = "", project = "" } = useParams();
-  const [params, setRawParams] = useSearchParams();
+  const [urlParams, setRawParams] = useSearchParams();
   // Every URL change this page makes is marked as its own, so a later click
   // on a bare link to the project (the related-projects strip, the
   // breadcrumb) is told apart from choosing "all items" here.
   const setParams = useCallback<SetURLSearchParams>((next, opts) => { setRawParams(next, { ...opts, state: IN_PAGE }); }, [setRawParams]);
   const location = useLocation();
+  const projects = useProjects(ws);
+  const views = useViews(ws, project);
+  const projectData = projects.data?.find((p) => p.key === project);
+  // A link without state shows its view from the first render; the effects
+  // below then write the same state into the URL.
+  const opening = useMemo(() => openingParams(urlParams, {
+    inPage: isInPage(location.state),
+    loading: projects.isPending || views.isPending,
+    views: views.data,
+    defaultViewId: projectData?.default_view_id,
+  }), [urlParams, location.state, projects.isPending, views.isPending, views.data, projectData?.default_view_id]);
+  const settling = opening === null;
+  const params = opening ?? urlParams;
   // Filters, columns, sort and grouping live in the URL (lib/views), so any
   // state is a shareable link; ?saved=<id> names the saved view it came from.
   const state = useMemo(() => readState(params), [params]);
@@ -108,18 +121,15 @@ export function ItemsPage() {
   const toast = useToast();
 
   const workspace = useWorkspace(ws);
-  const projects = useProjects(ws);
   const members = useMembers(ws);
   const fieldDefs = useFields(ws);
   const types = useItemTypes(ws);
   const createItem = useCreateItem(ws, project);
-  const views = useViews(ws, project);
   const filters = useMemo(() => filtersOf(state, q), [state, q]);
-  const items = useItems(ws, project, filters, view === "table");
+  const items = useItems(ws, project, filters, view === "table" && !settling);
   const canEdit = roleAtLeast(workspace.data?.role, "member");
   const isAdmin = roleAtLeast(workspace.data?.role, "admin");
   const canImport = isAdmin;
-  const projectData = projects.data?.find((p) => p.key === project);
   const projectName = projectData?.name ?? project;
   const setDefaultView = useSetDefaultView(ws, project);
 
@@ -246,17 +256,18 @@ export function ItemsPage() {
 
   // A bare ?saved=<id> link (bookmark, shared URL) applies the view's state;
   // a view that is gone or not shared with this user is dropped with a note.
+  const urlSaved = urlParams.get("saved");
   useEffect(() => {
-    if (!savedId || !views.data) return;
-    const v = views.data.find((x) => x.id === savedId);
+    if (!urlSaved || !views.data) return;
+    const v = views.data.find((x) => x.id === urlSaved);
     if (!v) {
       toast("error", tv.viewMissing);
       setParam("saved", null);
-    } else if (!hasState(params)) {
+    } else if (!hasState(urlParams)) {
       applyState(stateFromView(v));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run when the view list or the selected view changes
-  }, [savedId, views.data]);
+  }, [urlSaved, views.data]);
 
   // Opening the project from a bare link applies its default view
   // (ADR-0014 addendum): on the first visit, and again on each later click
@@ -266,11 +277,13 @@ export function ItemsPage() {
   useEffect(() => {
     if (!projects.data || !views.data) return;
     const tried = defaultTried.current;
-    if (tried?.project === project && tried.key === location.key) return;
+    // An outside link is always settled, as openingParams shows it.
+    const bareLink = !isInPage(location.state) && !urlParams.has("item");
+    if (!bareLink && tried?.project === project && tried.key === location.key) return;
     defaultTried.current = { project, key: location.key };
     const again = tried?.project === project;
-    if (again && (isInPage(location.state) || params.has("item"))) return;
-    if (savedId || hasState(params)) return;
+    if (again && !bareLink) return;
+    if (urlSaved || hasState(urlParams)) return;
     const v = views.data.find((x) => x.id === projectData?.default_view_id);
     if (v) {
       setParams((prev) => {
@@ -783,7 +796,9 @@ export function ItemsPage() {
         )}
         {/* From lg the item panel sits beside the list (ADR-0035): reserve its width. */}
         <div className={cn("min-h-0 flex-1", openItem !== null && "lg:pr-(--drawer-w)")}>
-          {view === "calendar" ? (
+          {settling ? (
+            <Spinner />
+          ) : view === "calendar" ? (
             <Suspense fallback={<Spinner />}>
               <CalendarView
                 ws={ws}
