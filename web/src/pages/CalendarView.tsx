@@ -128,7 +128,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const lateFilter = !byField && (!filters.due || filters.due === "overdue" || filters.due === "month");
   const showLate = !compact && lateFilter;
   // A late item stays on its unpaid month's date; its payment days since
-  // then show as faded cards (ADR-0148), on phones too. Guests cannot read
+  // then show as cards too (ADR-0148), on phones too. Guests cannot read
   // the cycle.
   const cycle = useCycle(ws, project, canEdit && lateFilter);
   const showNext = lateFilter && cycle.data?.enabled === true && cycle.data.due_day_field !== null && cycle.data.paid_field !== null;
@@ -390,8 +390,8 @@ function DayNote({ info }: { info: DayInfo }) {
   );
 }
 
-/** An unpaid customer's later payment day: faded and dashed, not a card to
- *  drag, since the item itself is still on its old date. */
+/** An unpaid customer's later payment day. It looks like any other card but
+ *  is not one to drag, since the item itself is still on its old date. */
 function NextCard({ next, report, onOpen, className }: { next: NextDue; report: ReportConfig | null; onOpen: (n: number) => void; className?: string }) {
   const { item } = next;
   const amount = (key: string | undefined) => {
@@ -406,10 +406,13 @@ function NextCard({ next, report, onOpen, className }: { next: NextDue; report: 
       data-testid="calendar-next"
       title={`${item.key} ${item.title}. ${title}`}
       onClick={() => { onOpen(item.number); }}
-      className={cn("flex w-full min-w-0 flex-col rounded-md border border-dashed border-zinc-400 px-1.5 py-1 text-left text-xs text-zinc-600 hover:border-zinc-500 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:border-zinc-600 dark:text-zinc-400 dark:hover:border-zinc-500", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-1 rounded-md bg-white px-1.5 py-1 text-left text-xs shadow-xs ring-1 ring-zinc-200 transition-shadow hover:shadow-sm hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700", className)}
     >
-      <span className="w-full truncate font-medium">{item.title}</span>
-      <span aria-hidden className="w-full truncate text-2xs">{tc.nextPayment}{plan && ` · ${plan}`}</span>
+      <span className="flex w-full min-w-0 items-center gap-1.5">
+        <span aria-hidden title={item.status.name} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[item.status.category])} />
+        <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+      </span>
+      <span aria-hidden className="w-full truncate text-2xs text-zinc-500 dark:text-zinc-400">{tc.nextPayment}{plan && ` · ${plan}`}</span>
       <span className="sr-only">{title}</span>
     </button>
   );
