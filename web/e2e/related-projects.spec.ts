@@ -56,3 +56,27 @@ test("phones show the keys only, on one line", async ({ page }) => {
   const box = await strip.boundingBox();
   expect(box?.height ?? 0).toBeLessThan(48);
 });
+
+test("a second click on the project's link opens its default view again", async ({ page }) => {
+  const alice = await apiAs("alice");
+  const res = await alice.post(`workspaces/${seed.ws}/projects/POL/views`, {
+    data: { name: "Polis standart", kind: "table", shared: true, config: { filters: {}, columns: ["key", "title", "status"] } },
+  });
+  expect(res.status()).toBe(201);
+  const view = (await res.json()) as { id: string };
+  expect((await alice.patch(`workspaces/${seed.ws}/projects/POL`, { data: { default_view_id: view.id } })).ok()).toBe(true);
+  await alice.dispose();
+
+  await page.goto(`/w/${seed.ws}/p/POL`);
+  const picker = page.getByLabel("Görünüş", { exact: true });
+  await expect(page).toHaveURL(new RegExp(`saved=${view.id}`));
+  // Choosing "all items" on the page is kept.
+  await picker.selectOption("");
+  await expect(page).not.toHaveURL(/saved=/);
+  await expect(picker).toHaveValue("");
+  // A click on the project's own link in the strip brings the default view back.
+  const strip = page.getByRole("navigation", { name: "Əlaqəli layihələr" });
+  await strip.getByRole("link", { name: "POL — Polislər" }).click();
+  await expect(page).toHaveURL(new RegExp(`saved=${view.id}`));
+  await expect(picker).toHaveValue(view.id);
+});

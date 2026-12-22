@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams, type SetURLSearchParams } from "react-router";
 
 import { MAX_BULK, useOptimisticUpdate } from "../api/bulk";
 import { ApiError } from "../api/client";
@@ -74,10 +74,19 @@ function clearFilters(): Partial<PageState> {
   return { assignee: "", due: "", approval: "", blocked: false, sla: "", status: [], fields: {}, state: "" };
 }
 
+/** History state of the URL changes the items page makes itself. */
+const IN_PAGE = { itemsPage: true } as const;
+const isInPage = (st: unknown) => typeof st === "object" && st !== null && "itemsPage" in st;
+
 export function ItemsPage() {
   const density = useDensity();
   const { ws = "", project = "" } = useParams();
-  const [params, setParams] = useSearchParams();
+  const [params, setRawParams] = useSearchParams();
+  // Every URL change this page makes is marked as its own, so a later click
+  // on a bare link to the project (the related-projects strip, the
+  // breadcrumb) is told apart from choosing "all items" here.
+  const setParams = useCallback<SetURLSearchParams>((next, opts) => { setRawParams(next, { ...opts, state: IN_PAGE }); }, [setRawParams]);
+  const location = useLocation();
   // Filters, columns, sort and grouping live in the URL (lib/views), so any
   // state is a shareable link; ?saved=<id> names the saved view it came from.
   const state = useMemo(() => readState(params), [params]);
@@ -249,12 +258,18 @@ export function ItemsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run when the view list or the selected view changes
   }, [savedId, views.data]);
 
-  // Opening the project from a bare link applies its default view once
-  // (ADR-0014 addendum); choosing "all items" afterwards is respected.
-  const defaultTried = useRef<string | null>(null); // the project it was tried for
+  // Opening the project from a bare link applies its default view
+  // (ADR-0014 addendum): on the first visit, and again on each later click
+  // on a bare link to it (no filters, no open item). Choosing "all items" on
+  // the page is respected: the page's own URL changes are marked IN_PAGE.
+  const defaultTried = useRef<{ project: string; key: string } | null>(null);
   useEffect(() => {
-    if (defaultTried.current === project || !projects.data || !views.data) return;
-    defaultTried.current = project;
+    if (!projects.data || !views.data) return;
+    const tried = defaultTried.current;
+    if (tried?.project === project && tried.key === location.key) return;
+    defaultTried.current = { project, key: location.key };
+    const again = tried?.project === project;
+    if (again && (isInPage(location.state) || params.has("item"))) return;
     if (savedId || hasState(params)) return;
     const v = views.data.find((x) => x.id === projectData?.default_view_id);
     if (v) {
@@ -264,8 +279,8 @@ export function ItemsPage() {
         return next;
       }, { replace: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per project, when it and its views have loaded
-  }, [project, projects.data, views.data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per project and per navigation, once its views have loaded
+  }, [project, location.key, projects.data, views.data]);
 
   const memberById = useMemo(() => new Map((members.data ?? []).map((m) => [m.user_id, m])), [members.data]);
   const all = useMemo(() => flattenPages(items.data?.pages ?? []), [items.data]);
