@@ -66,3 +66,6 @@ Standart görünüş yalnız layihə ilk dəfə açılanda tətbiq olunurdu. Lay
 boşalırdı və cədvəl "Hamısı" vəziyyətinə düşürdü. İndi səhifənin öz URL dəyişiklikləri tarixçədə işarələnir
 (`history.state`). İşarəsiz boş linkə hər keçid (filtr və açıq kart olmadan) standart görünüşü yenidən tətbiq edir.
 Səhifədə "Hamısı" seçimi isə qalır.
+
+Görünüş URL-ə yalnız ilk çəkilişdən sonra yazıldığı üçün "Hamısı" cədvəli bir anlıq görünürdü. İndi boş linkin göstərəcəyi
+vəziyyət çəkiliş zamanı hesablanır (`openingParams`); görünüşlər hələ yüklənirsə, cədvəl əvəzinə yüklənmə işarəsi görünür.

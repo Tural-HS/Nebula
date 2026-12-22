@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition, Member } from "../api/types";
-import {
+import { openingParams,
   DEFAULT_COLUMNS,
   emptyState,
   filtersOf,
@@ -200,5 +200,30 @@ describe("calendar mode", () => {
     expect(readState(new URLSearchParams("date=smm_publish_date")).date).toBe(""); // a table has no date field
     expect(readState(new URLSearchParams("view=calendar&date=Bad-Key")).date).toBe("");
     expect(viewFromState({ ...s, mode: "table" }).config.date_field).toBeUndefined();
+  });
+});
+
+describe("openingParams", () => {
+  const view = { id: "v1", kind: "table", config: { filters: {}, columns: ["key", "title"] } } as unknown as Parameters<typeof openingParams>[1]["views"] extends readonly (infer V)[] | undefined ? V : never;
+  const o = { inPage: false, loading: false, views: [view], defaultViewId: "v1" };
+  const get = (q: string, patch: Partial<typeof o> = {}) => openingParams(new URLSearchParams(q), { ...o, ...patch });
+
+  it("shows the default view for a bare outside link", () => {
+    expect(get("")?.get("saved")).toBe("v1");
+    expect(get("")?.get("cols")).toBe("key,title");
+  });
+  it("shows the named view for a bare saved link", () => {
+    expect(get("saved=v1", { defaultViewId: "other" })?.get("cols")).toBe("key,title");
+  });
+  it("waits for the views instead of showing all items", () => {
+    expect(get("", { loading: true })).toBeNull();
+  });
+  it("keeps all items chosen on the page, given state and an open item", () => {
+    expect(get("", { inPage: true, loading: true })?.toString()).toBe("");
+    expect(get("sort=title", { loading: true })?.toString()).toBe("sort=title");
+    expect(get("item=5")?.toString()).toBe("item=5");
+  });
+  it("shows all items when the project has no default view", () => {
+    expect(openingParams(new URLSearchParams(), { ...o, defaultViewId: null })?.toString()).toBe("");
   });
 });
