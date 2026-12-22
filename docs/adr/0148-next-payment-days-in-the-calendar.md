@@ -25,3 +25,8 @@ Aylıq dövr ödənilməmiş kartı köhnə son tarixində saxlayır (ADR-0055).
 
 Solğun, qırıq çərçivəli görünüş istifadəçi qərarı ilə götürüldü: kart təqvimin digər kartları kimi görünür, altında
 "Növbəti ödəniş" və məbləğ yazılır. Davranış dəyişmir: sürüklənmir, klik əsl kartı açır.
+
+## Əlavə (2026-12-22): günü keçəndə qırmızı
+
+Növbəti ödəniş günü keçib ödəniş işarələnməyibsə, kart qırmızı olur; ödəniş günündə hələ adi qalır. Rəng pilləsi (sarı, narıncı)
+yoxdur: bu müştəri artıq ikinci ayı gecikdirir. "Ödədi" işarələnəndə kart itir.

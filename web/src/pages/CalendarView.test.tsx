@@ -64,4 +64,16 @@ describe("CalendarView", () => {
     fireEvent.click(card);
     expect(onOpen).toHaveBeenCalledWith(1);
   });
+
+  it.each([["2031-12-25", null], ["2031-12-26", "true"]])("turns red only once the day has passed unpaid (today: %s)", async (today, overdue) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today={today} onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const card = await screen.findByTestId("calendar-next");
+    expect(card.getAttribute("data-overdue")).toBe(overdue);
+    expect(card.className.includes("text-red-700")).toBe(overdue !== null);
+  });
 });

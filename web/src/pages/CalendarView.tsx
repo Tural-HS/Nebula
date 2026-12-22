@@ -252,7 +252,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                 ))}
                 {(next.get(d) ?? []).map((n) => (
                   <li key={"next:" + n.item.id} className="px-3 py-1.5">
-                    <NextCard next={n} report={report} onOpen={onOpen} className="min-h-11 text-sm" />
+                    <NextCard today={today} next={n} report={report} onOpen={onOpen} className="min-h-11 text-sm" />
                   </li>
                 ))}
               </ul>
@@ -314,6 +314,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                   items={dated.get(d) ?? []}
                   late={late.get(d) ?? []}
                   next={next.get(d) ?? []}
+                  todayDate={today}
                   report={report}
                   members={members}
                   canEdit={canEdit}
@@ -349,7 +350,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
           ))}
           {dayNext.map((n) => (
             <li key={"next:" + n.item.id}>
-              <NextCard next={n} report={report} onOpen={(num) => { setDayOpen(null); onOpen(num); }} />
+              <NextCard today={today} next={n} report={report} onOpen={(num) => { setDayOpen(null); onOpen(num); }} />
             </li>
           ))}
           {dayLate.map((l) => (
@@ -391,9 +392,11 @@ function DayNote({ info }: { info: DayInfo }) {
 }
 
 /** An unpaid customer's later payment day. It looks like any other card but
- *  is not one to drag, since the item itself is still on its old date. */
-function NextCard({ next, report, onOpen, className }: { next: NextDue; report: ReportConfig | null; onOpen: (n: number) => void; className?: string }) {
+ *  is not one to drag, since the item itself is still on its old date. Once
+ *  the day has passed unpaid it is red: a second month is now owed. */
+function NextCard({ next, today, report, onOpen, className }: { next: NextDue; today: string; report: ReportConfig | null; onOpen: (n: number) => void; className?: string }) {
   const { item } = next;
+  const missed = next.day < today;
   const amount = (key: string | undefined) => {
     const v = key ? item.fields[key] : undefined;
     return typeof v === "number" || (typeof v === "string" && v !== "") ? formatDecimal(v) : "";
@@ -404,22 +407,23 @@ function NextCard({ next, report, onOpen, className }: { next: NextDue; report: 
     <button
       type="button"
       data-testid="calendar-next"
+      data-overdue={missed || undefined}
       title={`${item.key} ${item.title}. ${title}`}
       onClick={() => { onOpen(item.number); }}
-      className={cn("flex w-full min-w-0 flex-col gap-1 rounded-md bg-white px-1.5 py-1 text-left text-xs shadow-xs ring-1 ring-zinc-200 transition-shadow hover:shadow-sm hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-1 rounded-md bg-white px-1.5 py-1 text-left text-xs shadow-xs ring-1 ring-zinc-200 transition-shadow hover:shadow-sm hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700", missed && LATE_EDGE[3], missed && "text-red-700 ring-red-300 dark:text-red-400 dark:ring-red-800", className)}
     >
       <span className="flex w-full min-w-0 items-center gap-1.5">
         <span aria-hidden title={item.status.name} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[item.status.category])} />
         <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
       </span>
-      <span aria-hidden className="w-full truncate text-2xs text-zinc-500 dark:text-zinc-400">{tc.nextPayment}{plan && ` · ${plan}`}</span>
-      <span className="sr-only">{title}</span>
+      <span aria-hidden className={cn("w-full truncate text-2xs", !missed && "text-zinc-500 dark:text-zinc-400")}>{tc.nextPayment}{plan && ` · ${plan}`}</span>
+      <span className="sr-only">{title}{missed && ` ${t.overdue}`}</span>
     </button>
   );
 }
 
-function DayCell({ day, inMonth, today, info, items, late, next, report, members, canEdit, onOpen, onMore }: {
-  day: string; inMonth: boolean; today: boolean; info: DayInfo; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
+function DayCell({ day, inMonth, today, info, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
+  day: string; inMonth: boolean; today: boolean; info: DayInfo; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
   onOpen: (n: number) => void; onMore: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "day:" + day, disabled: !canEdit });
@@ -462,7 +466,7 @@ function DayCell({ day, inMonth, today, info, items, late, next, report, members
           {tc.more(more)}
         </button>
       )}
-      {nextShown.shown.map((n) => <NextCard key={"next:" + n.item.id} next={n} report={report} onOpen={onOpen} />)}
+      {nextShown.shown.map((n) => <NextCard today={todayDate} key={"next:" + n.item.id} next={n} report={report} onOpen={onOpen} />)}
       {nextShown.more > 0 && (
         <button type="button" onClick={onMore} className="self-start rounded px-1 text-2xs font-medium text-zinc-600 hover:underline dark:text-zinc-400">
           {tc.moreNext(nextShown.more)}
