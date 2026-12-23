@@ -17,7 +17,7 @@ import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { tw } from "../i18n-workdays";
-import { LATE_CHIP, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
+import { itemLateLevel, LATE_CHIP, LATE_DOT, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
 import { byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, type Month, type NextDue } from "../lib/calendar";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
@@ -419,8 +419,9 @@ function DayNote({ info }: { info: DayInfo }) {
 
 /** An unpaid customer's later payment day: the same card as any other, but
  *  not one to drag, since the item itself is still on its old date. Once the
- *  day has passed unpaid it is red: a second month is now owed. What it
- *  stands for is in the tooltip and the accessible name. */
+ *  day has passed unpaid it is red: a second month is now owed. Until then
+ *  only its dot says how late the customer already is. What it stands for is
+ *  in the tooltip and the accessible name. */
 function NextCard({ next, today, report, members, onOpen, compact = false, className }: {
   next: NextDue; today: string; report: ReportConfig | null; members: Map<string, Member>; onOpen: (n: number) => void; compact?: boolean; className?: string;
 }) {
@@ -437,7 +438,7 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
       onClick={() => { onOpen(item.number); }}
       className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
     >
-      <CardBody data-testid="calendar-next" item={{ ...item, overdue: missed }} level={missed ? 3 : 0} members={members} compact={compact} className={className} />
+      <CardBody data-testid="calendar-next" item={{ ...item, overdue: missed }} level={missed ? 3 : 0} dot={missed ? 3 : itemLateLevel(item, today)} members={members} compact={compact} className={className} />
     </button>
   );
 }
@@ -569,10 +570,12 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
   );
 }
 
-function CardBody({ item, members, compact = false, level: fixedLevel, className, style, ref, ...rest }: {
+function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixedDot, className, style, ref, ...rest }: {
   item: Item; members: Map<string, Member>; compact?: boolean;
   /** Lateness band to show; by default it follows the item's due date. */
-  level?: LateLevel; ref?: Ref<HTMLDivElement>;
+  level?: LateLevel;
+  /** Lateness band of the dot; by default the card's own. */
+  dot?: LateLevel; ref?: Ref<HTMLDivElement>;
 } & HTMLAttributes<HTMLDivElement>) {
   const defs = use(CardFields);
   const chips = cardChips(item, defs);
@@ -580,6 +583,7 @@ function CardBody({ item, members, compact = false, level: fixedLevel, className
   const shownChips = compact ? chips.slice(0, CELL_CHIPS) : chips;
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
   const level = fixedLevel ?? (item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0);
+  const dot = fixedDot ?? level;
   const done = item.status.category === "done" || item.status.category === "canceled";
   // The first choice chip's colour marks the card's left edge, unless
   // lateness does; badges (ADR-0105) never do.
@@ -604,7 +608,8 @@ function CardBody({ item, members, compact = false, level: fixedLevel, className
       )}
     >
       <span className="flex min-w-0 items-center gap-1.5">
-        <span aria-hidden title={item.status.name} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[item.status.category])} />
+        {/* The status colour, or how late the item is (ADR-0057 bands). */}
+        <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
         {!compact && <span className="shrink-0 font-mono text-2xs text-zinc-500 dark:text-zinc-400">{item.key}</span>}
         <span className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-500 line-through dark:text-zinc-400")}>{item.title}</span>
         <span className="sr-only">{item.status.name}</span>

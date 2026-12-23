@@ -46,3 +46,9 @@ Təqvimdə hər ödənilməmiş kart adın altında aylıq məbləği göstərir
 - Gecikmə zolaqları da ödənilməmiş aylıq məbləği göstərir.
 - Yalnız bir seçimi olan siyahı sahəsi (məsələn, tək filial) təqvim kartında etiket olmur və "Kartda göstər" siyahısında yoxdur: hər
   kartda eyni söz heç nə demir. İkinci seçim yarananda özü qayıdır. Cədvəldə sütun qalır.
+
+## Əlavə (2026-12-23): nöqtə gecikməni göstərir
+
+Kartın adından əvvəlki nöqtə statusun rəngidir. İstifadəçi istəyi ilə gecikən kartda nöqtə gecikmənin rəngini alır (ADR-0057
+pillələri): 1–15 gün sarı, 16–30 gün narıncı, 31 gün və daha çox qırmızı. Növbəti ödəniş kartında da belədir: kartın özü ödəniş gününədək
+adi qalır, nöqtə isə müştərinin ödənilməmiş ən köhnə ayından neçə gün keçdiyini göstərir. Gecikməsi olmayan kartda nöqtə yenə status rəngidir.

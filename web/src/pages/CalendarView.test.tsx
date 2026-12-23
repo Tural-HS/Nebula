@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Item } from "../api/types";
@@ -82,6 +82,18 @@ describe("CalendarView", () => {
     expect(card.className.includes("text-red-700")).toBe(overdue !== null);
   });
 
+  // Late since 25 November: 15, 27, 30 and 31 days.
+  it.each([["2031-12-10", "1"], ["2031-12-22", "2"], ["2031-12-25", "2"], ["2031-12-26", "3"]])("colours the next card's dot by how late the customer is (today: %s)", async (today, band) => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today={today} onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const dot = within(await screen.findByTestId("calendar-next")).getByTestId("calendar-dot");
+    expect(dot.getAttribute("data-late")).toBe(band);
+    expect(dot.className).toContain({ 1: "bg-yellow", 2: "bg-orange", 3: "bg-red" }[band]);
+  });
+
   it("shows the amount on every unpaid card and not on paid or closed ones", async () => {
     const pay = { pay_day: "2031-01-24", monthly: 420 };
     const due = [
@@ -104,5 +116,7 @@ describe("CalendarView", () => {
     await screen.findByTestId("calendar-amount");
     const cards = screen.getAllByTestId("calendar-item");
     expect(cards.map((c) => c.textContent.includes("420"))).toEqual([true, false, false]);
+    // Nothing late here: the dots keep the status colour.
+    expect(cards.every((c) => within(c).getByTestId("calendar-dot").getAttribute("data-late") === null)).toBe(true);
   });
 });
