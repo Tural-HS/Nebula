@@ -52,3 +52,8 @@ Təqvimdə hər ödənilməmiş kart adın altında aylıq məbləği göstərir
 Kartın adından əvvəlki nöqtə statusun rəngidir. İstifadəçi istəyi ilə gecikən kartda nöqtə gecikmənin rəngini alır (ADR-0057
 pillələri): 1–15 gün sarı, 16–30 gün narıncı, 31 gün və daha çox qırmızı. Növbəti ödəniş kartında da belədir: kartın özü ödəniş gününədək
 adi qalır, nöqtə isə müştərinin ödənilməmiş ən köhnə ayından neçə gün keçdiyini göstərir. Gecikməsi olmayan kartda nöqtə yenə status rəngidir.
+
+## Əlavə (2026-12-23): gecikən kart bütöv rənglidir
+
+Gecikən kartda yalnız sol kənar və yazı rəngli idi, altındakı gecikmə zolaqları isə bütöv rəngli. İstifadəçi qərarı ilə kartın fonu da
+zolaqların rəngini alır (sarı, narıncı, qırmızı). Günü keçmiş növbəti ödəniş kartı da bütöv qırmızıdır. Günü çatmayan kart adi qalır.

@@ -79,7 +79,8 @@ describe("CalendarView", () => {
     );
     const card = await screen.findByTestId("calendar-next");
     expect(card.getAttribute("data-overdue")).toBe(overdue);
-    expect(card.className.includes("text-red-700")).toBe(overdue !== null);
+    expect(card.className.includes("bg-red-100")).toBe(overdue !== null);
+    expect(card.className.includes("bg-white")).toBe(overdue === null);
   });
 
   // Late since 25 November: 15, 27, 30 and 31 days.
