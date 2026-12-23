@@ -49,3 +49,8 @@ görmür və sorğu da göndərilmir (`GET /changes` yalnız admin üçündür).
 Eyni sütunda "Tələb göstəriciləri · bu ay" paneli də var (ADR-0127 məlumatı): cəmi (gələn, həll, açıq, gecikən) və 5 əməkdaş.
 Əvvəlcə gecikəni olanlar, sonra balı ən aşağı olanlar göstərilir. "Ətraflı" linki tam paneli açır. Bu panel də yalnız admin
 üçündür.
+
+## Əlavə (2026-12-23): panellər ən çox 3 workspace üçün
+
+Hər panel ayrıca sorğudur. Onlarla workspace-in admini ana səhifəni açanda sorğu limitini (429) doldururdu və digər bölmələr
+("Qeydlərim") də açılmırdı. İndi hər iki panel yalnız ilk 3 workspace üçün göstərilir, qalanlarına workspace kartından keçilir.

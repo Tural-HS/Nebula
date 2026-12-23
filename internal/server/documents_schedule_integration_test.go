@@ -116,6 +116,23 @@ func TestDocumentsFollowPaymentSchedule(t *testing.T) {
 	if got["issue_date"] != day(today) || got["valid_until"] != day(monthLater(due)) {
 		t.Fatalf("by hand: %v – %v, want %s", got["issue_date"], got["valid_until"], day(due))
 	}
+
+	// By hand on the payment day, this month not paid yet: through the next
+	// payment day, not a document that ends today.
+	n = formatNumber(e.must(201, "carol", "POST", items, map[string]any{"title": "Bu gün", "fields": map[string]any{"full_name": "Bu gün", "contract": "C-6"}}).Body["number"])
+	e.drain()
+	for back := 28; back <= 31; back++ { // no such day before, e.g., 31 March
+		if last := today.AddDate(0, 0, -back); monthLater(last).Equal(today) {
+			e.must(201, "carol", "POST", payItems, map[string]any{"title": "Bu gün", "due_date": day(last), "fields": map[string]any{"contract": "C-6", "paid": true}})
+			break
+		}
+	}
+	e.must(201, "carol", "POST", payItems, map[string]any{"title": "Bu gün", "due_date": day(today), "fields": map[string]any{"contract": "C-6"}})
+	e.drain()
+	got = e.must(201, "carol", "POST", items+"/"+n+"/documents", map[string]any{"template_id": templateID}).Body["item"].(map[string]any)["fields"].(map[string]any)
+	if got["issue_date"] != day(today) || got["valid_until"] != day(monthLater(today)) {
+		t.Fatalf("by hand on the payment day: %v – %v, want until %s", got["issue_date"], got["valid_until"], day(monthLater(today)))
+	}
 }
 
 // formatNumber prints a JSON item number for a URL.

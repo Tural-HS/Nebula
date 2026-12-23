@@ -726,7 +726,7 @@ func scheduleStart(anchor time.Time, months int, today time.Time) time.Time {
 //   - a rule with only start_on and match (ADR-0104) starts it on the last
 //     day that field was switched on, while that document is still in force.
 //
-// The latest candidate wins; none: today.
+// The latest candidate wins; none, or one whose period ends today: today.
 func ruleStartDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) (time.Time, error) {
 	months, ok, err := sourceMonths(ctx, q, wsID, t, src.fields)
 	if err != nil || !ok {
@@ -836,7 +836,18 @@ func ruleStartDay(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemp
 	if best == nil {
 		return today, nil
 	}
-	return *best, nil
+	return handStart(*best, months, today), nil
+}
+
+// handStart is where a document issued by hand starts, given the start of
+// the period that covers today. On the payment day that period ends today,
+// so its document would expire the day it is issued: the next one starts
+// today instead (ADR-0106 addendum).
+func handStart(start time.Time, months int, today time.Time) time.Time {
+	if addMonths(start, months).After(today) {
+		return start
+	}
+	return today
 }
 
 // triggerAsHolder resolves a holders "trigger" action: the trigger must be a

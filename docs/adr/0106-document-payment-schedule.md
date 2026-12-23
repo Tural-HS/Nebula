@@ -44,3 +44,12 @@ Prod konfiqurasiyası (deploy-dan sonra, audit olunan store ilə):
 - `start_from`-suz qaydalar dəyişmir: `start_on` (ödəniş günü) və seriyanın davamı əvvəlki kimidir.
 - Sürücü qaydası (`holders: trigger`) əvvəlki kimi müştərinin cari dövrünü götürür. O dövr artıq qrafikə uyğundur.
 - Köhnə, səhv tarixli sənədlər öz-özünə dəyişmir: onları ləğv edib yenidən vermək lazımdır.
+
+## Əlavə (2026-12-23): ödəniş günü əl ilə verilən sənəd
+
+Ödəniş günü əl ilə vermə açılandan sonra (ADR-0147) həmin gün verilən sənəd ödənilmiş son ayın dövrünü götürürdü. O dövr elə bu gün
+bitdiyi üçün etibarnamə yaranan gün qüvvədən düşürdü.
+
+- Götürülən dövr bu gün bitirsə, əl ilə verilən sənəd bu gündən başlayır və növbəti ödəniş gününədək (`valid_months` ay) davam edir.
+- Ödəniş hələ işarələnməsə də belədir (istifadəçi qərarı). Müştəri sonra ödəməsə də, sənəd dövrün sonunadək qüvvədə qalır.
+- Avtomatik qaydaların tarixi dəyişmir. Gecikmiş ödəniş varsa, əl ilə vermə yenə bağlıdır (ADR-0136).
