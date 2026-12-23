@@ -17,7 +17,7 @@ import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { tw } from "../i18n-workdays";
-import { itemLateLevel, LATE_CHIP, LATE_DOT, LATE_EDGE, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
+import { itemLateLevel, LATE_CHIP, LATE_DOT, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
 import { byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, type Month, type NextDue } from "../lib/calendar";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
@@ -597,12 +597,10 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
       {...rest}
       style={accent ? { ...style, "--accent": accent } as CSSProperties : style}
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-md bg-white px-1.5 py-1 text-left text-xs shadow-xs ring-1 ring-zinc-200 transition-shadow hover:shadow-sm hover:ring-zinc-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900 dark:ring-zinc-700",
+        "flex min-w-0 flex-col gap-1 rounded-md px-1.5 py-1 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
+        // A late card is filled like the strips of its late days.
+        level ? LATE_CHIP[level] : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
         accent && "border-l-[3px] border-l-(--accent)",
-        level ? LATE_EDGE[level] : undefined,
-        level === 1 && "text-yellow-900 ring-yellow-400 dark:text-yellow-200 dark:ring-yellow-600",
-        level === 2 && "text-orange-800 ring-orange-300 dark:text-orange-200 dark:ring-orange-800",
-        level === 3 && "text-red-700 ring-red-300 dark:text-red-400 dark:ring-red-800",
         done && "opacity-70",
         className,
       )}
@@ -610,7 +608,7 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
       <span className="flex min-w-0 items-center gap-1.5">
         {/* The status colour, or how late the item is (ADR-0057 bands). */}
         <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
-        {!compact && <span className="shrink-0 font-mono text-2xs text-zinc-500 dark:text-zinc-400">{item.key}</span>}
+        {!compact && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-500 dark:text-zinc-400")}>{item.key}</span>}
         <span className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-500 line-through dark:text-zinc-400")}>{item.title}</span>
         <span className="sr-only">{item.status.name}</span>
         {item.overdue && <span className="sr-only">{t.overdue}</span>}
