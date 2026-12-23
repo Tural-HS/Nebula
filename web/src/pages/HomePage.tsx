@@ -62,7 +62,10 @@ export function HomePage() {
     const single = home.workspaces.length === 1;
     // Admins see their workspaces' request metrics and newest changes, a
     // click away from the full pages (ADR-0127, ADR-0147). Others see nothing.
-    const admin = home.workspaces.filter((w) => w.role === "admin" || w.role === "owner");
+    // Each panel is its own request, so only the first few workspaces get one:
+    // an admin of dozens would hit the rate limit and lose the whole page.
+    const adminAll = home.workspaces.filter((w) => w.role === "admin" || w.role === "owner");
+    const admin = adminAll.slice(0, PANEL_WORKSPACES);
     body = (
       <>
         {!show && <PinnedLinks list={home.pinned ?? []} multi={home.workspaces.length > 1} />}
@@ -75,12 +78,12 @@ export function HomePage() {
                 the right, so neither column runs far past the other. */}
             <div className="min-w-0 space-y-6">
               <Attention home={home} />
-              {admin.map((w) => <ChangesPanel key={w.slug} ws={w} multi={admin.length > 1} />)}
+              {admin.map((w) => <ChangesPanel key={w.slug} ws={w} multi={adminAll.length > 1} />)}
               <WatchingPanel home={home} />
             </div>
             <aside className="min-w-0 space-y-6">
               <StickyNotes />
-              {admin.map((w) => <RequestStatsPanel key={w.slug} ws={w} multi={admin.length > 1} />)}
+              {admin.map((w) => <RequestStatsPanel key={w.slug} ws={w} multi={adminAll.length > 1} />)}
               <NotificationsPanel />
               <RequestsPanel />
               {single && <WorkspaceCards list={home.workspaces} />}
@@ -421,6 +424,8 @@ function NoWorkspaces({ onCreate }: { onCreate: () => void }) {
 // ---------------------------------------------------------------------------
 
 const PANEL_ROWS = 5;
+/** Admin panels are shown for at most this many workspaces. */
+const PANEL_WORKSPACES = 3;
 const panelBox = "divide-y divide-zinc-100 overflow-hidden rounded-xl bg-white text-sm ring-1 ring-zinc-200 dark:divide-zinc-800 dark:bg-zinc-900 dark:ring-zinc-800";
 const panelLink = "block px-3 py-2 hover:bg-zinc-50 pointer-coarse:min-h-11 dark:hover:bg-zinc-800/50";
 

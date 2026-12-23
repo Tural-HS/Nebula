@@ -159,6 +159,14 @@ describe("HomePage: layout", () => {
 });
 
 describe("HomePage: recent changes (ADR-0147)", () => {
+  it("shows the admin panels for the first three workspaces only", async () => {
+    home.workspaces = ["w1", "w2", "w3", "w4", "w5"].map((s) => ws(s, { role: "admin" }));
+    renderAt("/");
+    expect(await screen.findAllByTestId("home-changes")).toHaveLength(3);
+    expect(screen.getAllByTestId("home-request-stats")).toHaveLength(3);
+    expect(calls.some((c) => /workspaces\/w[45]\/(changes|member-requests)/.test(c))).toBe(false);
+  });
+
   it("shows admins the newest changes with a link to the full page", async () => {
     home.workspaces = [ws("acme", { role: "admin" }), ws("beta")];
     renderAt("/");
