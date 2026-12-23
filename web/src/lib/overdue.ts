@@ -69,6 +69,13 @@ export const LATE_EDGE: Record<Exclude<LateLevel, 0>, string> = {
   3: "border-l-4 border-l-red-600",
 };
 
+/** Dot fill per band, for the calendar card's status dot. */
+export const LATE_DOT: Record<Exclude<LateLevel, 0>, string> = {
+  1: "bg-yellow-500 dark:bg-yellow-400",
+  2: "bg-orange-500",
+  3: "bg-red-600 dark:bg-red-500",
+};
+
 /** One day an item spent overdue, for the calendar. */
 export interface LateDay<T> {
   item: T;
