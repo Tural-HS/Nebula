@@ -199,4 +199,45 @@ func TestPeriodSync(t *testing.T) {
 		e.must(201, "alice", "POST", leas, map[string]any{"title": "Lease 2"})
 		e.must(422, "alice", "POST", leas+"/2/next-period", map[string]any{"version": 1, "field": "m_ins", "value": mIns["Qala"]})
 	})
+
+	t.Run("a slightly later end date corrects the period", func(t *testing.T) {
+		row := e.must(201, "alice", "POST", leas, map[string]any{"title": "Lease 3", "fields": map[string]any{"k_end": "2031-12-31"}}).Body
+		n := strconv.Itoa(int(row["number"].(float64)))
+		e.drain()
+		setEnd := func(end string) {
+			t.Helper()
+			v := e.must(200, "alice", "GET", leas+"/"+n, nil).Body["version"]
+			e.must(200, "alice", "PATCH", leas+"/"+n, map[string]any{"version": v, "fields": map[string]any{"k_end": end}})
+			e.drain()
+		}
+		mine := func() map[string]map[string]any { // p_end -> policy
+			out := map[string]map[string]any{}
+			for _, p := range policies() {
+				if p["title"] == "Lease 3" {
+					out[p["fields"].(map[string]any)["p_end"].(string)] = p
+				}
+			}
+			return out
+		}
+		setEnd("2032-01-08")
+		if m := mine(); len(m) != 1 || m["2032-01-08"] == nil || m["2032-01-08"]["status"].(map[string]any)["category"] != "todo" {
+			t.Fatalf("corrected: %v", m)
+		}
+		setEnd("2033-01-08")
+		m := mine()
+		if len(m) != 2 || m["2032-01-08"] == nil || m["2033-01-08"] == nil {
+			t.Fatalf("renewed: %v", m)
+		}
+		// The successor is deleted: a new end date corrects the first period
+		// again and frees it for the next renewal.
+		first := m["2032-01-08"]["id"]
+		e.must(204, "alice", "DELETE", items+"/"+strconv.Itoa(int(m["2033-01-08"]["number"].(float64))), nil)
+		setEnd("2032-01-16")
+		if m := mine(); len(m) != 1 || m["2032-01-16"] == nil {
+			t.Fatalf("after delete: %v", m)
+		}
+		if c := e.count(`SELECT count(*) FROM date_renewals WHERE item_id = $1::uuid`, first); c != 0 {
+			t.Fatalf("stale renewal claims: %d", c)
+		}
+	})
 }

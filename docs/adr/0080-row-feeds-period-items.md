@@ -31,3 +31,12 @@ yalnız illər üzrə tarixçədir.
   xatırlatmaları söndürülür; "Yeni lizinq → sığorta kartları" qaydası söndürülür.
 - Bilinən məhdudiyyət: köhnə, bağlantısı silinmiş SIG kartları (REY-77-nin SIG-128/129-u, test qalıqları) öz-özünə
   bağlanmır; sinxron yenilərini yaradır.
+
+## Əlavə (2026-12-24): tarix düzəlişi yeni dövr deyil
+
+Sətirdə bitmə tarixi irəli çəkiləndə həmişə yeni dövr yaranırdı. 2-ci ilin bitməsi 31.12-dən 08.01-ə düzəldiləndə köhnə kart bağlandı
+və başlanğıcı olmayan artıq "3-cü il" kartı yarandı.
+
+- Bitmə 3 aydan az irəli çəkilibsə, bu, düzəlişdir: cari dövrün kartı yeni tarixi alır. Ən qısa polis 6 aydır.
+- 3 ay və daha çox irəlidirsə, və ya sətrin başlanğıcı köhnə bitmədən tez deyilsə, əvvəlki kimi yeni dövr yaranır.
+- Bitmə düzəldiləndə dövrün silinmiş varisindən qalan yenilənmə qeydi də silinir: dövr vaxtı çatanda yenidən yenilənə bilir.

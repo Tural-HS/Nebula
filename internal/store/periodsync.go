@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,7 +19,7 @@ import (
 // the current period item of each group (one-way): created and linked when
 // missing, updated when they differ, renewed (the old one closed, a new
 // one linked into its chain) when the row's end date passes the current
-// period's.
+// period's by months; a smaller move corrects the current one.
 
 // syncedField is one row field written to a period field.
 type syncedField struct{ row, period string }
@@ -150,13 +151,19 @@ func syncGroup(ctx context.Context, tx pgx.Tx, wsID, rowID uuid.UUID, title stri
 		return 0, err
 	}
 
-	// A later end date on the row is the next period (a renewed policy).
+	// A much later end date on the row is the next period (a renewed
+	// policy); a slightly later one corrects the current period.
+	endMoved := false
 	if cfg.End != "" {
-		newEnd, _ := want[cfg.End].(string)
-		oldEnd, _ := curFields[cfg.End].(string)
-		if newEnd != "" && oldEnd != "" && newEnd > oldEnd {
+		start := ""
+		if cfg.Advance != nil && cfg.Advance.Start != "" {
+			start = anyText(want[cfg.Advance.Start])
+		}
+		newEnd, oldEnd := anyText(want[cfg.End]), anyText(curFields[cfg.End])
+		if startsNextPeriod(oldEnd, newEnd, start) {
 			return createPeriod(ctx, tx, wsID, rowID, curID, title, cfg, group, want, true)
 		}
+		endMoved = newEnd != "" && newEnd != oldEnd
 	}
 
 	patch := map[string]json.RawMessage{}
@@ -192,7 +199,38 @@ func syncGroup(ctx context.Context, tx pgx.Tx, wsID, rowID uuid.UUID, title stri
 		}
 		return 0, err
 	}
+	if endMoved {
+		// The current period has no live successor, so a renewal claim on it
+		// is from a deleted or refused one, for the old end date. With a new
+		// end date the period may be renewed again.
+		if _, err := sp.Exec(ctx, `DELETE FROM date_renewals WHERE item_id = $1 AND field_key = $2`, curID, cfg.End); err != nil {
+			_ = sp.Rollback(ctx)
+			return 0, err
+		}
+	}
 	return 1, sp.Commit(ctx)
+}
+
+// minPeriodMonths: an end date moved later by less than this corrects the
+// period instead of starting the next one. The shortest policy is 6 months.
+const minPeriodMonths = 3
+
+// startsNextPeriod reports whether a row's new end date is the next period's
+// rather than a correction of the current one: at least minPeriodMonths
+// later, or with a start date on or after the current end.
+func startsNextPeriod(oldEnd, newEnd, start string) bool {
+	if oldEnd == "" || newEnd <= oldEnd {
+		return false
+	}
+	if start >= oldEnd {
+		return true
+	}
+	o, err1 := time.Parse(time.DateOnly, oldEnd)
+	n, err2 := time.Parse(time.DateOnly, newEnd)
+	if err1 != nil || err2 != nil {
+		return true
+	}
+	return !n.Before(addMonths(o, minPeriodMonths))
 }
 
 // groupValues maps a row's fields of one group to the period fields;
