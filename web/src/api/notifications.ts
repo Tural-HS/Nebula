@@ -31,6 +31,9 @@ export type NotificationKind =
   | "document_ready"
   // A customer in the risk project still holds a document in force (ADR-0134)
   | "document_valid"
+  // To admins: a marked field changed, an item was deleted (ADR-0149)
+  | "field_changed"
+  | "item_deleted"
   // Member requests (ADR-0119): a new one to its recipient; a reply or
   // "done" to its sender. These have no item.
   | "request"
@@ -64,6 +67,8 @@ export interface AppNotification {
   /** Member requests (ADR-0119): the request, and the start of its text; item fields are empty. */
   request_id?: string | null;
   request_excerpt?: string;
+  /** field_changed only: the marked fields, choices by label (ADR-0149). */
+  changes?: readonly { name: string; from: unknown; to: unknown }[];
 }
 
 export interface NotificationPage {

@@ -90,6 +90,9 @@ type FieldOptions struct {
 	// DefaultToday fills a new item's empty value with the workspace's
 	// local date (ADR-0112); date fields only.
 	DefaultToday bool `json:"default_today,omitempty"`
+	// NotifyAdmins tells the workspace's admins in the app when a person
+	// changes the value (ADR-0149); not for formula fields.
+	NotifyAdmins bool `json:"notify_admins,omitempty"`
 }
 
 const maxFieldUnit = 8
@@ -174,6 +177,8 @@ type CreateFieldParams struct {
 	CardBadge *bool
 	// DefaultToday: date fields only (ADR-0112).
 	DefaultToday *bool
+	// NotifyAdmins: not for formula fields (ADR-0149).
+	NotifyAdmins *bool
 	// NextNumber: number fields only; set = auto-numbered from this value (ADR-0107).
 	NextNumber *int64
 }
@@ -229,6 +234,12 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 		opts.DefaultToday = *p.DefaultToday
 	}
+	if p.NotifyAdmins != nil {
+		if p.Type == FieldFormula {
+			return FieldDefinition{}, invalid("options.notify_admins", "formula fields are not changed by people")
+		}
+		opts.NotifyAdmins = *p.NotifyAdmins
+	}
 	switch {
 	case p.Type == FieldFormula && p.Formula == nil:
 		return FieldDefinition{}, invalid("options.formula", "is required for formula fields")
@@ -278,6 +289,9 @@ func createField(ctx context.Context, tx pgx.Tx, p CreateFieldParams) (FieldDefi
 		}
 		if opts.DefaultToday {
 			payload["default_today"] = true
+		}
+		if opts.NotifyAdmins {
+			payload["notify_admins"] = true
 		}
 		if p.NextNumber != nil {
 			payload["next_number"] = *p.NextNumber
@@ -417,6 +431,8 @@ type UpdateFieldParams struct {
 	CardBadge *bool
 	// DefaultToday: nil unchanged; date fields only (ADR-0112).
 	DefaultToday *bool
+	// NotifyAdmins: nil unchanged; not for formula fields (ADR-0149).
+	NotifyAdmins *bool
 	Archived     opt.Field[bool]
 	// NextNumber: unset unchanged; null stops numbering; a value starts or
 	// moves the counter, above every number in use (ADR-0107).
@@ -487,6 +503,15 @@ func (s *Store) UpdateField(ctx context.Context, p UpdateFieldParams) (FieldDefi
 			next.Options.DefaultToday = *p.DefaultToday
 			if next.Options.DefaultToday != cur.Options.DefaultToday {
 				changes["options.default_today"] = diff(cur.Options.DefaultToday, next.Options.DefaultToday)
+			}
+		}
+		if p.NotifyAdmins != nil {
+			if cur.Type == FieldFormula {
+				return invalid("options.notify_admins", "formula fields are not changed by people")
+			}
+			next.Options.NotifyAdmins = *p.NotifyAdmins
+			if next.Options.NotifyAdmins != cur.Options.NotifyAdmins {
+				changes["options.notify_admins"] = diff(cur.Options.NotifyAdmins, next.Options.NotifyAdmins)
 			}
 		}
 		if p.Money != nil {

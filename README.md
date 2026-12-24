@@ -69,6 +69,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Nömrəli sənəd yalnız sondan silinir: [ADR-0146](docs/adr/0146-remove-documents-from-the-end.md)
 - "Ödədi" götürüləndə status geri qayıdır, etibarnaməni kimin verdiyi kartda görünür, admin panelində "Dəyişikliklər": [ADR-0147](docs/adr/0147-paid-untick-issuer-and-changes.md)
 - Gecikən müştərinin növbəti ödəniş günləri təqvimdə görünür: [ADR-0148](docs/adr/0148-next-payment-days-in-the-calendar.md)
+- Vacib sahə dəyişəndə və qeyd silinəndə adminlərə bildiriş: [ADR-0149](docs/adr/0149-admin-notices.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

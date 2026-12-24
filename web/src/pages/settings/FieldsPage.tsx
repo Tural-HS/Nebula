@@ -266,6 +266,22 @@ function FieldCard({ ws, field }: { ws: string; field: FieldDefinition }) {
           </span>
         </label>
       )}
+
+      {field.type !== "formula" && !field.archived && (
+        <label className="mt-3 flex items-start gap-2 border-t border-zinc-100 pt-3 text-sm dark:border-zinc-800">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-brand-600"
+            checked={field.options.notify_admins === true}
+            disabled={adm.updateField.isPending}
+            onChange={(e) => { adm.updateField.mutate({ key: field.key, body: { options: { notify_admins: e.target.checked } } }, { onSuccess: fb.ok(), onError: fb.fail }); }}
+          />
+          <span>
+            {ta.notifyAdmins}
+            <span className="block text-xs text-zinc-500 dark:text-zinc-400">{ta.notifyAdminsHint}</span>
+          </span>
+        </label>
+      )}
     </Card>
   );
 }
