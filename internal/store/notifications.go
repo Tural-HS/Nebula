@@ -46,6 +46,11 @@ const (
 	// force; to every member (not guests) who can see the warned item's
 	// project.
 	NotifyDocumentValid = "document_valid"
+	// ADR-0149, to the workspace's admins: a person changed a field marked
+	// "tell the admins", or deleted an item (in a strict project, moved it
+	// to a cancelled status).
+	NotifyFieldChanged = "field_changed"
+	NotifyItemDeleted  = "item_deleted"
 )
 
 const (
@@ -98,8 +103,16 @@ func notifiable(e Event) bool {
 		EventApprovalOverdue, EventApprovalInvalidated, EventSLAAtRisk, EventSLABreached, EventItemAnniversary, EventDateReminder, EventDocumentReady,
 		EventDocumentValidWarning:
 		return true
+	case "item.deleted":
+		return byPerson(e)
 	case TriggerItemUpdated:
 		changes, _ := e.Payload["changes"].(map[string]any)
+		// Whether the field is marked, or the status is a strict project's
+		// cancelled one, is looked up by the job (ADR-0149). Bulk edits
+		// count: deleting in a strict project is one.
+		if byPerson(e) && (len(changedFields(changes)) > 0 || changes["status_id"] != nil) {
+			return true
+		}
 		if _, ok := changes["assignee_id"]; ok {
 			return true
 		}
@@ -168,7 +181,7 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 		var projectID uuid.UUID
 		var assignee, reporter *uuid.UUID
 		err := tx.QueryRow(ctx, `SELECT project_id, assignee_id, reporter_id FROM items
-			WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL`, e.WorkspaceID, e.EntityID).
+			WHERE workspace_id = $1 AND id = $2 AND (deleted_at IS NULL OR $3)`, e.WorkspaceID, e.EntityID, e.Action == "item.deleted").
 			Scan(&projectID, &assignee, &reporter)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // deleted since: nothing to point at
@@ -210,6 +223,15 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 			changes, _ := e.Payload["changes"].(map[string]any)
 			change, _ := changes["assignee_id"].(map[string]any)
 			add(payloadUUID(change["to"]), NotifyAssigned)
+			// Before the watchers: "deleted" and "which field" say more than
+			// "the status changed".
+			kind, err := adminKind(ctx, tx, e, projectID, changes)
+			if err != nil {
+				return err
+			}
+			if err := addAdmins(ctx, tx, e.WorkspaceID, kind, add); err != nil {
+				return err
+			}
 			if !isBulk(e) {
 				if err := loadWatchers(); err != nil {
 					return err
@@ -219,6 +241,10 @@ func (s *Store) CreateNotifications(ctx context.Context, e Event) (int, error) {
 						addWatchers(w.kind)
 					}
 				}
+			}
+		case "item.deleted":
+			if err := addAdmins(ctx, tx, e.WorkspaceID, NotifyItemDeleted, add); err != nil {
+				return err
 			}
 		case TriggerItemOverdue:
 			add(payloadUUID(e.Payload["assignee_id"]), NotifyOverdue)
@@ -458,6 +484,9 @@ type Notification struct {
 	// are set instead.
 	RequestID      *uuid.UUID `json:"request_id"`
 	RequestExcerpt string     `json:"request_excerpt,omitempty"`
+	// Changes: which marked fields changed, from what to what; only for
+	// field_changed (ADR-0149).
+	Changes []NotificationChange `json:"changes,omitempty"`
 }
 
 // visibleNotification is the access predicate on a notification row n joined
@@ -469,15 +498,18 @@ const visibleNotification = `(p.visibility = 'workspace' OR m.role IN ('admin', 
 // notificationFrom joins what a visible notification needs. Rows of deleted
 // items and of projects the recipient lost access to are filtered out. A
 // request notification (ADR-0119) is visible while its request exists: it
-// is the recipient's own (the request cascades it away when withdrawn).
+// is the recipient's own (the request cascades it away when withdrawn). The
+// admins' notifications (ADR-0149) are visible only while the recipient is
+// an admin; "deleted" also shows a deleted item.
 const notificationFrom = ` FROM notifications n
 	JOIN workspaces w ON w.id = n.workspace_id
 	LEFT JOIN users a ON a.id = n.actor_id
 	JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = n.recipient_id
 	LEFT JOIN projects p ON p.workspace_id = n.workspace_id AND p.id = n.project_id
-	LEFT JOIN items i ON i.workspace_id = n.workspace_id AND i.id = n.item_id AND i.deleted_at IS NULL
+	LEFT JOIN items i ON i.workspace_id = n.workspace_id AND i.id = n.item_id AND (i.deleted_at IS NULL OR n.kind = 'item_deleted')
 	LEFT JOIN member_requests r ON r.id = n.request_id
 	WHERE n.recipient_id = $1 AND w.archived_at IS NULL
+	  AND (n.kind NOT IN ('item_deleted', 'field_changed') OR m.role IN ('admin', 'owner'))
 	  AND (r.id IS NOT NULL OR (i.id IS NOT NULL AND p.archived_at IS NULL AND ` + visibleNotification + `))`
 
 // NotificationFilter selects a page of a user's notifications.
@@ -525,6 +557,9 @@ func (s *Store) ListNotifications(ctx context.Context, userID uuid.UUID, f Notif
 	if len(list) > limit {
 		list = list[:limit]
 		next = strconv.FormatInt(list[len(list)-1].ID, 10)
+	}
+	if err := s.addNotificationChanges(ctx, list); err != nil {
+		return nil, "", err
 	}
 	if list == nil {
 		list = []Notification{}

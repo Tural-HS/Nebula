@@ -107,6 +107,8 @@ export const ta = {
   cardBadgeHint: "İşaretlendiğinde takvim kartında yeşil bir rozet görünür; üzerine gelince işaretlenme tarihi ve bitiş tarihine göre ne kadar erken veya geç olduğu. Görünümde “Kartta göster” altından seçilmelidir.",
   defaultToday: "Yeni kayıtta bugünün tarihi",
   defaultTodayHint: "Yeni kayıt oluşturulurken alan boşsa bugünün tarihi yazılır. Tarih sonradan değiştirilebilir.",
+  notifyAdmins: "Değişince yöneticilere bildir",
+  notifyAdminsHint: "Bir kişi bu alanı değiştirdiğinde yöneticilere kimin neyi değiştirdiğini söyleyen bir bildirim gider. Otomatik değişiklikler bildirilmez.",
   unit: "Birim",
   unitHint: "sayının yanında gösterilir, örn. ₼, AZN, %; en fazla 8 karakter",
   saveUnit: "Birimi kaydet",

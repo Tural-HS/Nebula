@@ -42,6 +42,8 @@ type fieldOptionsBody struct {
 	CardBadge *bool `json:"card_badge"`
 	// DefaultToday: date only (ADR-0112).
 	DefaultToday *bool `json:"default_today"`
+	// NotifyAdmins: any type but formula (ADR-0149).
+	NotifyAdmins *bool `json:"notify_admins"`
 }
 
 func (a *api) listFields(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +71,7 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 	var formula *store.FormulaInput
 	var money *store.MoneyInput
 	var unit *string
-	var memberChoices, cardBadge, defaultToday *bool
+	var memberChoices, cardBadge, defaultToday, notifyAdmins *bool
 	if body.Options != nil {
 		money = body.Options.Money
 		unit = body.Options.Unit
@@ -80,12 +82,13 @@ func (a *api) createField(w http.ResponseWriter, r *http.Request) {
 		memberChoices = body.Options.MemberChoices
 		cardBadge = body.Options.CardBadge
 		defaultToday = body.Options.DefaultToday
+		notifyAdmins = body.Options.NotifyAdmins
 	}
 	ws := workspaceFrom(r)
 	f, err := a.store.CreateField(r.Context(), store.CreateFieldParams{
 		WorkspaceID: ws.ID, ActorID: principal(r).UserID,
 		Key: body.Key, Name: body.Name, Type: body.Type, Choices: choices, Formula: formula, Money: money, Unit: unit,
-		MemberChoices: memberChoices, CardBadge: cardBadge, DefaultToday: defaultToday, NextNumber: body.NextNumber,
+		MemberChoices: memberChoices, CardBadge: cardBadge, DefaultToday: defaultToday, NotifyAdmins: notifyAdmins, NextNumber: body.NextNumber,
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -129,6 +132,7 @@ func (a *api) updateField(w http.ResponseWriter, r *http.Request) {
 		p.MemberChoices = body.Options.MemberChoices
 		p.CardBadge = body.Options.CardBadge
 		p.DefaultToday = body.Options.DefaultToday
+		p.NotifyAdmins = body.Options.NotifyAdmins
 	}
 	f, err := a.store.UpdateField(r.Context(), p)
 	if err != nil {

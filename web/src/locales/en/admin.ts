@@ -108,6 +108,8 @@ export const ta = {
   cardBadgeHint: "When ticked, calendar cards show a green badge; hover shows when it was ticked and how early or late that was against the due date. Pick it under “Show on cards” in the view.",
   defaultToday: "Today by default on new items",
   defaultTodayHint: "When a new item is created with this field empty, it gets today’s date. It can be changed later.",
+  notifyAdmins: "Tell admins when it changes",
+  notifyAdminsHint: "When a person changes this field, admins get a notification saying who changed it and from what to what. Automatic changes are not announced.",
   unit: "Unit",
   unitHint: "shown next to the number, e.g. ₼, AZN, %; up to 8 characters",
   saveUnit: "Save unit",

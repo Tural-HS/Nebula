@@ -106,6 +106,8 @@ export const ta = {
   cardBadgeHint: "İşarələnəndə təqvim kartında yaşıl nişan görünür; üzərinə gələndə işarələnmə tarixi və son tarixə nisbətən nə qədər tez və ya gec olduğu. Görünüşün «Kartda göstər» siyahısında seçilməlidir.",
   defaultToday: "Yeni qeyddə bu günün tarixi",
   defaultTodayHint: "Yeni qeyd yaradılanda sahə boşdursa, bu günün tarixi yazılır. Tarixi sonradan dəyişmək olar.",
+  notifyAdmins: "Dəyişəndə adminlərə bildir",
+  notifyAdminsHint: "Əməkdaş bu sahəni dəyişəndə adminlərin zəngində bildiriş görünür: kim, nədən nəyə. Avtomatik dəyişikliklər bildiriş vermir.",
   unit: "Vahid",
   unitHint: "rəqəmin yanında görünür, məsələn ₼, AZN, %; 8 simvola qədər",
   saveUnit: "Vahidi saxla",

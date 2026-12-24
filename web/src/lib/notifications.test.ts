@@ -35,6 +35,13 @@ describe("notificationText", () => {
     [{ kind: "approval_invalidated" }, "Alice təsdiqlənmiş məzmunu dəyişdi, yenidən təsdiq lazımdır: QA-12 Giriş xətası"],
     // Watcher kinds (ADR-0028)
     [{ kind: "status_changed" }, "Alice statusu dəyişdi: QA-12 Giriş xətası"],
+    // Admin notices (ADR-0149)
+    [
+      { kind: "field_changed", changes: [{ name: "Bitmə", from: "2026-12-31", to: "2028-01-08" }, { name: "Ödədi", from: null, to: true }] },
+      "Alice dəyişdi: Bitmə 31 dek 2026 → 8 yan 2028, Ödədi — → Bəli: QA-12 Giriş xətası",
+    ],
+    [{ kind: "field_changed" }, "Alice vacib sahəni dəyişdi: QA-12 Giriş xətası"],
+    [{ kind: "item_deleted" }, "🗑️ Alice sildi: QA-12 Giriş xətası"],
     [{ kind: "assignee_changed" }, "Alice icraçını dəyişdi: QA-12 Giriş xətası"],
     [{ kind: "due_changed" }, "Alice son tarixi dəyişdi: QA-12 Giriş xətası"],
     [{ kind: "link_added", actor_name: null }, "Bir istifadəçi əlaqə əlavə etdi: QA-12 Giriş xətası"],
@@ -93,4 +100,8 @@ describe("request notifications", () => {
     expect(isRequestNotification(base)).toBe(false);
     expect(isRequestNotification({ request_id: null })).toBe(false);
   });
+});
+
+it("a deletion opens the item's history: its card is gone", () => {
+  expect(notificationHref({ ...base, kind: "item_deleted" })).toBe("/w/acme/settings/changes?item=QA-12");
 });
