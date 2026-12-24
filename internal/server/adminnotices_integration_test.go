@@ -21,6 +21,9 @@ func TestAdminNotices(t *testing.T) {
 	e.must(200, "alice", "PATCH", fields+"/insurer", map[string]any{"options": map[string]any{"notify_admins": true}})
 	beta := sel["options"].(map[string]any)["choices"].([]any)[1].(map[string]any)["id"]
 	e.must(201, "alice", "POST", fields, map[string]any{"key": "plain", "name": "Plain", "type": "text"})
+	for _, k := range []string{"paid", "insurer", "plain"} {
+		e.must(200, "alice", "PUT", bindPath("task", k), map[string]any{})
+	}
 	reset := func() {
 		t.Helper()
 		e.drain()
