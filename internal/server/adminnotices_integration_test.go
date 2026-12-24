@@ -21,7 +21,7 @@ func TestAdminNotices(t *testing.T) {
 	e.must(200, "alice", "PATCH", fields+"/insurer", map[string]any{"options": map[string]any{"notify_admins": true}})
 	beta := sel["options"].(map[string]any)["choices"].([]any)[1].(map[string]any)["id"]
 	e.must(201, "alice", "POST", fields, map[string]any{"key": "plain", "name": "Plain", "type": "text"})
-	clear := func() {
+	reset := func() {
 		t.Helper()
 		e.drain()
 		if _, err := e.pool.Exec(context.Background(), `DELETE FROM notifications`); err != nil {
@@ -30,7 +30,7 @@ func TestAdminNotices(t *testing.T) {
 	}
 
 	e.must(201, "carol", "POST", items, map[string]any{"title": "One"}) // ACME-1
-	clear()
+	reset()
 
 	// A marked field: the owner hears what changed; the member who did it does not.
 	e.must(200, "carol", "PATCH", items+"/1", map[string]any{"version": 1, "fields": map[string]any{"paid": true, "insurer": beta, "plain": "x"}})
@@ -47,7 +47,7 @@ func TestAdminNotices(t *testing.T) {
 	if n := e.notes("carol", ""); len(n) != 0 {
 		t.Fatalf("the member was notified: %v", kinds(n))
 	}
-	clear()
+	reset()
 
 	// An unmarked field, and the admin's own change: nothing.
 	e.must(200, "carol", "PATCH", items+"/1", map[string]any{"version": 2, "fields": map[string]any{"plain": "y"}})
@@ -77,7 +77,7 @@ func TestAdminNotices(t *testing.T) {
 	if _, err := e.pool.Exec(context.Background(), `UPDATE workspace_members SET role = 'admin' WHERE user_id = $1`, e.userID("carol")); err != nil {
 		t.Fatal(err)
 	}
-	clear()
+	reset()
 	e.must(204, "alice", "DELETE", items+"/2", nil)
 	e.drain()
 	if n := kinds(e.notes("carol", "")); !sameList(n, []string{"item_deleted:ACME-2"}) {
@@ -88,7 +88,7 @@ func TestAdminNotices(t *testing.T) {
 	}
 
 	// In a strict project, moving to a cancelled status is the deletion.
-	clear()
+	reset()
 	e.must(200, "alice", "PATCH", projectsPath+"/ACME", map[string]any{"strict_cancel": true})
 	var canceled string
 	if err := e.pool.QueryRow(context.Background(), `SELECT s.id::text FROM items i JOIN statuses c ON c.id = i.status_id
