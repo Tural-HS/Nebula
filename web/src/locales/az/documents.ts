@@ -62,7 +62,7 @@ export const tdoc = {
   answerRequired: "Seçin: əlavə sürücü olacaq, ya yox",
   holdersFailed: (m: string) => `Qeyd yaradıldı, amma sürücü əlavə olunmadı: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
-  unpaidHold: (key: string, due: string) => `${key} ödənişi (${due}) edilməyib: etibarnamə ödəniş "Tamamlandı" olanda avtomatik yaranır.`,
+  unpaidNote: (key: string, due: string) => `⚠️ ${key} ödənişi (${due}) edilməyib. Etibarnaməni yenə də əl ilə vermək olar.`,
   paymentDay: (key: string) => `Bu gün ödəniş günüdür (${key}): ödəniş tamamlananda ("Tamamlandı") müştərinin və sürücülərin etibarnaməsi avtomatik yenilənir. Əl ilə də vermək olar; onda sistem ikinci etibarnamə yaratmır.`,
   // Letters (ADR-0111).
   newLetter: "Yeni gedən sənəd",

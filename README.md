@@ -56,7 +56,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Hər layihədə "Silinənlər arxivi" (adminlər): kim, nə vaxt sildi, "Bərpa et" öz nömrəsi ilə: [ADR-0132](docs/adr/0132-deleted-archive-everywhere.md)
 - Hər müştərinin öz etibarnamə müddəti (1/3/6/12 ay), əl ilə vermədə təqvim, qüvvədə olarkən təkrar verilməmə, RSK xəbərdarlığı: [ADR-0134](docs/adr/0134-per-customer-document-months.md)
 - Səhvən işarələnmiş "Ödədi"nin geri alınması: "Geri al" bildirişi, admin üçün "Son ödənişi geri al", ödəniş jurnalı: [ADR-0135](docs/adr/0135-payment-undo-journal.md)
-- Ödəməyən müştəriyə etibarnamə yoxdur, verilmiş sənədin tarixini yalnız admin verildiyi gün düzəldir: [ADR-0136](docs/adr/0136-document-payment-first-and-period-lock.md)
+- Verilmiş sənədin tarixini yalnız admin verildiyi gün düzəldir: [ADR-0136](docs/adr/0136-document-payment-first-and-period-lock.md)
 - Məktub mətnində abzasın düzlənməsi (sola, mərkəzə, sağa, hər iki tərəfə), Markdown-da `{align=…}` işarəsi: [ADR-0137](docs/adr/0137-letter-paragraph-alignment.md)
 - Admin cədvəlin status xanasından yeni status əlavə edir (qrup seçilir, keçid sərbəst): [ADR-0138](docs/adr/0138-add-status-from-table.md)
 - Bildiriş ünvanına gedən birbaşa xatırlatmalar da gündəlik bir mail-də: [ADR-0139](docs/adr/0139-reminder-mail-in-daily-mail.md)
@@ -70,6 +70,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - "Ödədi" götürüləndə status geri qayıdır, etibarnaməni kimin verdiyi kartda görünür, admin panelində "Dəyişikliklər": [ADR-0147](docs/adr/0147-paid-untick-issuer-and-changes.md)
 - Gecikən müştərinin növbəti ödəniş günləri təqvimdə görünür: [ADR-0148](docs/adr/0148-next-payment-days-in-the-calendar.md)
 - Vacib sahə dəyişəndə və qeyd silinəndə adminlərə bildiriş: [ADR-0149](docs/adr/0149-admin-notices.md)
+- Gecikməsi olan müştəriyə də etibarnamə əl ilə verilir, kartda xəbərdarlıq qalır: [ADR-0150](docs/adr/0150-issue-while-overdue.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

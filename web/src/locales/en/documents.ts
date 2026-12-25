@@ -64,7 +64,7 @@ export const tdoc = {
   answerRequired: "Choose whether there will be an additional driver",
   holdersFailed: (m: string) => `The item was created, but a driver was not added: ${m}`,
   period: (start: string, end: string) => `${start} – ${end}`,
-  unpaidHold: (key: string, due: string) => `${key} (due ${due}) is not paid: the document is issued automatically once it is marked paid.`,
+  unpaidNote: (key: string, due: string) => `⚠️ ${key} (due ${due}) is not paid. The document can still be issued by hand.`,
   paymentDay: (key: string) => `Today is the payment day (${key}): once the payment is completed, the customer's and the drivers' documents are renewed automatically. You may also issue by hand; the rule then issues no second one.`,
   // Letters (ADR-0111).
   newLetter: "New outgoing letter",
