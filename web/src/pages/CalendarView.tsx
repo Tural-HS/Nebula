@@ -443,6 +443,21 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
   );
 }
 
+const MORE_TONE = {
+  brand: "border-brand-300 bg-brand-100 text-brand-800 hover:bg-brand-200 dark:border-brand-800 dark:bg-brand-950 dark:text-brand-200 dark:hover:bg-brand-900",
+  neutral: "border-zinc-300 bg-zinc-100 text-zinc-800 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700",
+  late: "border-red-300 bg-red-100 text-red-800 hover:bg-red-200 dark:border-red-800 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900",
+};
+
+/** Opens the whole day. As wide as the cards above it, so the hidden ones are not missed. */
+function MoreButton({ tone, onClick, children }: { tone: keyof typeof MORE_TONE; onClick: () => void; children: string }) {
+  return (
+    <button type="button" onClick={onClick} className={cn("w-full rounded-md border px-2 py-1 text-center text-sm font-semibold", MORE_TONE[tone])}>
+      {children}
+    </button>
+  );
+}
+
 function DayCell({ day, inMonth, today, info, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
   day: string; inMonth: boolean; today: boolean; info: DayInfo; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
   onOpen: (n: number) => void; onMore: () => void;
@@ -483,15 +498,11 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
         <DraggableCard key={it.id} item={it} members={members} canEdit={canEdit} onOpen={onOpen} compact />
       ))}
       {more > 0 && (
-        <button type="button" onClick={onMore} className="self-start rounded px-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-400">
-          {tc.more(more)}
-        </button>
+        <MoreButton tone="brand" onClick={onMore}>{tc.more(more)}</MoreButton>
       )}
       {nextShown.shown.map((n) => <NextCard compact today={todayDate} key={"next:" + n.item.id} next={n} report={report} members={members} onOpen={onOpen} />)}
       {nextShown.more > 0 && (
-        <button type="button" onClick={onMore} className="self-start rounded px-1 text-2xs font-medium text-zinc-600 hover:underline dark:text-zinc-400">
-          {tc.moreNext(nextShown.more)}
-        </button>
+        <MoreButton tone="neutral" onClick={onMore}>{tc.moreNext(nextShown.more)}</MoreButton>
       )}
       {lateShown.shown.map((l) => (
         <button
@@ -512,9 +523,7 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
         </button>
       ))}
       {lateShown.more > 0 && (
-        <button type="button" onClick={onMore} className="self-start rounded px-1 text-2xs font-medium text-red-700 hover:underline dark:text-red-400">
-          {tc.moreLate(lateShown.more)}
-        </button>
+        <MoreButton tone="late" onClick={onMore}>{tc.moreLate(lateShown.more)}</MoreButton>
       )}
     </div>
   );
