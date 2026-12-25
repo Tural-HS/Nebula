@@ -6,10 +6,9 @@ import (
 	"time"
 )
 
-// Guards of issued documents (ADR-0136): no document by hand while an
-// installment is overdue and unpaid (the payment rule issues it once paid),
-// and an issued document's period is corrected only by an admin on the day
-// of issue.
+// Guards of issued documents: an overdue, unpaid installment is reported but
+// a document may still be issued by hand (ADR-0150), and an issued document's
+// period is corrected only by an admin on the day of issue (ADR-0136).
 func TestDocumentGuards(t *testing.T) {
 	e := newAttachEnv(t, Attachments{MaxFileBytes: 5 << 20, MaxPerItem: 50})
 	cfg, _, _, _, _ := e.docSetup()
@@ -44,7 +43,7 @@ func TestDocumentGuards(t *testing.T) {
 	}
 	// Due today is not yet late.
 	e.must(201, "carol", "POST", payItems, map[string]any{"title": "Borclu", "due_date": day(today), "fields": map[string]any{"contract": "C-1"}})
-	// Overdue and unpaid: held back, for the customer and the renewal alike.
+	// Overdue and unpaid: reported.
 	late := e.must(201, "carol", "POST", payItems, map[string]any{"title": "Borclu", "due_date": day(today.AddDate(0, 0, -3)), "fields": map[string]any{"contract": "C-1"}}).Body
 	// An installment of another customer does not count.
 	e.must(201, "carol", "POST", payItems, map[string]any{"title": "Başqa", "due_date": day(today.AddDate(0, 0, -9)), "fields": map[string]any{"contract": "C-2"}})
@@ -53,24 +52,26 @@ func TestDocumentGuards(t *testing.T) {
 	if !ok || u["key"] != "PAY-"+formatNumber(late["number"]) || u["due"] != day(today.AddDate(0, 0, -3)) {
 		t.Fatalf("unpaid = %v", unpaidOf())
 	}
-	if r := e.call("carol", "POST", docs, map[string]any{"template_id": templateID}); r.Status != 409 || errCode(r) != "document_unpaid" {
-		t.Fatalf("issue while unpaid: %d %s", r.Status, r.Raw)
-	}
+	// A member may issue all the same.
+	e.must(201, "carol", "POST", docs, map[string]any{"template_id": templateID})
 
-	// Paying it issues the document automatically and lifts the hold.
+	// Paying it clears the warning; the document issued by hand covers the
+	// paid period, so the rule issues no second one.
 	e.must(200, "carol", "PATCH", payItems+"/"+formatNumber(late["number"]), map[string]any{"version": late["version"], "fields": map[string]any{"paid": true}})
 	e.drain()
 	if u := unpaidOf(); u != nil {
 		t.Fatalf("after payment, unpaid = %v", u)
 	}
 	var doc map[string]any
+	issued := 0
 	for _, it := range e.must(200, "alice", "GET", docItems, nil).Body["items"].([]any) {
 		if d := it.(map[string]any); d["fields"].(map[string]any)["full_name"] == "Borclu" {
 			doc = d
+			issued++
 		}
 	}
-	if doc == nil {
-		t.Fatal("payment issued no document")
+	if issued != 1 {
+		t.Fatalf("documents after the payment: %d, want 1", issued)
 	}
 	docPath := docItems + "/" + formatNumber(doc["number"])
 	start := doc["fields"].(map[string]any)["issue_date"].(string)

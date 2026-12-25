@@ -1,6 +1,6 @@
 # ADR-0136: Etibarnamə ödənişdən sonra; verilmiş sənədin tarixi yalnız admin tərəfindən, verildiyi gün
 
-- Status: Qəbul edilib
+- Status: Qəbul edilib; "əvvəlcə ödəniş" hissəsini [ADR-0150](0150-issue-while-overdue.md) əvəz edib
 - Tarix: 2026-12-16
 - Miqrasiya: yoxdur
 - Əsas: [ADR-0104](0104-manual-issue-payment-day.md) (əl ilə vermə), [ADR-0106](0106-document-payment-schedule.md)

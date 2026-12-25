@@ -21,7 +21,6 @@ export const terr = {
     complete_requires: "Tamamlamak için gerekli tüm alanları işaretleyin.",
     document_period_admin: "Verilmiş belgenin tarihlerini yalnızca yönetici değiştirebilir.",
     document_period_locked: "Verilmiş belgenin tarihleri yalnızca verildiği gün düzeltilebilir.",
-    document_unpaid: "Müşteri ödeme yapmadı: belge ödemeden sonra otomatik oluşturulur.",
     document_source_closed: "Sözleşme kapandı: bu müşteriye ve sürücülerine vekâlet verilmez.",
     document_not_last: "Belgeler sondan silinir: önce daha büyük numaralı belgeleri silin ya da hepsini birlikte seçin.",
     email_not_configured: "E-posta göndermek için SMTP ayarlanmamış. Bir yönetici bunu çalışma alanı ayarlarından yapabilir.",

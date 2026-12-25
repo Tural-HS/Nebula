@@ -21,7 +21,6 @@ export const terr = {
     complete_requires: "Tick every required field before completing.",
     document_period_admin: "Only an admin can change the dates of an issued document.",
     document_period_locked: "The dates of an issued document can be corrected only on the day it was issued.",
-    document_unpaid: "The customer has not paid: the document is issued automatically after the payment.",
     document_source_closed: "The contract is closed: no power of attorney is issued for it.",
     document_not_last: "Documents are removed from the last one: remove the higher-numbered ones first, or select them together.",
     email_not_configured: "SMTP is not set up for sending email. An admin can set it up in the workspace settings.",

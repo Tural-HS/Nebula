@@ -1089,10 +1089,6 @@ func (s *Store) IssueDocument(ctx context.Context, p IssueDocumentParams) (Item,
 			return err
 		}
 		if p.Actor.UserID != uuid.Nil {
-			// Payment first (ADR-0136): the payment rule issues it once paid.
-			if err := requirePaid(ctx, tx, p.WorkspaceID, t, src, today); err != nil {
-				return err
-			}
 			// On the payment day too a person may issue (ADR-0147, replacing
 			// ADR-0142's lock); the rule then issues no second one.
 			if err := requireSourceOpen(ctx, tx, p.WorkspaceID, t, src); err != nil {
@@ -1187,9 +1183,6 @@ func (s *Store) RenewDocument(ctx context.Context, wsID, projectID uuid.UUID, nu
 			return err
 		}
 		if actor.UserID != uuid.Nil {
-			if err := requirePaid(ctx, tx, wsID, t, src, start); err != nil {
-				return err
-			}
 			if err := requireSourceOpen(ctx, tx, wsID, t, src); err != nil {
 				return err
 			}
@@ -1671,8 +1664,8 @@ type IssuableTemplate struct {
 	// when the template keeps no period.
 	Start  *string `json:"start"`
 	Months *int    `json:"months"`
-	// Unpaid: the overdue installment that holds a document back (ADR-0136),
-	// nil when it may be issued.
+	// Unpaid: an overdue, unpaid installment, shown as a warning (ADR-0150);
+	// nil when there is none.
 	Unpaid *UnpaidInstallment `json:"unpaid"`
 	// PaymentDay: the installment due today (ADR-0142); the rule renews the
 	// documents once it is paid, and the button is off for the day.

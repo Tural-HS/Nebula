@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,12 +12,9 @@ import (
 
 // Guards of issued documents (ADR-0136).
 //
-//   - Payment first: a person cannot issue (or renew) a document of a
-//     template that a payment rule issues (an enabled issue_document rule
-//     with match and start_on, e.g. "MAH: paid → power of attorney") while
-//     the source has an installment whose due date has passed and which is
-//     not marked paid. The rule issues it once the installment is paid. A
-//     new contract (no installment due yet) is not held back.
+//   - An overdue, unpaid installment is shown next to the issue button but
+//     holds nothing back: a person may issue all the same (ADR-0150, which
+//     replaced ADR-0136's "payment first").
 //   - The period of an issued document (the template's start and end
 //     fields) is fixed once issued: only a workspace admin may correct it,
 //     and only on the day the document was issued.
@@ -133,16 +129,6 @@ func paymentDueToday(ctx context.Context, q querier, wsID uuid.UUID, t DocumentT
 		return k, true, nil
 	}
 	return "", false, nil
-}
-
-// requirePaid refuses a person's issue while the source owes a payment.
-func requirePaid(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, src issueSource, today time.Time) error {
-	key, due, ok, err := unpaidInstallment(ctx, q, wsID, t, src, today)
-	if err != nil || !ok {
-		return err
-	}
-	return &ConflictError{Code: "document_unpaid", Message: fmt.Sprintf(
-		"%s (due %s) is not paid; the document is issued automatically once it is marked paid", key, due.Format("02.01.2006"))}
 }
 
 // checkDocumentPeriod guards a person's change of an issued document's
