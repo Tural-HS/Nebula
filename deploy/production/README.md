@@ -302,26 +302,31 @@ Artıq fayllar (bazada sətri olmayan) zərərsizdir: worker onları növbəyə 
 
 #### Lokal volume → restic (S3-ə, şifrəli)
 
-pgBackRest-dən **ayrı** bucket/prefix və ayrı açar istifadə edin. Image-i digest ilə pinləyin və yeniləmədən əvvəl
-digest-i yoxlayın: `docker buildx imagetools inspect restic/restic:0.20.0`.
+`scripts/files-backup.sh` hər gecə faylların şifrəli nüsxəsini off-site S3-ə göndərir. pgBackRest-dən **ayrı** bucket və
+yalnız ona açılan açar istifadə edin.
 
 ```bash
-# /etc/nebula/restic.env (0400 root): RESTIC_REPOSITORY=s3:https://<s3-endpoint>/<bucket>/nebula-files
-#   AWS_ACCESS_KEY_ID=…  AWS_SECRET_ACCESS_KEY=…  RESTIC_PASSWORD_FILE=/run/secrets/restic_password
-# /etc/nebula/secrets/restic_password: openssl rand -base64 32 (offline nüsxəsi olmadan repo bərpa olunmur!)
-# Docker seçimləri (-v) image adından ƏVVƏL gəlməlidir, ona görə komanda və image ayrıdır.
+# /etc/nebula/restic.env (0400 root):
+#   RESTIC_REPOSITORY=s3:https://<s3-endpoint>/<bucket>/nebula-files
+#   AWS_DEFAULT_REGION=<region>
+#   AWS_SHARED_CREDENTIALS_FILE=/run/secrets/restic_aws
+#   RESTIC_PASSWORD_FILE=/run/secrets/restic_password
+# Sir faylları (0440 root:nebula-secrets), /etc/nebula/secrets:
+#   restic_password   openssl rand -base64 32 (offline nüsxəsi olmadan repo bərpa olunmur!)
+#   restic_aws        [default] / aws_access_key_id = … / aws_secret_access_key = …
 RESTIC='docker run --rm --env-file /etc/nebula/restic.env
-  -v /etc/nebula/secrets/restic_password:/run/secrets/restic_password:ro'
+  -v /etc/nebula/secrets/restic_password:/run/secrets/restic_password:ro
+  -v /etc/nebula/secrets/restic_aws:/run/secrets/restic_aws:ro'
 IMG=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 VOL=$(docker volume ls -q --filter label=com.docker.compose.volume=attachments)
 
-$RESTIC $IMG init                                                          # bir dəfə
-$RESTIC -v "$VOL":/data:ro $IMG backup /data --host nebula --tag attachments   # hər gecə, DB backup-dan sonra (~03:00 UTC)
-$RESTIC $IMG forget --host nebula --tag attachments --keep-daily 14 --keep-weekly 8 --prune   # ≥ 4 həftəlik PITR pəncərəsi
-$RESTIC $IMG check --read-data-subset=5%                                   # həftəlik
+$RESTIC $IMG init                                   # bir dəfə
+sudo ./scripts/files-backup.sh check                # ilk nüsxə və yoxlama
+sudo systemctl enable --now nebula-files-backup-run.timer nebula-files-backup-check.timer
 ```
 
-Hələ timer yoxdur: cron/systemd-ə əl ilə əlavə edin və nəticəni izləyin (follow-up: `nebula-files-backup.timer` + metrik).
+B.e.–şənbə 03:00 UTC-də nüsxə alınır, bazar günü əlavə olaraq saxlanan məlumatın 20%-i oxunub yoxlanılır. 14 gündəlik və
+8 həftəlik nüsxə saxlanılır. Alert: `NebulaFilesBackupFailing`.
 
 **Bərpa:**
 
@@ -692,6 +697,8 @@ Gözlənilən: repo ≈ 5 × full (rotasiya zamanı müvəqqəti 5-ci) + diff-l�
 
 1. Off-site bucket (versioning/Object Lock ilə, bölmə 4) və yalnız bu bucket üçün açar. Sir faylları (`0440 root:nebula-secrets`):
    `/etc/nebula/secrets/pgbackrest_repo2_s3_key`, `/etc/nebula/secrets/pgbackrest_repo2_s3_key_secret`.
+   Bucket-də default retention `compliance`, 30 gün və lifecycle (gizlədiləndən 30 gün sonra silinmə) yandırın: host-un
+   açarı ələ keçsə belə, nüsxələr silinə bilmir. Backblaze B2 ilə yoxlanılıb (region `eu-central-003`, URI style `host`).
 2. `.env`:
    ```bash
    COMPOSE_FILE=compose.yaml:compose.shared-host.yaml:compose.local-s3.yaml:compose.repo2-offsite.yaml
@@ -701,6 +708,7 @@ Gözlənilən: repo ≈ 5 × full (rotasiya zamanı müvəqqəti 5-ci) + diff-l�
    PGBACKREST_REPO2_S3_URI_STYLE=host           # path: MinIO/Garage
    PGBACKREST_REPO2_PATH=/nebula-prod
    PGBACKREST_BACKUP_REPO=2                     # iki repo ilə backup --repo tələb edir; timer-lər yeni repo-ya yazır
+   RESTORE_TEST_REPO=2                          # aylıq restore testi də yeni repo-dan
    ```
    v0.1.0 image-inin wrapper-i yalnız repo1 açarlarını yükləyir; override repo-dakı yeni `postgres/nebula-pgbackrest`-i mount edir (image yenilənəndə həmin sətir silinir).
 3. ```bash
