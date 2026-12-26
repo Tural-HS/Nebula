@@ -1,0 +1,15 @@
+# Off-site backup of the uploaded files. Instance = run (daily) or check (weekly, also verifies data).
+[Unit]
+Description=Nebula uploaded files backup (%i)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/nebula/deploy/production
+ExecStart=/opt/nebula/deploy/production/scripts/files-backup.sh %i
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Failure shows up as nebula_files_backup_last_run_success == 0 and in the journal.

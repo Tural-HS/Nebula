@@ -65,7 +65,7 @@ case ${RESTORE_TEST_REPO:-1} in
 	s3_endpoint=${PGBACKREST_REPO2_S3_ENDPOINT:?} s3_region=${PGBACKREST_REPO2_S3_REGION:?} s3_bucket=${PGBACKREST_REPO2_S3_BUCKET:?}
 	s3_uri_style=${PGBACKREST_REPO2_S3_URI_STYLE:-host} s3_path=${PGBACKREST_REPO2_PATH:-/nebula-prod}
 	s3_verify=${PGBACKREST_REPO2_S3_VERIFY_TLS:-y} key_prefix=pgbackrest_repo2_s3 network=${RESTORE_TEST_REPO2_NETWORK:-bridge}
-	ca_file=${PGBACKREST_REPO2_S3_CA_FILE:-}
+	ca_file=${PGBACKREST_REPO2_S3_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
 	;;
 *) die "RESTORE_TEST_REPO must be 1 or 2" ;;
 esac

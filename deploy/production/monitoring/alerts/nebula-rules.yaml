@@ -168,6 +168,15 @@ groups:
         annotations:
           summary: "Last {{ $labels.type }} backup failed"
 
+      - alert: NebulaFilesBackupFailing
+        expr: |
+          nebula_files_backup_last_run_success == 0
+          or time() - nebula_files_backup_last_success_timestamp_seconds > 26 * 3600
+        labels: { severity: critical }
+        annotations:
+          summary: "The uploaded files have no fresh off-site backup"
+          description: "journalctl -u 'nebula-files-backup@*'"
+
       - alert: NebulaWALArchivingFailing
         expr: |
           increase(pg_stat_archiver_failed_count[15m]) > 0
