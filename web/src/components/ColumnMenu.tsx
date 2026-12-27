@@ -6,7 +6,7 @@ import type { FieldDefinition } from "../api/types";
 import { t } from "../i18n";
 import { tv } from "../i18n-views";
 import { cn } from "../lib/cn";
-import { choicesValue, containsValue, FILTER_EMPTY, FILTER_SET, filterKind, parseFilter, pickedChoices, rangeValue } from "../lib/columnFilter";
+import { choicesValue, containsValue, FILTER_EMPTY, FILTER_SET, filterKind, halfTypedDate, parseFilter, pickedChoices, rangeValue } from "../lib/columnFilter";
 import { Button, Input, Label, Select } from "./ui";
 
 // A filter or sort reloads the list, which can remount the table (loading
@@ -177,6 +177,11 @@ function FilterEditor({ def, kind, value, onApply, onLive }: {
       onLive(v);
     }, delay);
   };
+  const liveRange = (a: string, b: string) => {
+    // Drop the pending value too: it is from before this keystroke.
+    if (kind === "date" && halfTypedDate(a, b)) window.clearTimeout(timer.current);
+    else live(rangeValue(a, b));
+  };
   const applyNow = (v: string) => {
     window.clearTimeout(timer.current);
     sent.current = v;
@@ -270,11 +275,11 @@ function FilterEditor({ def, kind, value, onApply, onLive }: {
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor={`${base}-f`}>{tv.rangeFrom}</Label>
-            <Input id={`${base}-f`} autoFocus type={kind === "date" ? "date" : "number"} step="any" value={from} onChange={(e) => { setFrom(e.target.value); live(rangeValue(e.target.value, to)); }} />
+            <Input id={`${base}-f`} autoFocus type={kind === "date" ? "date" : "number"} step="any" value={from} onChange={(e) => { setFrom(e.target.value); liveRange(e.target.value, to); }} />
           </div>
           <div>
             <Label htmlFor={`${base}-t`}>{tv.rangeTo}</Label>
-            <Input id={`${base}-t`} type={kind === "date" ? "date" : "number"} step="any" value={to} onChange={(e) => { setTo(e.target.value); live(rangeValue(from, e.target.value)); }} />
+            <Input id={`${base}-t`} type={kind === "date" ? "date" : "number"} step="any" value={to} onChange={(e) => { setTo(e.target.value); liveRange(from, e.target.value); }} />
           </div>
         </div>
       )}

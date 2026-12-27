@@ -83,6 +83,24 @@ describe("CalendarView", () => {
     expect(card.className.includes("bg-white")).toBe(overdue === null);
   });
 
+  it("shows the next month when the table's \"this month\" filter came along", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      asked.push(url);
+      const range = url.includes("due_from=") && !url.includes("due=month");
+      const body = url.includes("/items") ? { items: range ? [{ ...item("2032-01-15", {}), overdue: false }] : [], next_cursor: null } : {};
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "", due: "month" }} month="2032-01" today="2031-12-22" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const card = await screen.findByTestId("calendar-item");
+    expect(card.closest("[data-day]")?.getAttribute("data-day")).toBe("2032-01-15");
+    expect(asked.some((u) => u.includes("due_from=2031-12-29"))).toBe(true);
+  });
+
   // Late since 25 November: 15, 27, 30 and 31 days.
   it.each([["2031-12-10", "1"], ["2031-12-22", "2"], ["2031-12-25", "2"], ["2031-12-26", "3"]])("colours the next card's dot by how late the customer is (today: %s)", async (today, band) => {
     render(

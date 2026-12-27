@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"testing"
 )
 
@@ -92,6 +93,14 @@ func TestPaidUntickReopens(t *testing.T) {
 	ch := last["changes"].([]any)[0].(map[string]any)
 	if last["rule"] != "unpaid, past due true" || last["actor"] != nil || ch["key"] != "status_id" || ch["to"] == statuses["in_progress"] {
 		t.Fatalf("status change by the rule: %v", last)
+	}
+	// Found by part of the title, with Azerbaijani letters folded.
+	it := e.must(201, "alice", "POST", items, map[string]any{"title": "İslam ŞƏHANƏ"}).Body
+	for _, q := range []string{"islam", "sehane", "Şəhanə"} {
+		if got := e.must(200, "alice", "GET", changes+"?"+url.Values{"item": {q}}.Encode(), nil).Body["changes"].([]any); len(got) != 1 ||
+			got[0].(map[string]any)["item_key"] != it["key"] {
+			t.Fatalf("changes of %q: %v", q, got)
+		}
 	}
 	for _, bad := range []string{"?from=2026-13-01", "?field=nope", "?actor=x", "?project=lower"} {
 		if r := e.call("alice", "GET", changes+bad, nil); r.Status != 422 && r.Status != 400 {

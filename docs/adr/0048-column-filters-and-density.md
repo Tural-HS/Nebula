@@ -36,6 +36,12 @@ ilə ←/→ (yarım rem), Home və ya iki klik standart enə qaytarır. Tutacaq
 eni deyir). En brauzerdə, layihə üzrə yadda qalır (sıxlıq kimi — ekrana bağlıdır, görünüşə yox); telefonda
 cədvəl öz uyğun enlərini saxlayır.
 
+## Əlavə (2026-12-27): "Xeyr" işarəsiz deməkdir
+
+`field.<açar>=false` bəli/xeyr sahəsində dəyəri olmayan kartları da qaytarır (`NOT fields @> {"açar": true}`). Cədvəl
+toxunulmamış xananı da işarəsiz göstərir, dəqiq `false` isə yalnız işarəsi götürülmüş kartları tapırdı. "Boşdur" filtri
+əvvəlki kimi yalnız heç toxunulmamışları verir. Tarix aralığında il tam yazılmayıbsa, canlı filtr gözləyir.
+
 ## Açıq suallar
 
 - "Boşdur / boş deyil" operatoru.

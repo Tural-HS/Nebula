@@ -71,7 +71,7 @@ const VIEW_ICON = { table: "☰", board: "▥", calendar: "📅" } as const;
 
 /** Every filter back to "any" (search and view settings stay). */
 function clearFilters(): Partial<PageState> {
-  return { assignee: "", due: "", approval: "", blocked: false, sla: "", status: [], fields: {}, state: "" };
+  return { assignee: "", due: "", approval: "", blocked: false, sla: "", category: "", status: [], fields: {}, state: "" };
 }
 
 /** History state of the URL changes the items page makes itself. */
@@ -157,6 +157,19 @@ export function ItemsPage() {
     for (const it of used) for (const st of it.statuses) if (!seen.has(st.id)) seen.set(st.id, st);
     return [...seen.values()];
   }, [types.data, projectCounts.data]);
+  // The filter panel offers what this project has: the statuses and fields of
+  // its item types, plus whatever the current filter already names. Another
+  // project's field would only ever give an empty list.
+  const panelStatuses = useMemo(() => {
+    const offered = new Set(tableStatuses.map((s) => s.id));
+    return [...tableStatuses, ...statuses.filter((s) => !offered.has(s.id) && state.status.includes(s.id))];
+  }, [tableStatuses, statuses, state.status]);
+  const panelFields = useMemo(() => {
+    const used = typesInUse(types.data ?? [], projectCounts.data?.by_status);
+    if (used.length === 0) return fields;
+    const keys = new Set([...used.flatMap((ty) => ty.fields.map((f) => f.key)), ...Object.keys(state.fields)]);
+    return new Map([...fields].filter(([k]) => keys.has(k)));
+  }, [types.data, projectCounts.data, fields, state.fields]);
   // A project with a letter blank (the letter register, ADR-0111) gets one
   // create button per item type instead of "+ New": the blank's types make
   // letters, the others open the form with their type chosen (ADR-0114).
@@ -501,8 +514,8 @@ export function ItemsPage() {
   const filterPicker = (inline: boolean) => (
     <FilterPicker
       inline={inline}
-      statuses={statuses}
-      fields={fields}
+      statuses={panelStatuses}
+      fields={panelFields}
       status={state.status}
       values={state.fields}
       onStatus={(ids) => { applyState({ status: [...ids].sort() }); }}

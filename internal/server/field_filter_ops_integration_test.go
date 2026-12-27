@@ -83,6 +83,15 @@ func TestFieldFilterOperators(t *testing.T) {
 	check(enc("bal", "is:set"), "Əliyev", "İsmayılov", "Wild_card")
 	check(enc("loan", "is:empty"), "Boş")
 
+	// Yes/no: "no" is every item that is not ticked, also one nobody touched.
+	e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "sent", "name": "Göndərilib", "type": "boolean"})
+	e.must(200, "alice", "PUT", bindPath("task", "sent"), map[string]any{})
+	mk("Göndərilib", map[string]any{"sent": true})
+	mk("Göndərilməyib", map[string]any{"sent": false})
+	check(enc("sent", "true"), "Göndərilib")
+	check(enc("sent", "false"), "Göndərilməyib", "Əliyev", "İsmayılov", "Wild_card", "Boş")
+	check(enc("sent", "false")+"&"+enc("bal", "751.."), "Wild_card")
+
 	// Any of several choices (select and multi_select).
 	sel := e.must(201, "alice", "POST", fieldsPath, map[string]any{"key": "branch", "name": "Filial", "type": "select",
 		"options": map[string]any{"choices": []map[string]any{{"label": "Baş ofis"}, {"label": "Gəncə"}, {"label": "Sumqayıt"}}}}).Body
