@@ -1113,6 +1113,8 @@ type fieldCond struct {
 //     an inclusive range;
 //   - "is:empty" / "is:set" on any field;
 //   - "in:id1,id2" on select and multi_select fields: any of the choices.
+//
+// "false" on a yes/no field also matches items without a value.
 const maxContainsFilter = 100
 
 // Filter values every field type accepts, and the choice-list limit.
@@ -1268,6 +1270,18 @@ func fieldFilterConditions(ctx context.Context, q querier, wsID uuid.UUID, filte
 			}
 			out = append(out, conds...)
 			continue
+		}
+		// "No" on a yes/no field is every item that is not ticked, as the table
+		// shows it: a box nobody has touched yet has no stored value.
+		if def.Type == FieldBoolean {
+			if b, err := strconv.ParseBool(f.Value); err == nil && !b {
+				frag, err := json.Marshal(map[string]any{f.Key: true})
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, fieldCond{SQL: "NOT i.fields @> ?::jsonb", Args: []any{string(frag)}})
+				continue
+			}
 		}
 		var raw any = f.Value
 		switch def.Type {

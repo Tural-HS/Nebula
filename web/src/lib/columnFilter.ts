@@ -50,6 +50,14 @@ export function rangeValue(from: string, to: string): string {
   return a || b ? `${a}..${b}` : "";
 }
 
+/**
+ * True while a year is still being typed: a date input reports "0002-12-24"
+ * and "0202-12-24" on the way to 2026, which would filter by those years.
+ */
+export function halfTypedDate(...bounds: string[]): boolean {
+  return bounds.some((b) => b.startsWith("0"));
+}
+
 /** The parts of a stored value, for the editor's inputs. */
 export function parseFilter(value: string | undefined): { contains: string; from: string; to: string; exact: string } {
   const v = value ?? "";

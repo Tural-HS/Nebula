@@ -88,7 +88,11 @@ const collision: CollisionDetection = (args) => {
 
 function useRangeItems(ws: string, project: string, filters: ItemFilters, from: string, to: string, byField: boolean) {
   // By a date field every item is loaded (the server ranges due dates only).
-  const f: ItemFilters = byField ? { ...filters, sort: "number" } : { ...filters, sort: "due", dueFrom: from, dueTo: to };
+  // "This month" is a list filter; the calendar shows the month it is on, so
+  // the next month is not empty when the filter came along from the table.
+  const f: ItemFilters = byField
+    ? { ...filters, sort: "number" }
+    : { ...filters, due: filters.due === "month" ? "" : (filters.due ?? ""), sort: "due", dueFrom: from, dueTo: to };
   const q = useInfiniteQuery({
     // Under keys.items: every item mutation refreshes the calendar too.
     queryKey: [...keys.items(ws, project), "calendar", f],

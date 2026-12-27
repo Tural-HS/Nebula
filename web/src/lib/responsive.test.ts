@@ -36,6 +36,7 @@ describe("activeFilterCount", () => {
   it("counts each filter the sheet holds", () => {
     expect(activeFilterCount({ assignee: "", due: "", status: [], fields: {} })).toBe(0);
     expect(activeFilterCount({ assignee: "me", due: "overdue", status: ["a", "b"], fields: { cost: "x" } })).toBe(5);
+    expect(activeFilterCount({ assignee: "", due: "", status: [], fields: {}, sla: "breached", category: "todo" })).toBe(2);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition, Member, Status } from "../api/types";
-import { filterChips } from "./filterChips";
+import { filterChips, filterValueText } from "./filterChips";
 import { emptyState } from "./views";
 
 const S1 = "00000000-0000-4000-8000-000000000001";
@@ -27,5 +27,15 @@ describe("filterChips", () => {
   it("shows the passive archive as a chip that goes back to active items (ADR-0131)", () => {
     const chips = filterChips({ ...emptyState(), state: "passive" }, statuses, fields, members);
     expect(chips).toEqual([{ key: "state", label: "Vəziyyət: Arxiv (passiv)", clear: { state: "" } }]);
+  });
+  it("shows the status category, so it can be cleared", () => {
+    const chips = filterChips({ ...emptyState(), category: "todo" }, statuses, fields, members);
+    expect(chips).toEqual([{ key: "category", label: "Status: Görüləcək", clear: { category: "" } }]);
+  });
+  it("puts a field filter's value in words", () => {
+    const prio = fields.get("prio");
+    expect(filterValueText(prio, "in:c1,gone")).toBe("Yüksək, ?");
+    expect(filterValueText(prio, "is:empty")).toBe("boşdur");
+    expect(filterValueText(undefined, "x")).toBe("x");
   });
 });

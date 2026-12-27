@@ -9,6 +9,8 @@ import { t } from "../i18n";
 import { tv } from "../i18n-views";
 import { canShowOnCard } from "../lib/cardChips";
 import { cn } from "../lib/cn";
+import { FILTER_EMPTY, FILTER_SET } from "../lib/columnFilter";
+import { filterValueText } from "../lib/filterChips";
 import { valueType } from "../lib/formula";
 import { statusGroups } from "../lib/statusNames";
 import { BUILTIN_COLUMNS, columnHeader, DEFAULT_COLUMNS, MAX_COLUMNS, moveColumn, placeColumn, viewFromState, type PageState } from "../lib/views";
@@ -400,6 +402,8 @@ export function CardFieldsPicker({ columns, fields, onChange, inline }: {
 
 const MOVE_BUTTON = "rounded px-1.5 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:hover:bg-zinc-800";
 
+const isListValue = (v: string | undefined) => v !== undefined && (v === FILTER_EMPTY || v === FILTER_SET || v.startsWith("in:"));
+
 export function FilterPicker({ statuses, fields, status, values, onStatus, onField, onClear, inline }: {
   statuses: Status[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -441,6 +445,8 @@ export function FilterPicker({ statuses, fields, status, values, onStatus, onFie
           <Label htmlFor={`filter-${f.key}`}>{tv.fieldFilter(f.name)}</Label>
           <Select id={`filter-${f.key}`} value={values[f.key] ?? ""} onChange={(e) => { onField(f.key, e.target.value); }}>
             <option value="">{tv.anyValue}</option>
+            {/* Set in the column's own menu (several choices, empty, set): shown, not lost as "any". */}
+            {isListValue(values[f.key]) && <option value={values[f.key]}>{filterValueText(f, values[f.key] ?? "")}</option>}
             {valueType(f) === "boolean" ? (
               <>
                 <option value="true">{t.yes}</option>

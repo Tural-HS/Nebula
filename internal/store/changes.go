@@ -113,7 +113,8 @@ func (s *Store) ItemChanges(ctx context.Context, p ChangesParams) ([]ChangeEntry
 		if m := changeItemRe.FindStringSubmatch(strings.ToUpper(q)); m != nil {
 			add("p.key = ? AND i.number = ?::bigint", m[1], m[2])
 		} else {
-			add(`i.title ILIKE '%' || replace(replace(replace(?, '\', '\\'), '%', '\%'), '_', '\_') || '%'`, q)
+			// Azerbaijani letters and case folded, like the table search.
+			add(`lower(search_fold(i.title)) LIKE '%' || lower(search_fold(?::text)) || '%'`, likeEscape(q))
 		}
 	}
 	if p.Field != "" {

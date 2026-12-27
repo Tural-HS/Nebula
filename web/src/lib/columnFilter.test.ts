@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldDefinition } from "../api/types";
-import { choicesValue, containsValue, filterKind, operatorText, parseFilter, pickedChoices, rangeValue } from "./columnFilter";
+import { choicesValue, containsValue, filterKind, halfTypedDate, operatorText, parseFilter, pickedChoices, rangeValue } from "./columnFilter";
 
 const base: FieldDefinition = { id: "f", key: "x", name: "X", type: "text", options: {}, archived: false } as unknown as FieldDefinition;
 const def = (patch: Partial<FieldDefinition>): FieldDefinition => ({ ...base, ...patch });
@@ -63,5 +63,14 @@ describe("empty, set and several choices", () => {
     expect(operatorText("is:set", (b) => b, w)).toBe("doludur");
     expect(parseFilter("is:empty")).toEqual({ contains: "", from: "", to: "", exact: "" });
     expect(parseFilter("in:a,b").exact).toBe("");
+  });
+});
+
+describe("halfTypedDate", () => {
+  it("is true while a year is being typed", () => {
+    expect(halfTypedDate("0002-12-24", "")).toBe(true);
+    expect(halfTypedDate("2026-12-24", "0202-12-24")).toBe(true);
+    expect(halfTypedDate("2026-12-24", "")).toBe(false);
+    expect(halfTypedDate("", "")).toBe(false);
   });
 });
