@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -42,15 +41,12 @@ func (s *Store) ProjectPeriods(ctx context.Context, wsID, projectID uuid.UUID, v
 	if rules.Periods == nil {
 		return out, nil
 	}
-	var visible bool
-	err = s.pool.QueryRow(ctx, `SELECT `+visibleProjectFor("p", "$3", "$4")+` FROM projects p
-		WHERE p.id = $1 AND p.workspace_id = $2 AND p.archived_at IS NULL`,
-		rules.Periods.Project, wsID, v.UserID, RoleAtLeast(v.Role, RoleAdmin)).Scan(&visible)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !visible) {
-		return out, nil
-	}
+	visible, err := s.periodsVisible(ctx, wsID, rules.Periods.Project, v)
 	if err != nil {
 		return PeriodTable{}, err
+	}
+	if !visible {
+		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `
 		WITH RECURSIVE rws AS (

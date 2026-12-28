@@ -539,7 +539,7 @@ func (s *Store) itemFilter(ctx context.Context, p ListItemsParams, withStatus bo
 		where = append(where, cond)
 	}
 	if len(p.FieldFilters) > 0 {
-		conds, err := fieldFilterConditions(ctx, s.pool, p.WorkspaceID, p.FieldFilters)
+		conds, err := s.listFieldConditions(ctx, p)
 		if err != nil {
 			return nil, nil, err
 		}

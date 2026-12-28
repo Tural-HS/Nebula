@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/url"
 	"strconv"
 	"testing"
 
@@ -148,6 +149,46 @@ func TestPeriodSync(t *testing.T) {
 		e.drain()
 		if f := e.must(200, "alice", "GET", leas+"/1", nil).Body["fields"].(map[string]any); f["k_ins"] != kIns["Ateshgah"] {
 			t.Fatalf("row changed: %v", f)
+		}
+	})
+
+	// The row holds 2027 (year 2, Ateshgah); year 1 ended in 2026.
+	t.Run("a filter on a year column looks at every year (ADR-0083)", func(t *testing.T) {
+		find := func(user string, want int, kv ...string) {
+			t.Helper()
+			q := url.Values{}
+			for i := 0; i < len(kv); i += 2 {
+				q.Set("field."+kv[i], kv[i+1])
+			}
+			r := e.must(200, user, "GET", leas+"?"+q.Encode(), nil).Body["items"].([]any)
+			c := e.must(200, user, "GET", leas+"/counts?"+q.Encode(), nil).Body["total"]
+			if len(r) != want || c != float64(want) {
+				t.Fatalf("%s %v: %d items, count %v, want %d", user, kv, len(r), c, want)
+			}
+		}
+		find("alice", 1, "k_end", "2027-01-01..2027-12-31") // the row's own year
+		find("alice", 1, "k_end", "2026-01-01..2026-12-31") // the year before
+		find("alice", 0, "k_end", "2025-01-01..2025-12-31")
+		// Year 2's policy was edited to Qala on its own; the choice goes by label.
+		find("alice", 1, "k_ins", kIns["Qala"])
+		find("alice", 1, "k_ins", "in:"+kIns["Qala"]+","+kIns["Ateshgah"])
+		// Two filters of one group must match in the same year.
+		find("alice", 1, "k_ins", kIns["Ateshgah"], "k_end", "2026-01-01..2026-12-31")
+		find("alice", 0, "k_ins", kIns["Qala"], "k_end", "2026-01-01..2026-12-31")
+		// Another group's year does not count.
+		find("alice", 0, "m_ins", mIns["Ateshgah"])
+		// A bad value is still an error.
+		if r := e.call("alice", "GET", leas+"?field.k_ins=nope", nil); r.Status != 422 {
+			t.Fatalf("bad choice: %d", r.Status)
+		}
+		// Who cannot see the policies' project filters by the row alone.
+		if _, err := e.pool.Exec(context.Background(), `UPDATE projects SET visibility = 'private' WHERE id = $1::uuid`, acmeID); err != nil {
+			t.Fatal(err)
+		}
+		find("carol", 0, "k_end", "2026-01-01..2026-12-31")
+		find("carol", 1, "k_end", "2027-01-01..2027-12-31")
+		if _, err := e.pool.Exec(context.Background(), `UPDATE projects SET visibility = 'workspace' WHERE id = $1::uuid`, acmeID); err != nil {
+			t.Fatal(err)
 		}
 	})
 
