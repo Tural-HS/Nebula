@@ -26,3 +26,15 @@ sonra cədvəlin üstündəki "İl" seçimi ilə açılırdı. Bir anda yalnız 
 - `ItemTable`-ın `alias` parametri: surət sütun üçün əsas sütun (xana, redaktə, en), qısa başlıq, tam ad
   (ekran oxuyucu üçün "Ad · 2-ci il"), qrup (il zolağı, rəng) və aç/bağla.
 - "İl" seçimi (v0.4.30–v0.4.31) və `?year=` xəritəli layihədə yoxdur; xəritəsiz layihələrdə il düymələri qalır.
+
+## Əlavə (2026-12-28): filtr bütün illərə baxır
+
+Xəritəli sütunda filtr indi sətri **istənilən ilinə** görə tapır: ya sətrin öz dəyəri, ya da həmin qrupun (KASKO,
+İcbari) bağlı dövr qeydlərindən biri uyğun gəlməlidir. Əvvəl yalnız sətrin öz dəyərinə, yəni ən yeni ilə baxırdı və
+1-ci il sütununda "PAŞA" görünən, 2-ci ili başqa şirkətdə olan müştəri "PAŞA" filtrində çıxmırdı.
+
+- Eyni qrupun bir neçə filtri **eyni ildə** ödənməlidir (şirkət və bitmə tarixi).
+- İki seçim sahəsinin seçimləri ada görə uyğunlaşdırılır (sinxronda olduğu kimi, ADR-0080).
+- Dövrlərin layihəsini görməyən istifadəçi üçün filtr yalnız sətrin öz dəyərinə baxır.
+- "Boşdur" da eyni qayda ilə işləyir: hər hansı ilin xanası boşdursa, sətir çıxır.
+- Sıralama və cəm sətrin öz dəyəri üzrə qalır; menyu 1-ci il sütunundadır və bütün illərə aiddir.

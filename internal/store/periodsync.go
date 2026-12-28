@@ -87,7 +87,7 @@ func (s *Store) SyncPeriods(ctx context.Context, wsID, itemID uuid.UUID) (change
 
 // choiceLabels maps each select field to its choices (ID -> label), so a
 // value moves between two select fields by label.
-func choiceLabels(ctx context.Context, tx pgx.Tx, wsID uuid.UUID) (map[string]map[string]string, error) {
+func choiceLabels(ctx context.Context, tx querier, wsID uuid.UUID) (map[string]map[string]string, error) {
 	rows, err := tx.Query(ctx, `SELECT key, options FROM field_definitions
 		WHERE workspace_id = $1 AND field_type = 'select' AND archived_at IS NULL`, wsID)
 	if err != nil {
