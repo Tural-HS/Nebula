@@ -14,6 +14,7 @@ import { renewalWatches } from "../lib/periods";
 import type { FieldDefinition, FieldValue, Item, Member } from "../api/types";
 import { tlg } from "../i18n-ledger";
 import { cn } from "../lib/cn";
+import { isAmount } from "../lib/formula";
 import { DUE_TODAY_CELL, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 import { formatFieldValue } from "../lib/views";
 import { ChoiceChip } from "./ChoiceChip";
@@ -45,6 +46,10 @@ export function YearTabs({ years, year, main }: { years: number; year: number; m
   );
 }
 
+/** Year cells line up with the row's own cells: numbers to the right, and as wide as an editable cell. */
+const cellClass = (def: FieldDefinition | undefined) =>
+  cn("-mx-1 block w-[calc(100%+0.5rem)] min-w-0 truncate rounded px-1", isAmount(def) ? "text-right tabular-nums" : "text-left");
+
 /** One period field: its value (with renewal colours), editable in place. */
 export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSave, label }: {
   c: PeriodCell | undefined;
@@ -59,8 +64,8 @@ export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSa
 }) {
   const editorId = useId();
   const [editing, setEditing] = useState(false);
-  if (!c) return <span className="text-zinc-400 dark:text-zinc-500">—</span>;
   const def = fields.get(fieldKey);
+  if (!c) return <span className={cn(cellClass(def), "text-zinc-400 dark:text-zinc-500")}>—</span>;
   const raw = c.fields[fieldKey];
   const editable = canEdit && def !== undefined && !def.archived && def.type !== "formula" && def.next_number == null;
   if (editable && editing) {
@@ -82,7 +87,7 @@ export function PeriodValue({ c, fieldKey, fields, members, canEdit, watch, onSa
     "data-late": mark && mark !== "today" ? mark : undefined,
     "data-due-today": mark === "today" ? "" : undefined,
     "data-period": `${c.project_key}-${String(c.number)}`,
-    className: cn("-mx-1 block w-full min-w-0 truncate rounded px-1 text-left", fill),
+    className: cn(cellClass(def), fill),
   };
   if (!editable) return <span {...common} title={text}>{shown}</span>;
   return (
@@ -109,7 +114,7 @@ export function NextPeriodValue({ def, members, canStart, label, onStart }: {
   const [editing, setEditing] = useState(false);
   const editable = canStart && def !== undefined && !def.archived && def.type !== "formula" && def.next_number == null;
   if (!editable) {
-    return <span className="text-zinc-400 dark:text-zinc-500" title={canStart ? undefined : tlg.noYearYet}>—</span>;
+    return <span className={cn(cellClass(def), "text-zinc-400 dark:text-zinc-500")} title={canStart ? undefined : tlg.noYearYet}>—</span>;
   }
   if (editing) {
     return (
@@ -122,7 +127,7 @@ export function NextPeriodValue({ def, members, canStart, label, onStart }: {
   }
   return (
     <button type="button" title={tlg.startYear} aria-label={`${label ?? def.name}: — (${tlg.startYear})`}
-      className="-mx-1 block w-full min-w-0 rounded px-1 text-left text-zinc-400 hover:ring-1 hover:ring-zinc-300 dark:text-zinc-500 dark:hover:ring-zinc-600"
+      className={cn(cellClass(def), "text-zinc-400 hover:ring-1 hover:ring-zinc-300 dark:text-zinc-500 dark:hover:ring-zinc-600")}
       onClick={() => { setEditing(true); }}>
       —
     </button>
@@ -181,7 +186,7 @@ export function PeriodYearTable({ ws, project, rows, cells, year, config, fields
               <Fragment key={g.id}>
                 <th scope="col" className={cn(th, "border-l")}><span className="sr-only">{tlg.openPeriod}</span></th>
                 {config.columns.map((k) => (
-                  <th key={`${g.id}:${k}`} scope="col" className={th}>{fields.get(k)?.name ?? k}</th>
+                  <th key={`${g.id}:${k}`} scope="col" className={cn(th, isAmount(fields.get(k)) && "text-right")}>{fields.get(k)?.name ?? k}</th>
                 ))}
               </Fragment>
             ))}
