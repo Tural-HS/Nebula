@@ -111,6 +111,8 @@ test.describe("admin", () => {
     expect((await alice.patch(path, { data: { version, fields: { paid: true } } })).status()).toBe(200);
     await alice.dispose();
     await page.setViewportSize({ width: 390, height: 844 });
+    // A busy server's first "too many requests" must not hide the action.
+    await page.route("**/items/1/payments/last", (route) => route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "slow down" } } }), { times: 1 });
     await page.goto(`${seed.url}?item=1`);
     const panel = page.getByRole("dialog", { name: "QA-1" });
     await panel.getByText("⋯").click();

@@ -729,7 +729,9 @@ export function ItemsPage() {
               }} />
           )}
           {canEdit && !addRow && !typeButtons && (
-            <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreateType(undefined); setCreating(true); }}>
+            // Off until the letterheads are known: a register's "+" is a menu,
+            // and an early tap would open the wrong form.
+            <Button variant="primary" disabled={letterBlanks.isPending} aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreateType(undefined); setCreating(true); }}>
               {compact ? <span aria-hidden className="text-lg leading-none">+</span> : t.newItem}
             </Button>
           )}
