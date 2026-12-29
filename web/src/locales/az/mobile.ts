@@ -3,6 +3,9 @@ export const tm = {
   moreActions: "Digər əməliyyatlar",
   filtersSheet: "Filtrlər və görünüş",
   viewSection: "Görünüş və sıralama",
+  // Editing and selecting in a phone's list (ADR-0154).
+  cell: { saveNext: "Saxla və növbəti", clear: "Tarixi sil" },
+  pick: { start: "Seç", all: "Hamısı", field: "Sahə", more: "Digər" },
   // The card list (ADR-0153).
   list: {
     listMode: "Siyahı görünüşü",

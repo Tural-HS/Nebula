@@ -89,7 +89,7 @@ export function FilterChips({ chips, onClear, onClearAll }: {
             aria-label={tlg.removeFilter(c.label)}
             title={tlg.removeFilter(c.label)}
             onClick={() => { onClear(c.clear); }}
-            className="inline-flex h-7 max-w-64 items-center gap-1 rounded-md bg-zinc-100 pr-1.5 pl-2 text-xs text-zinc-800 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+            className="inline-flex h-7 pointer-coarse:h-9 max-w-64 items-center gap-1 rounded-md bg-zinc-100 pr-1.5 pl-2 text-xs text-zinc-800 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
           >
             <span className="truncate">{c.label}</span>
             <span aria-hidden className="text-zinc-400">✕</span>
@@ -98,7 +98,7 @@ export function FilterChips({ chips, onClear, onClearAll }: {
       ))}
       {chips.length > 1 && (
         <li className="shrink-0">
-          <button type="button" onClick={onClearAll} className="h-7 rounded-md px-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100">
+          <button type="button" onClick={onClearAll} className="h-7 pointer-coarse:h-9 rounded-md px-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100">
             {tlg.clearFilters}
           </button>
         </li>

@@ -5,6 +5,9 @@ export const tm = {
   moreActions: "More actions",
   filtersSheet: "Filters and view",
   viewSection: "View and sorting",
+  // Editing and selecting in a phone's list (ADR-0154).
+  cell: { saveNext: "Save and next", clear: "Clear date" },
+  pick: { start: "Select", all: "All", field: "Field", more: "More" },
   // The card list (ADR-0153).
   list: {
     listMode: "List layout",

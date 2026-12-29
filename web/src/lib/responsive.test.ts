@@ -10,7 +10,7 @@ describe("displayColumns", () => {
   });
 
   it("pins the title first and folds the key into it on narrow screens", () => {
-    expect(displayColumns(cols, true)).toEqual({ columns: ["title", "type", "status", "field.cost"], keyInTitle: true });
+    expect(displayColumns(cols, true)).toEqual({ columns: ["title", "status", "field.cost", "type"], keyInTitle: true });
   });
 
   it("moves the title first even when it was not second", () => {

@@ -6,6 +6,8 @@ import { flattenPages } from "../lib/board";
 import { itemsQueryString, useItemCounts, useItems, useItemTotals, type ItemFilters, type ReportConfig } from "../api/hooks";
 import type { FieldDefinition, FieldSums, Status, StatusCategory } from "../api/types";
 import { monthOf, monthTitle } from "../lib/calendar";
+import { useCompact } from "../lib/responsive";
+import { Icon } from "./icons";
 import { LATE_CHIP } from "../lib/overdue";
 import { categoryCounts, overdueBreakdown, reportNumbers } from "../lib/report";
 import { emptyState, filtersOf, formatDecimal } from "../lib/views";
@@ -60,8 +62,10 @@ export function ReportPanel({ ws, project, config, statuses, fields, today, onOp
   const splitTotal = splitParts.reduce((s, x) => s + x.sum, 0);
   const loading = totals.isPending || counts.isPending;
 
-  const [open, setOpen] = useState(readOpen);
-  const toggle = () => { const next = !open; setOpen(next); writeOpen(next); };
+  // A phone starts with the one-line summary: opened, the panel left five rows of the table.
+  const compact = useCompact();
+  const [open, setOpen] = useState(() => readOpen(compact));
+  const toggle = () => { const next = !open; setOpen(next); writeOpen(compact, next); };
   const month = monthTitle(monthOf(today));
   const late = lateCount > 0 && (
     <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-800 dark:bg-red-950/60 dark:text-red-300">{tv.reportLate(lateCount)}</span>
@@ -76,16 +80,16 @@ export function ReportPanel({ ws, project, config, statuses, fields, today, onOp
   if (!open) {
     return (
       <section aria-label={tv.reportTitle(month)} data-testid="report-panel" className="px-3 pt-2 md:px-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-white px-4 py-1.5 text-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-          <span className="font-semibold">{month}</span>
-          <span className="h-1.5 w-28 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800" aria-hidden>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-white px-4 py-1.5 max-md:flex-nowrap max-md:gap-x-3 max-md:py-0 max-md:pr-1 text-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+          <span className="font-semibold whitespace-nowrap">{month}</span>
+          <span className="h-1.5 w-28 max-md:w-auto max-md:flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800" aria-hidden>
             <span className="block h-full bg-emerald-600 dark:bg-emerald-500" style={{ width: `${String(Math.min(100, n.percent))}%` }} />
           </span>
           <span className="font-semibold tabular-nums">{loading ? "…" : `${String(n.percent)}%`}</span>
-          <Stat inline label={tv.reportPlanShort} value={loading ? "…" : money(n.plan)} />
-          <Stat inline label={tv.reportPaid} value={loading ? "…" : money(n.paid)} tone="paid" />
+          {!compact && <Stat inline label={tv.reportPlanShort} value={loading ? "…" : money(n.plan)} />}
+          {!compact && <Stat inline label={tv.reportPaid} value={loading ? "…" : money(n.paid)} tone="paid" />}
           <Stat inline label={tv.reportRemainingShort} value={loading ? "…" : money(n.remaining)} tone="rest" />
-          {late}
+          {!compact && late}
           {chevron}
         </div>
       </section>
@@ -119,16 +123,16 @@ export function ReportPanel({ ws, project, config, statuses, fields, today, onOp
             ))}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-            <span>🔔 {tv.reportToday}: <b className="font-medium text-zinc-900 tabular-nums dark:text-zinc-100">{dueToday.length} · {money(todaySum)}</b></span>
+            <span className="flex items-center gap-1"><Icon name="calendar" className="size-4" /> {tv.reportToday}: <b className="font-medium text-zinc-900 tabular-nums dark:text-zinc-100">{dueToday.length} · {money(todaySum)}</b></span>
             {overdue.worst && (
-              <span>⚠️ {tv.reportWorst}:{" "}
+              <span className="flex items-center gap-1"><Icon name="clock" className="size-4" /> {tv.reportWorst}:{" "}
                 <button type="button" className="font-medium text-red-700 hover:underline dark:text-red-400" onClick={() => { if (overdue.worst) onOpen(overdue.worst.item.number); }}>
                   {overdue.worst.item.key} · {tv.reportDays(overdue.worst.days)}
                 </button>
               </span>
             )}
             {splitParts.length > 0 && splitTotal > 0 && (
-              <span>💵 {splitParts.map((p, i) => (
+              <span>{splitParts.map((p, i) => (
                 <span key={p.label}>{i > 0 && " · "}{p.label} <b className="font-medium text-zinc-900 tabular-nums dark:text-zinc-100">{String(Math.round((p.sum / splitTotal) * 100))}%</b></span>
               ))}</span>
             )}
@@ -140,18 +144,20 @@ export function ReportPanel({ ws, project, config, statuses, fields, today, onOp
 }
 
 const OPEN_KEY = "nebula.report.open";
+const PHONE_OPEN_KEY = "nebula.report.open.phone";
 
-function readOpen(): boolean {
+function readOpen(compact: boolean): boolean {
   try {
-    return globalThis.localStorage.getItem(OPEN_KEY) !== "0";
+    const stored = globalThis.localStorage.getItem(compact ? PHONE_OPEN_KEY : OPEN_KEY);
+    return stored === null ? !compact : stored !== "0";
   } catch {
-    return true;
+    return !compact;
   }
 }
 
-function writeOpen(open: boolean): void {
+function writeOpen(compact: boolean, open: boolean): void {
   try {
-    globalThis.localStorage.setItem(OPEN_KEY, open ? "1" : "0");
+    globalThis.localStorage.setItem(compact ? PHONE_OPEN_KEY : OPEN_KEY, open ? "1" : "0");
   } catch {
     // storage blocked: the choice lasts for this page
   }

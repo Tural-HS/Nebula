@@ -369,6 +369,10 @@ export function ItemsPage() {
   const selectedNumbers = selection.key === listKey ? selection.numbers : EMPTY;
   const selectedItems = useMemo(() => all.filter((it) => selectedNumbers.has(it.number)), [all, selectedNumbers]);
   const setSelected = (numbers: Set<number>) => { setSelection({ key: listKey, numbers }); };
+  // Phones pick rows in a mode of their own (ADR-0154): "Seç" or a held row
+  // starts it, the bar's ✕ or a finished change ends it.
+  const [picking, setPicking] = useState(false);
+  const endPicking = () => { setPicking(false); setSelected(new Set()); };
   const [selectingAll, setSelectingAll] = useState(false);
   const selectAll = async () => {
     // Every row of the filtered result, loading further pages up to the cap.
@@ -402,6 +406,11 @@ export function ItemsPage() {
           if (selectingAll) return;
           if (selectedNumbers.size > 0) setSelected(new Set());
           else void selectAll();
+        },
+        picking,
+        start: (n) => {
+          setPicking(true);
+          setSelected(new Set(n > 0 ? [n] : []));
         },
       }
     : undefined;
@@ -745,7 +754,7 @@ export function ItemsPage() {
           </p>
         )}
         {compact ? (
-          <div className="flex items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
             {searchBox("min-w-0 flex-1")}
             <Button aria-haspopup="dialog" onClick={() => { setSheet(true); }} className="shrink-0">
               {tv.filters}
@@ -754,6 +763,12 @@ export function ItemsPage() {
               )}
             </Button>
             {viewTabs}
+            {/* What is applied, one tap to remove, as beside the desktop's toolbar. */}
+            {chips.length > 0 && (
+              <div className="min-w-0 basis-full">
+                <FilterChips chips={chips} onClear={(patch) => { applyState(patch); }} onClearAll={() => { applyState(clearFilters()); }} />
+              </div>
+            )}
           </div>
         ) : (
           <div className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
@@ -897,7 +912,7 @@ export function ItemsPage() {
                     hasMore={items.hasNextPage} loadMore={() => void items.fetchNextPage()} onOpen={(n) => { setParam("item", String(n)); }} />
                 </div>
               ) : (<>
-              {compact && (!cards || all.length === 0) && <div className="px-3 py-2"><PhoneListSwitch count={totals.data?.count} /></div>}
+              {compact && (!cards || all.length === 0) && <div className="px-3 py-2"><PhoneListSwitch count={totals.data?.count} onPick={tableSelection && !picking && all.length > 0 ? () => { tableSelection.start?.(0); } : undefined} /></div>}
               {cards ? (all.length > 0 && (rules.isPending ? <Spinner /> : (
                 <div className="min-h-0 flex-1">
                   <PhoneCards
@@ -916,6 +931,7 @@ export function ItemsPage() {
                     loadMore={() => void items.fetchNextPage()}
                     onOpen={(n) => { setParam("item", String(n)); }}
                     inline={inline}
+                    selection={tableSelection}
                   />
                 </div>
               ))) : (<>
@@ -986,6 +1002,22 @@ export function ItemsPage() {
             </div>
           )}
         </div>
+        {view === "table" && compact && picking && (
+          <BulkBar
+            ws={ws}
+            project={project}
+            projectKey={project}
+            selected={selectedItems}
+            types={types.data ?? []}
+            assignable={assignable}
+            fields={fields}
+            isAdmin={isAdmin}
+            strict={projectData?.strict_cancel ?? false}
+            strictRemove={strictRemove}
+            onClear={endPicking}
+            phone={{ onAll: () => void selectAll(), busy: selectingAll }}
+          />
+        )}
         </>)}
       </div>
 

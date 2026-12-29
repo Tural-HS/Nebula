@@ -9,10 +9,14 @@ import { usePaymentUndo } from "../components/usePaymentUndo";
 import { Button, Dialog, DueChip } from "../components/ui";
 import { t } from "../i18n";
 import { tm } from "../i18n-mobile";
+import { PickMark } from "../components/PickMark";
+import { tc } from "../i18n-calendar";
 import { cn } from "../lib/cn";
+import { useLongPress, type HoldHandlers } from "../lib/useLongPress";
 import type { InlineEdit } from "../lib/inline";
 import { itemLateLevel, LATE_CELL, type LateLevel } from "../lib/overdue";
 import { callHref, cardColumns, payGroups, payTotals, type PayCard, type PayFields, type PayGroup } from "../lib/phoneCards";
+import type { TableSelection } from "./ItemTable";
 import { setPhoneList, usePhoneList } from "../lib/phoneList";
 import { amountText, columnHeader, fieldKey, formatFieldValue, isFieldColumn, withUnit } from "../lib/views";
 
@@ -65,9 +69,11 @@ export interface PhoneCardsProps {
   onOpen: (n: number) => void;
   /** Absent for read-only users: no "paid" then. */
   inline?: InlineEdit | undefined;
+  /** Picking cards for a bulk change (ADR-0154); absent for read-only users. */
+  selection?: TableSelection | undefined;
 }
 
-export function PhoneCards({ items, columns, cardFields, fields, members, report, paidField, monthList, count, today, hasMore, loadingMore, loadMore, onOpen, inline }: PhoneCardsProps) {
+export function PhoneCards({ selection, items, columns, cardFields, fields, members, report, paidField, monthList, count, today, hasMore, loadingMore, loadMore, onOpen, inline }: PhoneCardsProps) {
   const [confirming, setConfirming] = useState<PayCard | null>(null);
   const [saving, setSaving] = useState(false);
   const [hint, setHint] = useState(() => !hintSeen());
@@ -79,6 +85,11 @@ export function PhoneCards({ items, columns, cardFields, fields, members, report
   const totals = useMemo(() => payTotals(groups), [groups]);
   const planDef = report ? fields.get(report.plan_field) : undefined;
   const money = (n: number) => withUnit(amountText(n, planDef), planDef).replace(/[.,]00(?=\D|$)/, "");
+
+  const picking = selection?.picking === true;
+  const hold = useLongPress(picking ? undefined : selection?.start);
+  // While picking, a card has one meaning: ticked or not.
+  const pick = (it: Item) => (picking ? { on: selection.selected.has(it.number), label: tc.select(it.key), toggle: () => { selection.toggle(it.number); } } : undefined);
 
   const slides = (it: Item) => callHref(it, fields) !== null;
   const showHint = hint && items.some((it) => slides(it) || (pay !== null && inline !== undefined));
@@ -168,8 +179,8 @@ export function PhoneCards({ items, columns, cardFields, fields, members, report
       : days === null ? tm.list.noDate
         : days > 0 ? tm.list.daysLate(days) : days === 0 ? tm.list.today : tm.list.daysLeft(-days);
     return (
-      <Slide title={item.title} href={callHref(item, fields)} onSlide={onSlide} onPay={canPay(c) ? () => { closeSlide(); setConfirming(c); } : undefined}>
-        <CardButton level={level} onOpen={() => { onOpen(item.number); }}>
+      <Slide off={picking} title={item.title} href={callHref(item, fields)} onSlide={onSlide} onPay={canPay(c) ? () => { closeSlide(); setConfirming(c); } : undefined}>
+        <CardButton level={level} pick={pick(item)} hold={hold(item.number)} onOpen={() => { onOpen(item.number); }}>
           <span className="flex items-start gap-3">
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{item.title}</span>
@@ -195,8 +206,8 @@ export function PhoneCards({ items, columns, cardFields, fields, members, report
     const cols = cardColumns(it, cardFields, columns, fields);
     const withDue = !cols.includes("due_date") && it.due_date !== null && it.overdue;
     return (
-      <Slide title={it.title} href={callHref(it, fields)} onSlide={onSlide}>
-        <CardButton level={itemLateLevel(it, today)} onOpen={() => { onOpen(it.number); }}>
+      <Slide off={picking} title={it.title} href={callHref(it, fields)} onSlide={onSlide}>
+        <CardButton level={itemLateLevel(it, today)} pick={pick(it)} hold={hold(it.number)} onOpen={() => { onOpen(it.number); }}>
           <span className="flex items-start gap-3">
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{it.title}</span>
@@ -213,7 +224,7 @@ export function PhoneCards({ items, columns, cardFields, fields, members, report
   const render = (r: Row): ReactNode => {
     switch (r.kind) {
       case "switch":
-        return <PhoneListSwitch count={count} />;
+        return <PhoneListSwitch count={count} onPick={selection && !picking ? () => { selection.start?.(0); } : undefined} />;
       case "strip":
         return (
           <div className="rounded-xl bg-white p-3 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700" data-testid="pay-strip">
@@ -292,13 +303,21 @@ function Bar({ percent, className }: { percent: number; className?: string }) {
 }
 
 /** The whole card takes an overdue item's band colour, like the calendar. */
-function CardButton({ level, onOpen, children }: { level: LateLevel; onOpen: () => void; children: ReactNode }) {
+function CardButton({ level, onOpen, pick, hold, children }: {
+  level: LateLevel; onOpen: () => void; children: ReactNode;
+  pick: { on: boolean; label: string; toggle: () => void } | undefined;
+  hold: HoldHandlers;
+}) {
   return (
-    <button type="button" onClick={onOpen} data-late={level || undefined}
+    <button type="button" {...hold} onClick={pick ? pick.toggle : onOpen} data-late={level || undefined}
+      {...(pick && { role: "checkbox", "aria-checked": pick.on, "aria-label": pick.label })}
       className={cn(
-        "block w-full rounded-xl p-3 text-left text-sm ring-1 ring-inset focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
+        "relative block w-full rounded-xl p-3 text-left text-sm ring-1 ring-inset select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
         level ? cn(LATE_CELL[level], LATE_RING[level]) : "bg-white ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700",
+        pick && "pl-12",
+        pick?.on && "ring-2 ring-brand-500 dark:ring-brand-400",
       )}>
+      {pick && <PickMark on={pick.on} className="absolute top-1/2 left-3 -translate-y-1/2" />}
       {children}
     </button>
   );
@@ -315,10 +334,10 @@ const LATE_RING: Record<Exclude<LateLevel, 0>, string> = {
  * scrolling moves it (snap points), so an up-down swipe still scrolls the
  * list, and focusing an action by keyboard or screen reader brings it in.
  */
-function Slide({ title, href, onPay, onSlide, children }: {
-  title: string; href: string | null; onPay?: (() => void) | undefined; onSlide: (el: HTMLElement) => void; children: ReactNode;
+function Slide({ off, title, href, onPay, onSlide, children }: {
+  off: boolean; title: string; href: string | null; onPay?: (() => void) | undefined; onSlide: (el: HTMLElement) => void; children: ReactNode;
 }) {
-  if (!href && !onPay) return children;
+  if (off || (!href && !onPay)) return children;
   return (
     <div role="group" aria-label={title} data-testid="card-slide" onScroll={(e) => { onSlide(e.currentTarget); }}
       className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -348,11 +367,12 @@ function PhoneIcon() {
 }
 
 /** "Cards | Table" above a phone's list, with how many items it holds. */
-export function PhoneListSwitch({ count }: { count: number | undefined }) {
+export function PhoneListSwitch({ count, onPick }: { count: number | undefined; onPick?: (() => void) | undefined }) {
   const mode = usePhoneList();
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-xs text-zinc-600 tabular-nums dark:text-zinc-300">{count === undefined ? "" : tm.list.count(count)}</span>
+      {onPick && <Button variant="ghost" className="ml-auto" onClick={onPick}>{tm.pick.start}</Button>}
       <div role="group" aria-label={tm.list.listMode} className="inline-flex rounded-md ring-1 ring-zinc-300 dark:ring-zinc-700">
         {(["cards", "table"] as const).map((m) => (
           <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setPhoneList(m); }}

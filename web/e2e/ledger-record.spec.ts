@@ -69,14 +69,14 @@ test.describe("as admin", () => {
     await expect(page.getByRole("checkbox", { name: "Ödədi, QA-2" })).toHaveAttribute("aria-checked", "true");
   });
 
-  test("on a phone each row shows the phone (tap to call) and amounts under the name", async ({ page }) => {
+  test("on a phone the number to call is beside the name, in reach without scrolling", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${seed.url}?cols=key,title,status,field.phone,field.balance`);
     // Phones start with cards (ADR-0153); this is the table one tap away.
     await page.getByRole("group", { name: "Siyahı görünüşü" }).getByRole("button", { name: "Cədvəl" }).click();
     const row = page.getByRole("row").filter({ hasText: "Kullinan MMC" });
     await expect(row.getByRole("link", { name: "+994 51 561 41 45" }).first()).toHaveAttribute("href", "tel:+994515614145");
-    await expect(row).toContainText("Qalıq: 800,00 ₼");
+    await expect(row).toContainText("800,00 ₼");
     const link = await row.getByRole("link", { name: "+994 51 561 41 45" }).first().boundingBox();
     expect((link?.x ?? 999) + (link?.width ?? 0)).toBeLessThan(390); // visible without scrolling
   });
