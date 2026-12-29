@@ -73,7 +73,7 @@ test.describe("as admin", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${seed.url}?cols=key,title,status,field.phone,field.balance`);
     // Phones start with cards (ADR-0153); this is the table one tap away.
-    await page.getByRole("button", { name: "Cədvəl", exact: true }).last().click();
+    await page.getByRole("group", { name: "Siyahı görünüşü" }).getByRole("button", { name: "Cədvəl" }).click();
     const row = page.getByRole("row").filter({ hasText: "Kullinan MMC" });
     await expect(row.getByRole("link", { name: "+994 51 561 41 45" }).first()).toHaveAttribute("href", "tel:+994515614145");
     await expect(row).toContainText("Qalıq: 800,00 ₼");
