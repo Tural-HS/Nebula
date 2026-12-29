@@ -11,6 +11,7 @@ import { formatDateTime, formatRelative } from "../lib/format";
 import { badgeText, isRequestNotification, notificationHref, notificationLead, notificationText } from "../lib/notifications";
 import { tmr } from "../i18n-member-requests";
 import { tn } from "../i18n-notifications";
+import { PushSettings } from "./PushSettings";
 import { useToast } from "./toast-context";
 import { EmptyState, ErrorState, Spinner } from "./ui";
 
@@ -221,6 +222,7 @@ export function NotificationBell() {
               </ul>
             )}
           </div>
+          <PushSettings />
         </div>
       )}
     </div>

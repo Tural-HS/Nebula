@@ -71,6 +71,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Gecikən müştərinin növbəti ödəniş günləri təqvimdə görünür: [ADR-0148](docs/adr/0148-next-payment-days-in-the-calendar.md)
 - Vacib sahə dəyişəndə və qeyd silinəndə adminlərə bildiriş: [ADR-0149](docs/adr/0149-admin-notices.md)
 - Gecikməsi olan müştəriyə də etibarnamə əl ilə verilir, kartda xəbərdarlıq qalır: [ADR-0150](docs/adr/0150-issue-while-overdue.md)
+- Nebula telefona quraşdırılır, bildiriş cihaza gəlir: [ADR-0151](docs/adr/0151-installable-app-and-push.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

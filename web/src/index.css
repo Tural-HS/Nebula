@@ -183,6 +183,13 @@
   #root {
     height: 100%;
   }
+  /* Installed app (ADR-0151): no browser bar below, so pages end above the
+     home indicator. The header and full-screen panels have their own insets. */
+  @media (display-mode: standalone) {
+    #root {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
   body {
     @apply bg-zinc-100 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
     /* No double-tap zoom delay, no grey flash on tap; pinch zoom still works. */

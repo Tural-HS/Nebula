@@ -4,12 +4,14 @@ import { BrowserRouter, Route, Routes } from "react-router";
 
 import { setUnauthorizedHandler } from "./api/client";
 import { useAuth } from "./auth/context";
+import { PushBridge } from "./components/PushBridge";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ToastProvider } from "./components/toast";
 import { ConfirmProvider } from "./components/confirm";
 import { retryDelay, shouldRetry, shouldRetryMutation } from "./lib/retry";
 import { EmptyState, Spinner } from "./components/ui";
 import { WorkspaceAccent } from "./components/WorkspaceAccent";
+import { takeOpenedPush } from "./lib/push";
 import { t } from "./i18n";
 import { ItemsPage } from "./pages/ItemsPage";
 import { AbsencePage } from "./pages/AbsencePage";
@@ -47,6 +49,15 @@ const WorkCalendarPage = named(() => import("./pages/settings/WorkCalendarPage")
 const RequestStatsPage = named(() => import("./pages/settings/RequestStatsPage"), "RequestStatsPage");
 const TokensPage = named(() => import("./pages/settings/TokensPage"), "TokensPage");
 
+// The notification the app was opened from (?push=<id>), taken out of the URL
+// once, before the router reads it. A module constant would be too early: on
+// the sign-in callback page the URL is not restored yet.
+let opened: number | null | undefined;
+function openedPush(): number | null {
+  opened ??= takeOpenedPush();
+  return opened;
+}
+
 function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
@@ -81,6 +92,7 @@ export function App() {
   }, [user, login, signingOut]);
 
   if (!user) return <Spinner label={t.signingIn} />;
+  const push = openedPush();
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -88,6 +100,7 @@ export function App() {
       <ConfirmProvider>
         <BrowserRouter>
           <WorkspaceAccent />
+          <PushBridge opened={push} />
           <ErrorBoundary>
           <Suspense fallback={<Spinner />}>
           <Routes>

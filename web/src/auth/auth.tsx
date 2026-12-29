@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { setTokenProvider } from "../api/client";
 import { AuthContext, type AuthState } from "./context";
+import { disablePushForSignOut } from "../lib/push";
 import { CALLBACK_PATH, safeReturnPath } from "./oidc";
 
 // The authorization code is single-use. Effects can run twice (React StrictMode,
@@ -74,6 +75,9 @@ export function AuthProvider({ manager, children }: { manager: UserManager; chil
       // page. Without this flag, "no user" would trigger an automatic login
       // redirect that cancels the IdP logout and silently signs the user back in.
       setSigningOut(true);
+      // Needs the token, so before the redirect: a signed-out device gets no
+      // more push notifications (ADR-0151).
+      await disablePushForSignOut();
       try {
         await manager.signoutRedirect();
       } catch (err) {

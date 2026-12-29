@@ -1,0 +1,138 @@
+// Push notifications on this device (ADR-0151): opt-in per device, tied to
+// the person who turned them on.
+import { deletePushSubscription, getPushInfo, savePushSubscription } from "../api/push";
+import { activeLocale } from "../i18n/locale";
+import { isIos, isStandalone } from "./install";
+
+/** Who turned push on here. On a shared phone the next person must not
+ *  receive (or silently inherit) someone else's notifications. */
+const OWNER_KEY = "nebula.push.user";
+
+/** install: iOS only delivers to the installed app; unsupported: say nothing. */
+export type PushState = "unsupported" | "install" | "denied" | "off" | "on";
+
+function owner(): string | null {
+  try {
+    return localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setOwner(id: string | null): void {
+  try {
+    if (id === null) localStorage.removeItem(OWNER_KEY);
+    else localStorage.setItem(OWNER_KEY, id);
+  } catch {
+    // storage blocked: the next start sees no owner and turns push off
+  }
+}
+
+/** The page's service worker, or null (not supported, or `vite dev`). */
+async function registration(): Promise<ServiceWorkerRegistration | null> {
+  if (!("serviceWorker" in navigator)) return null;
+  return (await navigator.serviceWorker.getRegistration()) ?? null;
+}
+
+export function decodeKey(b64url: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64url.replaceAll("-", "+").replaceAll("_", "/"));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+function sameKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const current = sub.options.applicationServerKey;
+  if (!current) return false;
+  const a = new Uint8Array(current);
+  return a.length === key.length && a.every((b, i) => b === key[i]);
+}
+
+export async function pushState(userId: string): Promise<PushState> {
+  if (isIos() && !isStandalone()) return "install";
+  if (!("PushManager" in window) || !("Notification" in window)) return "unsupported";
+  const reg = await registration();
+  if (!reg) return "unsupported";
+  if (Notification.permission === "denied") return "denied";
+  return owner() === userId && (await reg.pushManager.getSubscription()) ? "on" : "off";
+}
+
+async function subscribe(reg: ServiceWorkerRegistration, publicKey: string): Promise<void> {
+  const key = decodeKey(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub, key)) {
+    await sub.unsubscribe(); // made for an earlier server key
+    sub = null;
+  }
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await savePushSubscription(sub.toJSON(), activeLocale());
+}
+
+/** Turns push on for this device. Call it straight from a tap: Safari shows
+ *  the permission question only then, so nothing is awaited before it. */
+export async function enablePush(userId: string): Promise<PushState> {
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return permission === "denied" ? "denied" : "off";
+  const reg = await registration();
+  const info = await getPushInfo();
+  if (!reg || !info.enabled) return "unsupported";
+  await subscribe(reg, info.public_key);
+  setOwner(userId);
+  return "on";
+}
+
+/** Turns push off here and on the server; also part of signing out. The
+ *  browser side goes first: it alone already stops the messages. */
+export async function disablePush(): Promise<void> {
+  setOwner(null);
+  const reg = await registration();
+  if (!reg) return;
+  for (const n of await reg.getNotifications()) n.close();
+  if ("clearAppBadge" in navigator) await navigator.clearAppBadge().catch(() => undefined);
+  const sub = "pushManager" in reg ? await reg.pushManager.getSubscription() : null;
+  if (!sub) return;
+  await sub.unsubscribe();
+  await deletePushSubscription(sub.endpoint);
+}
+
+/** disablePush for signing out: bounded, and never in the way of it. */
+export async function disablePushForSignOut(limitMs = 3000): Promise<void> {
+  await Promise.race([
+    disablePush().catch((err: unknown) => { console.error("push off", err); }),
+    new Promise((resolve) => setTimeout(resolve, limitMs)),
+  ]);
+}
+
+/**
+ * Once per start: refreshes this device on the server (a browser may replace
+ * its subscription at any time), or drops a subscription that is not the
+ * signed-in person's, e.g. after a session that ended without signing out.
+ */
+export async function syncPush(userId: string): Promise<void> {
+  const reg = await registration();
+  if (!reg || !("pushManager" in reg)) return;
+  if (owner() !== userId) {
+    if (owner() !== null || (await reg.pushManager.getSubscription())) await disablePush();
+    return;
+  }
+  if (Notification.permission !== "granted") return;
+  const info = await getPushInfo();
+  if (info.enabled) await subscribe(reg, info.public_key);
+}
+
+/** Registers the service worker (production builds only, see vite.config.ts). */
+export function registerServiceWorker(): void {
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("/sw.js").catch((err: unknown) => { console.error("service worker", err); });
+}
+
+/**
+ * The notification this page was opened from (?push=<id>, set by the service
+ * worker). Removes the parameter; call it before the router reads the URL.
+ */
+export function takeOpenedPush(): number | null {
+  const url = new URL(window.location.href);
+  const raw = url.searchParams.get("push");
+  if (raw === null) return null;
+  url.searchParams.delete("push");
+  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  return /^\d{1,15}$/.test(raw) ? Number(raw) : null;
+}

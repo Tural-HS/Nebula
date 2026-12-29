@@ -75,6 +75,7 @@ func (a *api) routes(r chi.Router) {
 	r.Get("/me", a.me)
 	a.invitationPublicRoutes(r)
 	a.notificationRoutes(r)
+	a.pushRoutes(r)
 	a.homeRoutes(r)
 	a.noteRoutes(r)
 	a.formPublicRoutes(r)
