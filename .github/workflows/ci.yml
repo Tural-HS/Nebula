@@ -112,6 +112,11 @@ jobs:
       - name: Start the stack
         working-directory: .
         run: docker compose up -d --build --wait
+      # The same functions keycloak-passkeys.sh runs in production, against the real Keycloak;
+      # passkey.spec.ts then signs in on the realm they leave behind.
+      - name: Passkey realm settings (off, on, on again)
+        working-directory: .
+        run: deploy/production/scripts/passkeys-ci.sh
       - run: npx playwright install --with-deps chromium
       - name: Playwright (production build + vite preview)
         env:

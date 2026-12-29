@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { setUnauthorizedHandler } from "./api/client";
 import { useAuth } from "./auth/context";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PasskeyResultToast } from "./components/Passkey";
 import { ToastProvider } from "./components/toast";
 import { ConfirmProvider } from "./components/confirm";
 import { retryDelay, shouldRetry, shouldRetryMutation } from "./lib/retry";
@@ -85,6 +86,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
+      <PasskeyResultToast />
       <ConfirmProvider>
         <BrowserRouter>
           <WorkspaceAccent />
