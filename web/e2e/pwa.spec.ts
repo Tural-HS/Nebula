@@ -77,6 +77,8 @@ test("a push shows no names, and a tap opens the card and marks it read", async 
   const id = (await note())?.id ?? 0;
 
   await page.goto("/");
+  // Past the sign-in redirect, which would replace the page mid-test.
+  await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible();
   const push = await worker(page);
   const url = `/w/${seed.ws}/p/QA?item=1`;
   await push({ id, kind: "assigned", key: "QA-1", url, unread: 1, locale: "az" });

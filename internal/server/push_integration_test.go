@@ -112,11 +112,17 @@ func (b *fakeBrowser) answer(status int) {
 }
 
 // push runs the queue including the pushes held for a burst or the night.
+// Real time then moves on to the next ten seconds; here the finished jobs
+// give up their dedupe keys instead, or the next notification of the same ten
+// seconds would find its job already done.
 func (e *p1env) push() {
 	e.t.Helper()
 	e.drain()
 	e.retryNow()
 	e.drain()
+	if _, err := e.pool.Exec(context.Background(), `UPDATE jobs SET dedupe_key = NULL WHERE kind = 'push.send' AND state = 'done'`); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *p1env) count(sql string, args ...any) int {
