@@ -161,6 +161,9 @@ function groupCell(start: boolean, tint: boolean): string {
   return tint ? cn(GROUP_TINT, COL_LINE_TINT) : COL_LINE;
 }
 
+/** A row's checkbox takes clicks around it too: a near miss must not open the card. */
+const PICK = "-m-1.5 flex shrink-0 cursor-pointer p-1.5";
+
 export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer, onReorder }: {
   items: Item[];
   columns: string[];
@@ -341,7 +344,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         );
         return keyInTitle ? (
           <span className="flex min-w-0 flex-col leading-tight">
-            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-zinc-600 dark:text-zinc-300 tabular-nums">
               <span className="shrink-0">{it.key}</span>
               <SignalCell item={it} withDue inline /* the due column is off-screen on phones */ />
             </span>
@@ -561,14 +564,14 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
               movable(c) && "cursor-grab active:cursor-grabbing", dragCol === c && "opacity-50",
               dropAt?.col === c && dragCol !== c && (dropAt.after ? "shadow-[inset_-3px_0_0_var(--color-brand-500)]" : "shadow-[inset_3px_0_0_var(--color-brand-500)]"))}>
             {i === 0 && select && (
-              <input
+              <label className={PICK}><input
                 type="checkbox"
                 aria-label={tc.selectAll}
                 className="size-4 accent-brand-600"
                 checked={select.state === "all"}
                 ref={(el) => { if (el) el.indeterminate = select.state === "some"; }}
                 onChange={select.toggleAll}
-              />
+              /></label>
             )}
             {formulaDef(c) && <span className="mr-1 font-serif italic" title={`${tf.readOnly}\n${tf.title(formulaDef(c)?.options.formula?.expression ?? "")}`}>ƒ</span>}
             {c === "status" && statusDef && onStatusFilter ? (
@@ -675,13 +678,13 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                     return (
                       <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, groupOf(c) ? groupCell(groupStart(i), tintOf(c)) : line(i), i === 0 && select && "flex items-center gap-2")}>
                         {i === 0 && select && (
-                          <input
+                          <label className={PICK}><input
                             type="checkbox"
                             aria-label={tc.select(it.key)}
                             className="size-4 shrink-0 accent-brand-600"
                             checked={select.selected.has(it.number)}
                             onChange={() => { select.toggle(it.number); }}
-                          />
+                          /></label>
                         )}
                         {c === "title" ? (
                           <button type="button" data-row={row.index} className="flex w-full min-w-0 flex-1 text-left hover:underline" onClick={() => { onOpen(it.number); }}>

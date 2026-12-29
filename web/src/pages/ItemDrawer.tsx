@@ -326,9 +326,10 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
   return (
     <div className="flex flex-col">
       {/* Sticky, so closing never needs scrolling back up on a phone. */}
+      {/* Phones: the actions take their own line under the key and close. */}
       {/* The close button has its own slot and the actions wrap, so a narrow
           panel (tablet side panel) never pushes or covers close. */}
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-2 border-b border-zinc-200 bg-white px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 md:px-5 md:py-3 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-2 border-b border-zinc-200 bg-white px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 max-sm:flex-wrap max-sm:gap-y-1 md:px-5 md:py-3 dark:border-zinc-800 dark:bg-zinc-900">
         <span className="flex min-w-0 items-center gap-2 self-center text-sm">
           <span className="shrink-0 font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">{item.key}</span>
           <span className="truncate rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-600 max-sm:hidden dark:bg-zinc-800 dark:text-zinc-300">{item.type.name}</span>
@@ -345,7 +346,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
             </span>
           )}
         </span>
-        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:order-last max-sm:ml-0 max-sm:basis-full max-sm:justify-start">
           <WatchControl ws={ws} project={project} n={item.number} isAdmin={isAdmin} />
           {/* Active / passive (ADR-0131): members and admins, reversible. */}
           {canEdit && (

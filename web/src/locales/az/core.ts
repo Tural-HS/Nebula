@@ -158,6 +158,8 @@ export const t = {
     overdue: (days: number) => `son tarixi keçdi (${String(days)} gün gecikir)`,
     late: (days: number, grace: number) => `${String(grace)} günlük güzəşt bitdi (${String(days)} gün gecikir)`,
     changedField: (name: string) => `"${name}" sahəsini dəyişdi`,
+    dateReminder: "tarixi xatırlatdı",
+    anniversary: "illik tarixi xatırlatdı",
     other: (action: string) => action,
   },
 

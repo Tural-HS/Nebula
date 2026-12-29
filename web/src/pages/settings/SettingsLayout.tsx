@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { NavLink, useParams } from "react-router";
 
 import { useWorkspace } from "../../api/hooks";
@@ -37,10 +37,18 @@ export function SettingsLayout({ title, adminOnly = true, children }: { title: s
   const { ws = "" } = useParams();
   const workspace = useWorkspace(ws);
   const isAdmin = roleAtLeast(workspace.data?.role, "admin");
+  // Phones: the sections scroll sideways; bring the open one into view.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = nav.current;
+    const open = el?.querySelector<HTMLElement>("[aria-current=page]");
+    if (el && open) el.scrollLeft = open.offsetLeft - el.offsetLeft - (el.clientWidth - open.offsetWidth) / 2;
+  }, []);
   const base = `/w/${encodeURIComponent(ws)}/settings/`;
 
   return (
     <Layout
+      title={title}
       crumbs={[
         { label: t.workspaces, to: "/" },
         { label: workspace.data?.name ?? ws, to: `/w/${encodeURIComponent(ws)}` },
@@ -48,7 +56,7 @@ export function SettingsLayout({ title, adminOnly = true, children }: { title: s
       ]}
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-6 p-4 md:flex-row md:p-6">
-        <nav aria-label={ta.settings} className="flex shrink-0 gap-1 overflow-x-auto md:w-48 md:flex-col">
+        <nav ref={nav} aria-label={ta.settings} className="flex shrink-0 gap-1 overflow-x-auto md:w-48 md:flex-col">
           {sections.map(([slug, label]) => (
             <NavLink
               key={slug}

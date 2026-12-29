@@ -8,6 +8,7 @@ import { tmr } from "../i18n-member-requests";
 import { activeLocale } from "../i18n/locale";
 import { todayIn } from "../lib/calendar";
 import { cn } from "../lib/cn";
+import { formatDate } from "../lib/format";
 import { formatPct, periodRange, sortRows, type Period, type PeriodKind, type SortKey } from "../lib/requestStats";
 import { formatWorkMinutes } from "../lib/zonedTime";
 import { Input, Label, Select } from "./ui";
@@ -42,7 +43,7 @@ export function PeriodPicker({ value, onChange, tz }: { value: Period; onChange:
           </div>
         </>
       ) : (
-        <p className="pb-2 text-sm text-zinc-500 tabular-nums dark:text-zinc-400" data-period>{tmr.stats.fromTo(value.from, value.to)}</p>
+        <p className="pb-2 text-sm text-zinc-500 tabular-nums dark:text-zinc-400" data-period>{tmr.stats.fromTo(formatDate(value.from), formatDate(value.to))}</p>
       )}
     </div>
   );
@@ -128,7 +129,7 @@ export function StatsTable({ stats, onPick, picked, showTotal = true, admin = fa
           {rows.map((r) => (
             <tr key={r.user_id} data-member={r.user_id}
               className={cn("border-b border-zinc-100 text-right tabular-nums dark:border-zinc-800/60", picked === r.user_id && "bg-brand-50 dark:bg-brand-950/40")}>
-              <th scope="row" className="py-2 pr-2 pl-4 text-left font-medium">
+              <th scope="row" className="py-2 pr-2 pl-4 text-left font-medium whitespace-nowrap">
                 {onPick ? (
                   <button type="button" aria-pressed={picked === r.user_id} onClick={() => { onPick(r); }} className="text-brand-700 hover:underline dark:text-brand-300">
                     {r.display_name}
@@ -136,7 +137,7 @@ export function StatsTable({ stats, onPick, picked, showTotal = true, admin = fa
                 ) : r.display_name}
               </th>
               {columns.map((c) => (
-                <td key={c.key} data-col={c.key} className="px-2 py-2" title={c.title?.(r)}>
+                <td key={c.key} data-col={c.key} className="px-2 py-2 whitespace-nowrap" title={c.title?.(r)}>
                   {c.cell(r)}
                 </td>
               ))}
@@ -147,7 +148,7 @@ export function StatsTable({ stats, onPick, picked, showTotal = true, admin = fa
           <tfoot>
             <tr data-total className="text-right font-semibold tabular-nums">
               <th scope="row" className="py-2 pr-2 pl-4 text-left">{tmr.stats.total}</th>
-              {columns.map((c) => <td key={c.key} data-col={c.key} className="px-2 py-2" title={c.title?.(stats.total)}>{c.cell(stats.total)}</td>)}
+              {columns.map((c) => <td key={c.key} data-col={c.key} className="px-2 py-2 whitespace-nowrap" title={c.title?.(stats.total)}>{c.cell(stats.total)}</td>)}
             </tr>
           </tfoot>
         )}

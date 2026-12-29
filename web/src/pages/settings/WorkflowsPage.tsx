@@ -44,12 +44,12 @@ function NewWorkflow({ ws }: { ws: string }) {
           e.preventDefault();
           // Start with a sensible default lifecycle; statuses can be edited afterwards.
           adm.createWorkflow.mutate(
-            { name, statuses: [{ name: "To Do", category: "todo" }, { name: "In Progress", category: "in_progress" }, { name: "Done", category: "done" }] },
+            { name, statuses: [{ name: t.category.todo, category: "todo" }, { name: t.category.in_progress, category: "in_progress" }, { name: t.category.done, category: "done" }] },
             { onSuccess: () => { setName(""); fb.ok()(); }, onError: fb.fail },
           );
         }}
       >
-        <label className="text-xs text-zinc-500 dark:text-zinc-400">
+        <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
           {ta.newWorkflow}
           <Input required maxLength={200} value={name} onChange={(e) => { setName(e.target.value); }} className="w-64" />
         </label>
@@ -58,6 +58,9 @@ function NewWorkflow({ ws }: { ws: string }) {
     </Card>
   );
 }
+
+/** Arrow buttons big enough to hit: 24 px, 44 px on touch (WCAG 2.5.8). */
+const MOVE = "inline-flex size-6 items-center justify-center rounded hover:bg-zinc-100 disabled:opacity-30 pointer-coarse:size-11 dark:hover:bg-zinc-800";
 
 function WorkflowCard({ ws, wf }: { ws: string; wf: Workflow }) {
   const adm = useAdminApi(ws);
@@ -96,33 +99,33 @@ function WorkflowCard({ ws, wf }: { ws: string; wf: Workflow }) {
         onBlur={() => { if (name.trim() && name !== wf.name) adm.updateWorkflow.mutate({ id: wf.id, body: { name } }, { onSuccess: fb.ok(), onError: fb.fail }); }}
       />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         <section>
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-zinc-500 dark:text-zinc-400 uppercase">{ta.statuses}</h3>
           <ul className="space-y-1.5">
             {wf.statuses.map((s, i) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="flex flex-col text-2xs leading-none text-zinc-400">
-                  <button type="button" aria-label={ta.a11y.moveUp} disabled={i === 0} onClick={() => void move(i, -1)} className="disabled:opacity-30">▲</button>
-                  <button type="button" aria-label={ta.a11y.moveDown} disabled={i === wf.statuses.length - 1} onClick={() => void move(i, 1)} className="disabled:opacity-30">▼</button>
+              <li key={s.id} className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+                <span className="flex text-2xs leading-none text-zinc-600 dark:text-zinc-300">
+                  <button type="button" aria-label={ta.a11y.moveUp} disabled={i === 0} onClick={() => void move(i, -1)} className={MOVE}>▲</button>
+                  <button type="button" aria-label={ta.a11y.moveDown} disabled={i === wf.statuses.length - 1} onClick={() => void move(i, 1)} className={MOVE}>▼</button>
                 </span>
                 <StatusBadge name={s.name} category={s.category} />
                 <Select
                   aria-label={`${s.name} category`}
                   value={s.category}
-                  className="w-36 py-0.5 text-xs"
+                  className="w-32 py-0.5 text-xs"
                   onChange={(e) => { adm.updateStatus.mutate({ wf: wf.id, id: s.id, body: { category: e.target.value as StatusCategory } }, { onSuccess: fb.ok(), onError: fb.fail }); }}
                 >
                   {CATEGORIES.map((c) => <option key={c} value={c}>{t.category[c]}</option>)}
                 </Select>
                 {s.is_initial ? (
-                  <span className="text-xs text-brand-600">{ta.initial}</span>
+                  <span className="text-xs text-brand-700 dark:text-brand-300">{ta.initial}</span>
                 ) : (
                   <>
                     <Button variant="ghost" className="px-1.5 py-0.5 text-xs" onClick={() => { adm.updateStatus.mutate({ wf: wf.id, id: s.id, body: { is_initial: true } }, { onSuccess: fb.ok(), onError: fb.fail }); }}>
                       {ta.makeInitial}
                     </Button>
-                    <Button variant="ghost" className="px-1.5 py-0.5 text-xs text-red-600" onClick={() => { adm.deleteStatus.mutate({ wf: wf.id, id: s.id }, { onSuccess: fb.ok(), onError: fb.fail }); }}>
+                    <Button variant="dangerGhost" className="px-1.5 py-0.5 text-xs" onClick={() => { adm.deleteStatus.mutate({ wf: wf.id, id: s.id }, { onSuccess: fb.ok(), onError: fb.fail }); }}>
                       {t.delete}
                     </Button>
                   </>
@@ -175,7 +178,7 @@ function WorkflowCard({ ws, wf }: { ws: string; wf: Workflow }) {
                 <span className="text-zinc-400">→</span>
                 <span className="font-medium">{statusName.get(tr.to_status_id)}</span>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400">({tr.name})</span>
-                <Button variant="ghost" className="ml-auto px-1.5 py-0.5 text-xs text-red-600" onClick={() => { adm.deleteTransition.mutate({ wf: wf.id, id: tr.id }, { onSuccess: fb.ok(), onError: fb.fail }); }}>
+                <Button variant="ghost" className="ml-auto px-1.5 py-0.5 text-xs text-red-600 dark:text-red-400" onClick={() => { adm.deleteTransition.mutate({ wf: wf.id, id: tr.id }, { onSuccess: fb.ok(), onError: fb.fail }); }}>
                   {t.delete}
                 </Button>
               </li>

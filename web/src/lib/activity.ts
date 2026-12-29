@@ -75,6 +75,10 @@ export function describe(a: Activity, lookup: Lookup): Line[] {
       return [{ text: t.act.overdue(typeof a.data.days_overdue === "number" ? a.data.days_overdue : 0) }];
     case "item.late":
       return [{ text: t.act.late(typeof a.data.days_overdue === "number" ? a.data.days_overdue : 0, typeof a.data.grace_days === "number" ? a.data.grace_days : 0) }];
+    case "item.date_reminder":
+      return [{ text: t.act.dateReminder }];
+    case "item.anniversary":
+      return [{ text: t.act.anniversary }];
     case "comment.created":
       return [{ text: t.act.commented }];
     case "comment.updated":

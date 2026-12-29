@@ -19,3 +19,11 @@ describe("show", () => {
     expect(show({ key: "due_date", from: null, to: "2026-12-20" }, "to", fields)).not.toBe("2026-12-20");
   });
 });
+
+describe("event names", () => {
+  it("never shows a raw event code for anything the server records", () => {
+    for (const a of ["created", "updated", "deleted", "restored", "payment_reverted", "overdue", "late", "date_reminder", "anniversary", "late_history_corrected", "deactivated", "reactivated", "sla_at_risk", "sla_breached"]) {
+      expect(ta.changes.actions["item." + a], a).toBeTruthy();
+    }
+  });
+});

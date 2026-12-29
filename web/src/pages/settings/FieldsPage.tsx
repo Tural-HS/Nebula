@@ -326,8 +326,8 @@ function UnitFieldCard({ ws, field }: { ws: string; field: FieldDefinition }) {
         adm.updateField.mutate({ key: field.key, body: { options: { unit: unit.trim() } } }, { onSuccess: fb.ok(), onError: fb.fail });
       }}
     >
-      <label className="text-xs text-zinc-500 dark:text-zinc-400">
-        {ta.unit} <span className="text-zinc-500 dark:text-zinc-400">({ta.unitHint})</span>
+      <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <span>{ta.unit} ({ta.unitHint})</span>
         <Input maxLength={8} value={unit} className="max-w-32" onChange={(e) => { setUnit(e.target.value); }} />
       </label>
       {unit.trim() !== saved && <Button type="submit" variant="primary" disabled={adm.updateField.isPending}>{ta.saveUnit}</Button>}

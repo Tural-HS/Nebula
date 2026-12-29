@@ -161,6 +161,8 @@ export const t = {
     overdue: (n: number) => `срок истёк (просрочено на ${String(n)} ${days(n)})`,
     late: (n: number, grace: number) => `льготный срок ${String(grace)} дн. истёк (просрочено на ${String(n)} ${days(n)})`,
     changedField: (name: string) => `изменил(а) поле «${name}»`,
+    dateReminder: "отправил(а) напоминание о дате",
+    anniversary: "отправил(а) напоминание о ежегодной дате",
     other: (action: string) => action,
   },
 
