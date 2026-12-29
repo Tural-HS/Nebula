@@ -57,9 +57,12 @@ const home = (page: Page) => page.getByRole("heading", { level: 1, name: /^Salam
 test("adding this device replaces the password and the code", async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  // The virtual sensor is always touched, so the login page's autofill request would sign in by
+  // itself on every load. A person has to pick a passkey there; this test uses the button.
+  await page.addInitScript(() => { PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false); });
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
 
@@ -81,11 +84,9 @@ test("adding this device replaces the password and the code", async ({ browser }
 
   const signIn = page.getByRole("link", { name: "Face ID və ya barmaq izi ilə daxil ol" });
   const signOutAndUsePasskey = async () => {
-    // Nobody touches the sensor while the page loads: its autofill request waits, the button is used.
-    await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false });
     await page.getByRole("button", { name: "Çıxış" }).click();
     await expect(signIn).toBeVisible();
-    await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: true });
+    await page.waitForLoadState(); // the button's handler is in a module script
     await signIn.click();
   };
   await signOutAndUsePasskey();
