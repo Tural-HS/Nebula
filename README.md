@@ -73,6 +73,7 @@ böyük həcmli məlumatlarda sürətli, tam fərdiləşdirilə bilən, öz serv
 - Gecikməsi olan müştəriyə də etibarnamə əl ilə verilir, kartda xəbərdarlıq qalır: [ADR-0150](docs/adr/0150-issue-while-overdue.md)
 - Nebula telefona quraşdırılır, bildiriş cihaza gəlir: [ADR-0151](docs/adr/0151-installable-app-and-push.md)
 - Face ID / barmaq izi (passkey) ilə giriş, parol və kod ehtiyat qalır: [ADR-0152](docs/adr/0152-passkey-sign-in.md)
+- Telefonda siyahı kartlarla: qruplar, ödəniş faizi, sola sürüşdürmə: [ADR-0153](docs/adr/0153-phone-cards.md)
 - Yol xəritəsi: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Tələblər

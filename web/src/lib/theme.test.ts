@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import initSrc from "../../public/theme-init.js?raw";
-import { applyTheme, parseTheme, resolveTheme, THEME_COLORS, THEME_STORAGE_KEY } from "./theme";
+import { applyTheme, parseTheme, PHONE_QUERY, resolveTheme, THEME_COLORS, THEME_STORAGE_KEY } from "./theme";
 
 describe("parseTheme", () => {
   it("keeps a known choice", () => {
@@ -46,14 +46,15 @@ describe("applyTheme", () => {
   });
 });
 
-function mockMatchMedia(dark: boolean) {
+function mockMatchMedia(dark: boolean, phone = false) {
   const listeners: ((e: { matches: boolean }) => void)[] = [];
   const mq = {
     matches: dark,
     addEventListener: (_: string, l: (e: { matches: boolean }) => void) => listeners.push(l),
     removeEventListener: () => undefined,
   };
-  vi.stubGlobal("matchMedia", () => mq);
+  // The phone query is its own answer; every other query is the OS colour scheme.
+  vi.stubGlobal("matchMedia", (q: string) => (q === PHONE_QUERY ? { ...mq, matches: phone } : mq));
   return {
     flip(next: boolean) {
       mq.matches = next;
@@ -72,7 +73,7 @@ describe("setTheme and startTheme", () => {
     vi.unstubAllGlobals();
   });
 
-  it("stores the choice, applies it at once and forgets it for system", async () => {
+  it("stores the choice, applies it at once, system included", async () => {
     mockMatchMedia(false);
     const theme = await import("./theme");
     theme.startTheme();
@@ -84,7 +85,7 @@ describe("setTheme and startTheme", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
 
     theme.setTheme("system");
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("system");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 
@@ -107,6 +108,19 @@ describe("setTheme and startTheme", () => {
     theme.startTheme();
     expect(theme.currentTheme()).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("starts midnight on a phone until something is chosen (ADR-0153)", async () => {
+    mockMatchMedia(false, true);
+    const theme = await import("./theme");
+    theme.startTheme();
+    expect(theme.currentTheme()).toBe("midnight");
+    expect(document.documentElement.dataset.theme).toBe("midnight");
+
+    // "System" is a choice too and stays one after a reload.
+    theme.setTheme("system");
+    expect(theme.parseTheme(localStorage.getItem(THEME_STORAGE_KEY), true)).toBe("system");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 
   it("still switches when storage is blocked", async () => {
@@ -150,6 +164,25 @@ describe("theme-init.js", () => {
     expect(document.documentElement.style.colorScheme).toBe(want);
     expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(THEME_COLORS[want]);
     expect(resolveTheme(parseTheme(stored), osDark)).toBe(want);
+  });
+});
+
+describe("theme-init.js on a phone (ADR-0153)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.className = "";
+    delete document.documentElement.dataset.theme;
+    document.head.innerHTML = '<meta name="theme-color" content="x">';
+  });
+  afterEach(() => { vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; });
+
+  it.each([[null, "midnight"], ["junk", "midnight"], ["system", "light"], ["light", "light"], ["paper", "paper"]] as const)("stored %s → %s", (stored, want) => {
+    mockMatchMedia(false, true);
+    if (stored) localStorage.setItem(THEME_STORAGE_KEY, stored);
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs our own public/theme-init.js, as the browser would
+    (new Function(initSrc) as () => void)();
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(THEME_COLORS[want]);
+    expect(resolveTheme(parseTheme(stored, true), false)).toBe(want);
   });
 });
 

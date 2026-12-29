@@ -37,9 +37,15 @@ export const THEME_COLORS: Record<ResolvedTheme, string> = {
 
 export const isThemePref = (v: unknown): v is ThemePref => typeof v === "string" && (THEMES as readonly string[]).includes(v);
 
-/** Anything unknown (nothing stored, an old or edited value) means "system". */
-export function parseTheme(stored: string | null | undefined): ThemePref {
-  return isThemePref(stored) ? stored : "system";
+/** A phone: the first look there is midnight (ADR-0153), not a narrow desktop window. */
+export const PHONE_QUERY = "(max-width: 767.98px) and (pointer: coarse)";
+
+/**
+ * Anything unknown (nothing stored, an old or edited value) is the default:
+ * midnight on a phone, the system setting elsewhere.
+ */
+export function parseTheme(stored: string | null | undefined, phone = false): ThemePref {
+  return isThemePref(stored) ? stored : phone ? "midnight" : "system";
 }
 
 export function resolveTheme(pref: ThemePref, systemDark: boolean): ResolvedTheme {
@@ -71,7 +77,9 @@ function readStored(): string | null {
 
 const systemDark = () => typeof window.matchMedia === "function" && window.matchMedia(DARK_QUERY).matches;
 
-let pref: ThemePref = parseTheme(readStored());
+const onPhone = () => typeof window.matchMedia === "function" && window.matchMedia(PHONE_QUERY).matches;
+
+let pref: ThemePref = parseTheme(readStored(), onPhone());
 const listeners = new Set<() => void>();
 const notify = () => { for (const l of listeners) l(); };
 
@@ -86,8 +94,8 @@ export const currentTheme = (): ThemePref => pref;
 export function setTheme(next: ThemePref): void {
   pref = next;
   try {
-    if (next === "system") globalThis.localStorage.removeItem(THEME_STORAGE_KEY);
-    else globalThis.localStorage.setItem(THEME_STORAGE_KEY, next);
+    // "system" is stored too: on a phone nothing stored means midnight.
+    globalThis.localStorage.setItem(THEME_STORAGE_KEY, next);
   } catch {
     // storage blocked: still switch for this page
   }
@@ -103,14 +111,14 @@ let started = false;
 export function startTheme(): void {
   if (started) return;
   started = true;
-  pref = parseTheme(readStored());
+  pref = parseTheme(readStored(), onPhone());
   refresh();
   if (typeof window.matchMedia === "function") {
     window.matchMedia(DARK_QUERY).addEventListener("change", () => { if (pref === "system") refresh(); });
   }
   window.addEventListener("storage", (e) => {
     if (e.key !== THEME_STORAGE_KEY && e.key !== null) return;
-    pref = parseTheme(readStored());
+    pref = parseTheme(readStored(), onPhone());
     refresh();
   });
 }

@@ -14,6 +14,7 @@ import (
 const (
 	maxCompleteFields = 5
 	maxLateFields     = 10
+	maxCardFields     = 4 // ADR-0153
 	maxSummaryItems   = 6
 	maxReminders      = 5
 	maxReminderDays   = 60
@@ -162,6 +163,9 @@ type ProjectRules struct {
 	// FlagReminder (ADR-0133): daily reminder of unticked boolean fields;
 	// nil = none.
 	FlagReminder *FlagReminder `json:"flag_reminder"`
+	// CardFields (ADR-0153): the fields a phone's list card shows, in
+	// order; empty = the view's first columns.
+	CardFields []string `json:"card_fields"`
 }
 
 // ReportConfig names the fields of the report panel: the plan (e.g. monthly
@@ -179,10 +183,10 @@ var queueKeys = map[string]bool{"all": true, "mine": true, "overdue": true, "app
 
 // GetProjectRules returns the project's rules (empty lists when none).
 func (s *Store) GetProjectRules(ctx context.Context, wsID, projectID uuid.UUID) (ProjectRules, error) {
-	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}, Reminders: []ReminderRule{}}
-	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email, periods, grace_days, mail_only, flag_reminder
+	out := ProjectRules{CompleteFields: []string{}, LateFields: []string{}, Summary: []SummaryItem{}, Queues: []string{}, Reminders: []ReminderRule{}, CardFields: []string{}}
+	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email, periods, grace_days, mail_only, flag_reminder, card_fields
 		FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
-		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail, &out.Periods, &out.GraceDays, &out.MailOnly, &out.FlagReminder)
+		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail, &out.Periods, &out.GraceDays, &out.MailOnly, &out.FlagReminder, &out.CardFields)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -197,6 +201,9 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 	}
 	if in.LateFields == nil {
 		in.LateFields = []string{}
+	}
+	if in.CardFields == nil {
+		in.CardFields = []string{}
 	}
 	if in.Summary == nil {
 		in.Summary = []SummaryItem{}
@@ -267,6 +274,9 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 	if err := s.checkRuleFields(ctx, wsID, "late_fields", in.LateFields, maxLateFields, ""); err != nil {
 		return ProjectRules{}, err
 	}
+	if err := s.checkRuleFields(ctx, wsID, "card_fields", in.CardFields, maxCardFields, ""); err != nil {
+		return ProjectRules{}, err
+	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		// A grace change moves linked risk values (ADR-0120): lock the
 		// workspace like a formula change does, then restart the pass.
@@ -281,22 +291,22 @@ func (s *Store) SaveProjectRules(ctx context.Context, wsID, projectID, actorID u
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO project_rules (project_id, workspace_id, complete_fields, late_fields, summary, queues, report,
-				reminders, remind_project, queue_scope, remind_email, periods, updated_by, grace_days, mail_only, flag_reminder)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $13, $8, $14, $15, $16)
+				reminders, remind_project, queue_scope, remind_email, periods, updated_by, grace_days, mail_only, flag_reminder, card_fields)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $13, $8, $14, $15, $16, $17)
 			ON CONFLICT (project_id) DO UPDATE SET complete_fields = EXCLUDED.complete_fields,
 				late_fields = EXCLUDED.late_fields, summary = EXCLUDED.summary, queues = EXCLUDED.queues,
 				report = EXCLUDED.report, reminders = EXCLUDED.reminders, remind_project = EXCLUDED.remind_project,
 				queue_scope = EXCLUDED.queue_scope, remind_email = EXCLUDED.remind_email, periods = EXCLUDED.periods,
 				updated_by = EXCLUDED.updated_by, grace_days = EXCLUDED.grace_days, mail_only = EXCLUDED.mail_only,
-				flag_reminder = EXCLUDED.flag_reminder`,
+				flag_reminder = EXCLUDED.flag_reminder, card_fields = EXCLUDED.card_fields`,
 			projectID, wsID, in.CompleteFields, in.LateFields, in.Summary, in.Queues, in.Report, nullUUID(actorID),
-			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail, in.Periods, in.GraceDays, in.MailOnly, in.FlagReminder); err != nil {
+			in.Reminders, in.RemindProject, in.QueueScope, in.RemindEmail, in.Periods, in.GraceDays, in.MailOnly, in.FlagReminder, in.CardFields); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "project_rules.updated",
 			map[string]any{"complete_fields": in.CompleteFields, "late_fields": in.LateFields, "summary": in.Summary, "queues": in.Queues, "report": in.Report,
 				"reminders": in.Reminders, "remind_project": in.RemindProject, "queue_scope": in.QueueScope, "remind_email": in.RemindEmail, "periods": in.Periods,
-				"grace_days": in.GraceDays, "mail_only": in.MailOnly, "flag_reminder": in.FlagReminder})
+				"grace_days": in.GraceDays, "mail_only": in.MailOnly, "flag_reminder": in.FlagReminder, "card_fields": in.CardFields})
 	})
 	if err != nil {
 		return ProjectRules{}, err

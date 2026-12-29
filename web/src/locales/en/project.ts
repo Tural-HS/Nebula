@@ -62,6 +62,8 @@ export const tp = {
     title: "Completion and overdue rules",
     complete: "Completion fields",
     completeHint: "An item cannot be completed until all are ticked, nor reopened while all are ticked (admins included). The monthly cycle and automations are not affected.",
+    card: "Fields on the phone card",
+    cardHint: "Phones show the list as cards. With nothing chosen, the view's first columns are shown.",
     late: "Overdue-coloured fields",
     lateHint: "These cells (and the title) of an overdue item take the colour of its days late in the table.",
     grace: "Late grace (days)",
