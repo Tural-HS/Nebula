@@ -39,3 +39,9 @@ böyüdürdü; tapşırıq paneli klaviatura altında qalırdı.
 - `pointer-coarse` brauzerin bildirdiyinə əsaslanır: toxunma ekranlı noutbukda siçan istifadə olunsa da
   hədəflər böyük ola bilər — qəbul edilən kompromis.
 - Real iOS Safari və Android Chrome-da əl ilə yoxlama hələ lazımdır (klaviatura, safe-area, uzun basma menyusu).
+
+## Əlavə (2026-12-29): panellər və ikonlar
+
+- Telefonda bildiriş paneli və layihə menyusu ekranın eninə açılır. Əvvəl düymənin yanından açılırdı və kənarı ekrandan çıxırdı.
+- Düymələrdəki emoji-lər xətti ikonlarla əvəz olundu (`components/icons.tsx`): emoji hər telefonda başqa cür görünür və rəng
+  mövzusuna uyğunlaşmır. Bildiriş siyahısındakı və mətn içindəki emoji-lər qalır.

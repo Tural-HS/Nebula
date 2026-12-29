@@ -63,7 +63,7 @@ function Rules({ ws, project, isAdmin }: { ws: string; project: string; isAdmin:
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         {!isAdmin && <p className="text-xs text-zinc-500 dark:text-zinc-400">{tr.adminOnlyEdit}</p>}
-        {isAdmin && <Button variant="primary" className="ml-auto" onClick={() => { setEditing("new"); }}>{tr.newRule}</Button>}
+        {isAdmin && <Button variant="primary" className="sm:ml-auto" onClick={() => { setEditing("new"); }}>{tr.newRule}</Button>}
       </div>
       {rules.data.length === 0 ? (
         <EmptyState>{tr.empty}</EmptyState>

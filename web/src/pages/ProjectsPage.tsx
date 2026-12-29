@@ -6,6 +6,7 @@ import { roleAtLeast } from "../api/types";
 import { ApprovalInboxLink } from "../components/Approvals";
 import { Layout } from "../components/Layout";
 import { ArchivedProjectsList } from "../components/Lifecycle";
+import { Icon } from "../components/icons";
 import { Button, Dialog, EmptyState, ErrorState, FieldError, Input, Label, Select, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tp } from "../i18n-project";
@@ -41,7 +42,7 @@ export function ProjectsPage() {
             className="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-zinc-700 hover:bg-zinc-100 max-sm:min-h-11 max-sm:min-w-11 max-sm:px-0 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <span className="max-sm:hidden">{ta.settings}</span>
-            <span aria-hidden className="text-lg leading-none sm:hidden">⚙</span>
+            <Icon name="settings" className="size-5 sm:hidden" />
           </Link>
           {canCreate && (
             <Button variant="primary" aria-label={t.newProject} className="pointer-coarse:min-w-11" onClick={() => { setOpen(true); }}>
@@ -63,7 +64,7 @@ export function ProjectsPage() {
                 to={`/w/${encodeURIComponent(ws)}/reports`}
                 className="inline-flex min-w-0 items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-zinc-200 hover:ring-brand-500 pointer-coarse:min-h-11 dark:bg-zinc-900 dark:ring-zinc-800"
               >
-                <span aria-hidden>📊</span>
+                <Icon name="chart" />
                 <span className="truncate font-medium">{trp.nav}</span>
               </Link>
             )}

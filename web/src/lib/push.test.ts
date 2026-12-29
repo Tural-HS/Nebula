@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isIos } from "./install";
-import { decodeKey, disablePush, disablePushForSignOut, enablePush, pushState, syncPush, takeOpenedPush } from "./push";
+import { askLater, decodeKey, disablePush, disablePushForSignOut, enablePush, pushAskDue, pushState, syncPush, takeOpenedPush, turnOffPush } from "./push";
 
 const KEY = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
 
@@ -78,8 +78,36 @@ describe("push on this device", () => {
     await enablePush("u1");
     expect(await pushState("u2")).toBe("off");
     await syncPush("u2");
-    expect(sub).toBeNull();
+    // The first person's subscription is gone; the second has their own.
+    expect(sent()).toEqual(["PUT /subscription", "POST /unsubscribe", "PUT /subscription"]);
+    expect(sub?.endpoint).toBe("https://push.test/2");
     expect(await pushState("u1")).toBe("off");
+    expect(await pushState("u2")).toBe("on");
+  });
+
+  it("is on by default where notifications are allowed, unless turned off on purpose", async () => {
+    permission = "granted";
+    await syncPush("u1");
+    expect(await pushState("u1")).toBe("on");
+    await disablePushForSignOut();
+    await syncPush("u1"); // signed in again
+    expect(await pushState("u1")).toBe("on");
+    await turnOffPush("u1");
+    await syncPush("u1");
+    expect(await pushState("u1")).toBe("off");
+    expect(pushAskDue("u1")).toBe(false);
+    expect(pushAskDue("u2")).toBe(true);
+    await enablePush("u1");
+    expect(pushAskDue("u1")).toBe(true);
+  });
+
+  it("offers again a week after \"not now\"", () => {
+    const day = 24 * 3600 * 1000;
+    const now = Date.UTC(2026, 11, 29);
+    expect(pushAskDue("u1", now)).toBe(true);
+    askLater(now);
+    expect(pushAskDue("u1", now + 6 * day)).toBe(false);
+    expect(pushAskDue("u1", now + 8 * day)).toBe(true);
   });
 
   it("refreshes itself on start: replaced subscription, new server key", async () => {

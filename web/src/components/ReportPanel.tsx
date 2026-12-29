@@ -68,7 +68,7 @@ export function ReportPanel({ ws, project, config, statuses, fields, today, onOp
   );
   const chevron = (
     <button type="button" onClick={toggle} aria-expanded={open} aria-label={open ? tv.reportCollapse : tv.reportExpand}
-      className="ml-auto grid size-8 shrink-0 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">
+      className="ml-auto grid size-8 shrink-0 place-items-center rounded-md pointer-coarse:size-11 text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">
       <svg aria-hidden viewBox="0 0 20 20" className={`size-5 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 5 5 5-5" /></svg>
     </button>
   );
@@ -96,14 +96,14 @@ export function ReportPanel({ ws, project, config, statuses, fields, today, onOp
     <section aria-label={tv.reportTitle(month)} data-testid="report-panel" className="px-3 pt-3 md:px-4">
       <div className="rounded-xl bg-white px-4 py-3 text-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <div className="flex min-w-48 items-center gap-3">
+          <div className="flex min-w-48 items-center gap-3 max-sm:flex-1">
             <Ring percent={n.percent} forecast={n.forecastPercent} label={loading ? "…" : `${String(n.percent)}%`} />
             <div>
               <h2 className="text-[15px] font-semibold">{month}</h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">{tv.reportForecastShort(n.forecastPercent)} · {tv.reportDaysLeft(DAYS_LEFT(today))}</p>
             </div>
           </div>
-          <div className="flex min-w-72 flex-1 divide-x divide-zinc-200 dark:divide-zinc-800">
+          <div className="flex min-w-72 flex-1 max-sm:order-last max-sm:min-w-0 max-sm:basis-full divide-x divide-zinc-200 dark:divide-zinc-800">
             <Stat label={tv.reportPlan} value={loading ? "…" : money(n.plan)} />
             <Stat label={tv.reportPaid} value={loading ? "…" : money(n.paid)} tone="paid" />
             <Stat label={tv.reportRemaining} value={loading ? "…" : money(n.remaining)} tone="rest" />
@@ -165,9 +165,9 @@ function Stat({ label, value, tone, inline = false }: { label: string; value: st
     return <span className="text-zinc-500 dark:text-zinc-400">{label} <b className={`font-semibold tabular-nums ${fig}`}>{value}</b></span>;
   }
   return (
-    <div className="flex-1 px-4 first:pl-0 md:first:pl-4">
+    <div className="min-w-0 flex-1 px-4 first:pl-0 max-sm:px-2 md:first:pl-4">
       <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"><span aria-hidden className={`size-1.5 rounded-full ${dot}`} />{label}</div>
-      <div className={`text-xl font-semibold tabular-nums ${fig}`}>{value}</div>
+      <div className={`text-xl max-sm:text-lg font-semibold tabular-nums ${fig}`}>{value}</div>
     </div>
   );
 }

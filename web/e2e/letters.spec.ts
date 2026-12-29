@@ -1,4 +1,4 @@
-import type { APIResponse } from "@playwright/test";
+import { devices, type APIResponse } from "@playwright/test";
 
 import { apiAs, authFile, expect, seedWorkspace, test, zip, type Seed } from "./fixtures";
 
@@ -55,7 +55,7 @@ test.beforeAll(async () => {
   await alice.dispose();
 });
 
-test("a new outgoing letter takes the next number, is written in the app and exported", async ({ page }) => {
+test("a new outgoing letter takes the next number, is written in the app and exported", async ({ page, browser }) => {
   // (A project without a letterhead shows no button: NewLetter.test.tsx.)
   await page.goto(`/w/${seed.ws}/p/RST`);
   await page.getByRole("button", { name: "Yeni gedən sənəd" }).click();
@@ -110,6 +110,28 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   // The preview shows the letter as a PDF.
   await panel.getByRole("button", { name: "Önizləmə", exact: true }).click();
   await expect(panel.locator('iframe[src^="blob:"]')).toBeVisible({ timeout: 20_000 });
+
+  // A phone cannot show a PDF in a frame: the app draws the pages itself.
+  const phone = await browser.newContext({ ...devices["Pixel 7"], storageState: authFile("alice") });
+  const small = await phone.newPage();
+  await small.goto(`/w/${seed.ws}/p/RST?item=1`);
+  const card = small.getByRole("dialog", { name: "RST-1" });
+  await card.getByRole("button", { name: "Önizləmə", exact: true }).tap();
+  const drawn = card.getByRole("img", { name: "Səhifə 1 / 1" });
+  await expect(drawn).toBeVisible({ timeout: 20_000 });
+  const fitted = (await drawn.boundingBox())?.width ?? 0;
+  expect(fitted).toBeGreaterThan(300);
+  expect(fitted).toBeLessThanOrEqual(small.viewportSize()?.width ?? 0);
+  await card.getByRole("button", { name: "Böyüt" }).tap();
+  await expect.poll(async () => (await drawn.boundingBox())?.width ?? 0).toBeGreaterThan(fitted * 1.9);
+  // The register's header fits: its create buttons share one "+" menu.
+  await small.goto(`/w/${seed.ws}/p/RST`);
+  await small.getByRole("banner").getByLabel("Yeni tapşırıq").tap();
+  await expect(small.getByRole("button", { name: "Yeni task" })).toBeInViewport({ ratio: 1 });
+  expect(await small.evaluate(() => document.documentElement.scrollWidth)).toBe(small.viewportSize()?.width);
+  await small.getByRole("button", { name: "Yeni gedən sənəd" }).tap();
+  await expect(small.getByRole("dialog", { name: "Yeni gedən sənəd" }).getByLabel("Kimə / mövzu")).toBeVisible();
+  await phone.close();
 
   // The next letter takes the next number.
   await page.goto(`/w/${seed.ws}/p/RST`);

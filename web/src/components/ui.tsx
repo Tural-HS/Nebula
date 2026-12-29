@@ -7,6 +7,7 @@ import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
 import { daysLate, LATE_CHIP, lateLevel, localToday } from "../lib/overdue";
 import { t } from "../i18n";
+import { Icon } from "./icons";
 
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "dangerGhost";
@@ -132,7 +133,7 @@ export function DueChip({ date, overdue, today = localToday() }: { date: string;
         level ? LATE_CHIP[level] : "text-zinc-500 dark:text-zinc-400",
       )}
     >
-      <span aria-hidden>{late ? "⏰" : "📅"}</span>
+      <Icon name={late ? "clock" : "calendar"} className="size-3" />
       {label}
       {late > 0 && <span aria-hidden>· {late}</span>}
     </span>

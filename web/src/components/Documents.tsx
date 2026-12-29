@@ -17,6 +17,7 @@ import { useFields, useItem, useItemTypes, useUpdateItem } from "../api/hooks";
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { cn } from "../lib/cn";
+import { TOUCH_ONLY, useMediaQuery } from "../lib/responsive";
 import { missingText, paperDate } from "../lib/documents";
 import { CreateItemDialog } from "../pages/CreateItemDialog";
 import { IssueDialog } from "./IssueDialog";
@@ -26,6 +27,7 @@ import { useToast } from "./toast-context";
 
 // The letter's sheet brings pdf.js: loaded only when a letter is opened (ADR-0115).
 const LetterSheet = lazy(() => import("./LetterSheet"));
+const PdfPages = lazy(() => import("./PdfPages"));
 
 /** Saves the item's description; resolves false when it was refused. */
 export type SaveDescription = (description: string | null) => Promise<boolean>;
@@ -93,13 +95,13 @@ function OwnDocuments({ ws, project, item, canEdit, nested = false, onSaveDescri
           ) : (
             <ul className="divide-y divide-zinc-100 rounded-md ring-1 ring-zinc-200 dark:divide-zinc-800 dark:ring-zinc-800">
               {d.issued.map((doc) => (
-                <li key={doc.key} className="flex min-w-0 items-center">
+                <li key={doc.key} className="flex min-w-0 items-center max-sm:flex-wrap">
                   <Link
                     to={itemKeyHref(ws, doc.key) ?? "#"}
-                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 pointer-coarse:min-h-11 dark:hover:bg-zinc-800"
+                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 max-sm:basis-full max-sm:flex-wrap max-sm:gap-y-1.5 pointer-coarse:min-h-11 dark:hover:bg-zinc-800"
                   >
                     <span className="shrink-0 font-mono text-xs text-zinc-500 dark:text-zinc-400">{doc.key}</span>
-                    <span className="min-w-0 flex-1 truncate">{doc.title}</span>
+                    <span className="min-w-0 flex-1 truncate max-sm:basis-3/4">{doc.title}</span>
                     {doc.start && doc.end && (
                       <span className="shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
                         {tdoc.period(paperDate(doc.start), paperDate(doc.end))}
@@ -157,7 +159,7 @@ function SignedExport({ ws, doc, pdf }: { ws: string; doc: DocumentRef; pdf: boo
     void download(k.project, k.number, true, format).finally(() => { setBusy(false); });
   };
   return (
-    <span className="flex shrink-0 gap-1 pr-2">
+    <span className="flex shrink-0 gap-1 pr-2 max-sm:pb-1">
       <Button variant="ghost" disabled={busy} aria-label={tdoc.downloadSigned(doc.key, "DOCX")} title={tdoc.downloadSigned(doc.key, "DOCX")} onClick={() => { run("docx"); }}>
         DOCX
       </Button>
@@ -179,7 +181,9 @@ function DocumentPreview({ ws, project, item, signed, note }: { ws: string; proj
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const url = useMemo(() => (q.data ? URL.createObjectURL(q.data) : null), [q.data]);
+  // Phones and tablets cannot show a PDF in a frame.
+  const touch = useMediaQuery(TOUCH_ONLY);
+  const url = useMemo(() => (q.data && !touch ? URL.createObjectURL(q.data) : null), [q.data, touch]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   let body;
   if (q.isPending) {
@@ -194,6 +198,8 @@ function DocumentPreview({ ws, project, item, signed, note }: { ws: string; proj
           : tdoc.previewFailed}
       </p>
     );
+  } else if (touch) {
+    body = <Suspense fallback={null}><PdfPages blob={q.data} title={tdoc.previewHeading} /></Suspense>;
   } else if (url) {
     body = <iframe title={tdoc.previewHeading} src={url} className="h-[75vh] min-h-96 w-full rounded-md bg-white ring-1 ring-zinc-200 dark:ring-zinc-700" />;
   }
@@ -590,7 +596,7 @@ function IssuedByBadge({ by }: { by: IssuedBy | undefined }) {
   return (
     <span
       title={issuedByText(by)}
-      className={cn("shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium",
+      className={cn("max-w-full shrink-0 truncate rounded px-1.5 py-0.5 text-[11px] font-medium",
         by.auto ? "bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200")}
     >
       {by.auto ? tdoc.autoShort : tdoc.manualShort(by.user)}

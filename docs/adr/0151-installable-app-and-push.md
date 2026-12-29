@@ -43,6 +43,18 @@ açarlarıdır. Mağaza lazım olsa, bu işin hamısı orada da istifadə olunur
 
 `NEBULA_PUBLIC_URL` boşdursa bildiriş söndürülüdür.
 
+## Əlavə (2026-12-29): bildiriş standart olaraq aktivdir
+
+İstifadəçinin qərarı: bildirişi axtarıb yandırmaq lazım olmasın. Brauzer icazəsiz yandırmağa imkan vermir və öz sualını yalnız
+toxunuşdan sonra göstərir, ona görə:
+
+- Telefonda və quraşdırılmış tətbiqdə açılışda "Bildirişləri aktiv edin" pəncərəsi özü çıxır. "Aktiv et" telefonun öz sualını açır.
+  "İndi yox" bir həftə susdurur. Birbaşa telefonun sualını açmırıq: orada bir dəfə "yox" həmişəlikdir.
+- İcazə artıq verilibsə, sual yoxdur: girişdən sonra bildiriş özü qoşulur, çıxışdan sonra yenidən girəndə də. Ortaq telefonda hər
+  kəs yalnız öz bildirişini alır.
+- "Söndür" seçən adama həmin cihazda nə təklif çıxır, nə də bildiriş özü qayıdır.
+- iPhone-da brauzerdə təklif çıxmır, çünki orada bildiriş yalnız ana ekrandakı tətbiqə gəlir.
+
 ## Giriş: açıq qalan məsələ
 
 Tokenlər yalnız yaddaşdadır, tətbiq hər açılışda Keycloak-a səssiz yönləndirmə edir. Bu, quraşdırılmış tətbiqdə də eyni kodla

@@ -13,6 +13,7 @@ import { cn } from "../lib/cn";
 import { GlobalSearch } from "./GlobalSearch";
 import { AbsenceBanner } from "./Absence";
 import { ArchivedWorkspaceBanner } from "./Lifecycle";
+import { Icon } from "./icons";
 import { LanguageMenu } from "./LanguageMenu";
 import { NotificationBell } from "./NotificationBell";
 import { AddPasskey } from "./Passkey";
@@ -58,7 +59,7 @@ export function Layout({ crumbs, title, actions, children }: {
       </a>
       {/* Phones (ADR-0019): no app name, avatar or upper crumbs, so the
           header fits 375 px; safe-area padding clears notches in landscape. */}
-      <header className="flex min-h-12 shrink-0 items-center gap-2 border-b max-sm:flex-wrap max-sm:gap-y-0 border-zinc-200 bg-white pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:gap-3 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1rem,env(safe-area-inset-left))] dark:border-zinc-800 dark:bg-zinc-900">
+      <header className="flex min-h-12 shrink-0 items-center gap-2 border-b max-sm:flex-wrap max-sm:gap-y-0 border-zinc-200 bg-white pt-[env(safe-area-inset-top)] max-sm:pt-[max(0.25rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:gap-3 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1rem,env(safe-area-inset-left))] dark:border-zinc-800 dark:bg-zinc-900">
         <Link to="/" aria-label={t.appName} className="flex shrink-0 items-center gap-2 font-semibold text-brand-900 dark:text-zinc-50">
           <img src="/logo-mark.png" alt="" className="size-7" />
           <span className="hidden sm:inline">{t.appName}</span>
@@ -96,7 +97,7 @@ export function Layout({ crumbs, title, actions, children }: {
             aria-label={unseen > 0 ? `${tf.myRequests}: ${tf.unseen(unseen)}` : tf.myRequests}
             className="relative inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100 max-sm:hidden pointer-coarse:min-h-11 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
-            <span aria-hidden>📨</span>
+            <Icon name="mail" />
             <span className="hidden xl:inline">{tf.myRequests}</span>
             {unseen > 0 && (
               <span aria-hidden className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-brand-600 px-1 text-center text-2xs leading-4 font-semibold text-white">
@@ -124,7 +125,7 @@ export function Layout({ crumbs, title, actions, children }: {
                   <p className="font-medium [overflow-wrap:anywhere]">{me.data.display_name}</p>
                   {absenceLink && (
                     <Link to={absenceLink} className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline">
-                      <span aria-hidden>🌴</span>
+                      <Icon name="away" />
                       {tab.nav}
                     </Link>
                   )}
@@ -152,17 +153,19 @@ export function Layout({ crumbs, title, actions, children }: {
             >
               <div className="flex flex-col gap-3">
                 {me.data && <p className="font-medium [overflow-wrap:anywhere]">{me.data.display_name}</p>}
-                <Link to="/requests" className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline pointer-coarse:min-h-11">
-                  <span aria-hidden>📨</span>
-                  {tf.myRequests}
-                  {unseen > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-2xs font-semibold text-white">{tf.unseen(unseen)}</span>}
-                </Link>
-                {absenceLink && (
-                  <Link to={absenceLink} className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline pointer-coarse:min-h-11">
-                    <span aria-hidden>🌴</span>
-                    {tab.nav}
+                <div className="flex flex-col">
+                  <Link to="/requests" className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline pointer-coarse:min-h-11">
+                    <Icon name="mail" />
+                    {tf.myRequests}
+                    {unseen > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-2xs font-semibold text-white">{tf.unseen(unseen)}</span>}
                   </Link>
-                )}
+                  {absenceLink && (
+                    <Link to={absenceLink} className="inline-flex items-center gap-2 rounded-md py-1.5 hover:underline pointer-coarse:min-h-11">
+                      <Icon name="away" />
+                      {tab.nav}
+                    </Link>
+                  )}
+                </div>
                 <AddPasskey />
                 <LanguageMenu />
                 <ThemeMenu labelled />

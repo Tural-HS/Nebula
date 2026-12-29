@@ -12,6 +12,7 @@ import { DeletedArchive } from "../components/DeletedArchive";
 import { RelatedProjects } from "../components/RelatedProjects";
 import { Layout } from "../components/Layout";
 import { useToast } from "../components/toast-context";
+import { Icon } from "../components/icons";
 import { Button, Dialog, EmptyState, ErrorState, Input, Select, Spinner } from "../components/ui";
 import { tv } from "../i18n-views";
 import { cn } from "../lib/cn";
@@ -70,7 +71,7 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-const VIEW_ICON = { table: "☰", board: "▥", calendar: "📅" } as const;
+const VIEW_ICON = { table: "list", board: "board", calendar: "calendar" } as const;
 
 /** Every filter back to "any" (search and view settings stay). */
 function clearFilters(): Partial<PageState> {
@@ -633,7 +634,7 @@ export function ItemsPage() {
         >
           {/* Phones: a symbol, so search, filters and the switch keep one row
               in every language; the name stays for screen readers and as a tooltip. */}
-          <span aria-hidden className="sm:hidden">{VIEW_ICON[v]}</span>
+          <Icon name={VIEW_ICON[v]} className="size-5 sm:hidden" />
           <span className="max-sm:sr-only">{v === "table" ? t.viewTable : v === "board" ? t.viewBoard : tc.viewCalendar}</span>
         </button>
       ))}
@@ -696,12 +697,28 @@ export function ItemsPage() {
               {archiveToggle.on ? t.deletedArchiveBack : t.deletedArchive}
             </Button>
           )}
-          {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
-          {canEdit && typeButtons?.map((ty) => (
-            <Button key={ty.key} variant="primary" onClick={() => { setCreateType(ty.key); setCreating(true); }}>
-              {t.newOfType(ty.name)}
-            </Button>
-          ))}
+          {canEdit && (
+            <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }}
+              wrap={(letters) => {
+                const all = (
+                  <>
+                    {letters}
+                    {typeButtons?.map((ty) => (
+                      <Button key={ty.key} variant="primary" onClick={() => { setCreateType(ty.key); setCreating(true); }}>
+                        {t.newOfType(ty.name)}
+                      </Button>
+                    ))}
+                  </>
+                );
+                // Phones: several "New …" buttons would push the search, the
+                // bell and the account off the screen, so one "+" holds them.
+                return compact ? (
+                  <Popover primary align="right" summaryLabel={t.newItem} label={<span aria-hidden className="text-lg leading-none">+</span>}>
+                    <div className="flex flex-col gap-2" onClick={(e) => { e.currentTarget.closest("details")?.removeAttribute("open"); }}>{all}</div>
+                  </Popover>
+                ) : all;
+              }} />
+          )}
           {canEdit && !addRow && !typeButtons && (
             <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreateType(undefined); setCreating(true); }}>
               {compact ? <span aria-hidden className="text-lg leading-none">+</span> : t.newItem}

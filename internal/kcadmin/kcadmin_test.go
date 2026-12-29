@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -193,11 +194,13 @@ func TestProvisionLockIsPerEmailAndContextAware(t *testing.T) {
 	kc := kcadmintest.New(t)
 	c := newClient(t, kc.URL, kcadmintest.Secret)
 	stall, stalled := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
 	kc.AfterCreate = func() {
-		select {
-		case stalled <- struct{}{}:
+		// Only the first attempt stalls. close, not a send: the signal must
+		// not get lost when the test is not waiting for it yet.
+		if first.CompareAndSwap(false, true) {
+			close(stalled)
 			<-stall
-		default:
 		}
 	}
 	done := make(chan kcadmin.Result)

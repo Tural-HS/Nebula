@@ -8,24 +8,43 @@ import { isIos, isStandalone } from "./install";
  *  receive (or silently inherit) someone else's notifications. */
 const OWNER_KEY = "nebula.push.user";
 
+/** Who turned push off here on purpose: never turned on again by itself. */
+const OFF_KEY = "nebula.push.off";
+/** When "not now" was last chosen (ms). */
+const LATER_KEY = "nebula.push.later";
+const ASK_AGAIN_MS = 7 * 24 * 3600 * 1000;
+
 /** install: iOS only delivers to the installed app; unsupported: say nothing. */
 export type PushState = "unsupported" | "install" | "denied" | "off" | "on";
 
-function owner(): string | null {
+function read(key: string): string | null {
   try {
-    return localStorage.getItem(OWNER_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function setOwner(id: string | null): void {
+function write(key: string, value: string | null): void {
   try {
-    if (id === null) localStorage.removeItem(OWNER_KEY);
-    else localStorage.setItem(OWNER_KEY, id);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
     // storage blocked: the next start sees no owner and turns push off
   }
+}
+
+const owner = () => read(OWNER_KEY);
+const setOwner = (id: string | null) => { write(OWNER_KEY, id); };
+
+/** May the app offer notifications by itself? Not after "turn off", and not
+ *  within a week of "not now". */
+export function pushAskDue(userId: string, now = Date.now()): boolean {
+  return read(OFF_KEY) !== userId && now - Number(read(LATER_KEY) ?? 0) > ASK_AGAIN_MS;
+}
+
+export function askLater(now = Date.now()): void {
+  write(LATER_KEY, String(now));
 }
 
 /** The page's service worker, or null (not supported, or `vite dev`). */
@@ -76,7 +95,14 @@ export async function enablePush(userId: string): Promise<PushState> {
   if (!reg || !info.enabled) return "unsupported";
   await subscribe(reg, info.public_key);
   setOwner(userId);
+  if (read(OFF_KEY) === userId) write(OFF_KEY, null);
   return "on";
+}
+
+/** The person's own "turn off": remembered, unlike signing out. */
+export async function turnOffPush(userId: string): Promise<void> {
+  write(OFF_KEY, userId);
+  await disablePush();
 }
 
 /** Turns push off here and on the server; also part of signing out. The
@@ -105,17 +131,21 @@ export async function disablePushForSignOut(limitMs = 3000): Promise<void> {
  * Once per start: refreshes this device on the server (a browser may replace
  * its subscription at any time), or drops a subscription that is not the
  * signed-in person's, e.g. after a session that ended without signing out.
+ * Where the browser already allows notifications they are on by default:
+ * signing in again turns them back on, unless the person turned them off.
  */
 export async function syncPush(userId: string): Promise<void> {
   const reg = await registration();
   if (!reg || !("pushManager" in reg)) return;
   if (owner() !== userId) {
     if (owner() !== null || (await reg.pushManager.getSubscription())) await disablePush();
-    return;
+    if (read(OFF_KEY) === userId || (await pushState(userId)) !== "off") return;
   }
   if (Notification.permission !== "granted") return;
   const info = await getPushInfo();
-  if (info.enabled) await subscribe(reg, info.public_key);
+  if (!info.enabled) return;
+  await subscribe(reg, info.public_key);
+  setOwner(userId);
 }
 
 /** Registers the service worker (production builds only, see vite.config.ts). */

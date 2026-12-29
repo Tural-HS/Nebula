@@ -277,6 +277,29 @@ test("no page scrolls sideways", async ({ page }) => {
   }
 });
 
+test("header panels stay on a phone's screen", async ({ page }) => {
+  test.skip(!isPhone(page), "phones only");
+  const api = await apiAs("alice");
+  expect((await api.post(`workspaces/${seed.ws}/projects`, { data: { key: "SEC", name: "İkinci layihə" } })).status()).toBe(201);
+  await api.dispose();
+  const width = page.viewportSize()?.width ?? 0;
+  const inside = async (panel: Locator) => {
+    await expect(panel).toBeVisible();
+    const b = await panel.boundingBox();
+    expect(b?.x).toBeGreaterThanOrEqual(0);
+    expect((b?.x ?? 0) + (b?.width ?? 0)).toBeLessThanOrEqual(width);
+  };
+  await page.goto(seed.url);
+  await page.getByRole("button", { name: /^Bildirişlər/ }).tap();
+  await inside(page.getByRole("dialog", { name: "Bildirişlər" }));
+  await page.keyboard.press("Escape");
+  await page.locator("header summary").filter({ hasText: "Layihəni dəyiş" }).tap();
+  await inside(page.getByRole("navigation", { name: "Layihəni dəyiş" }));
+  await page.keyboard.press("Escape");
+  await page.getByRole("banner").locator("summary", { hasText: "⋯" }).tap();
+  await inside(page.getByRole("banner").getByRole("navigation", { name: "Digər əməliyyatlar" }));
+});
+
 test("the language picker is in the header from tablet width, on the home page on phones", async ({ page }) => {
   await page.goto("/");
   const header = page.getByRole("banner").getByLabel("Dil");

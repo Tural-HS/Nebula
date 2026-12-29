@@ -12,6 +12,7 @@ import { tdoc } from "../i18n-documents";
 import { commandActive, insertText, runCommand, paragraphsAsP, type EditCommand } from "../lib/editing";
 import { alignSelection, domToMarkdown, parseLetterMarkdown, renderBlocks, selectionAlign, type Align } from "../lib/letterMarkdown";
 import { findStretch, fontStack, measureSheet, pdfBytes, type SheetGeometry, type SheetText } from "../lib/letterSheet";
+import { openPdf } from "../lib/pdf";
 
 /** How sharp the page is drawn: device pixels per point at 1:1 on screen. */
 const RENDER_SCALE = 2;
@@ -31,14 +32,7 @@ interface Drawn {
 
 /** Draws the sheet's first page and cuts it; null when the markers are missing. */
 async function drawSheet(data: SheetData): Promise<Drawn | null> {
-  const [pdfjs, worker] = await Promise.all([
-    import("pdfjs-dist/legacy/build/pdf.mjs"),
-    import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"),
-  ]);
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-  // Our own server's PDF (LibreOffice's). pdf.js 6 has no eval; no XFA
-  // forms, no WebAssembly decoders (CSP allows neither).
-  const task = pdfjs.getDocument({ data: pdfBytes(data.pdf), enableXfa: false, useWasm: false });
+  const task = await openPdf(pdfBytes(data.pdf));
   const doc = await task.promise;
   try {
     const page = await doc.getPage(1);

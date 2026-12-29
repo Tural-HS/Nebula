@@ -9,6 +9,7 @@ import { useSetWatching, useWatchers } from "../api/links";
 import { tl } from "../i18n-links";
 import { cn } from "../lib/cn";
 import { useToast } from "./toast-context";
+import { Icon } from "./icons";
 import { Avatar, Button, Select } from "./ui";
 
 export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project: string; n: number; isAdmin: boolean }) {
@@ -64,7 +65,7 @@ export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project:
         className={cn("min-h-11 gap-1 rounded-r-none md:min-h-0", watching && "text-brand-700 dark:text-brand-300")}
         data-testid="watch-toggle"
       >
-        <span aria-hidden>{watching ? "👁" : "◎"}</span>
+        <Icon name="eye" className={watching ? "size-5" : "size-5 opacity-60"} />
         <span className="text-xs max-sm:sr-only">{watching ? tl.watching : tl.watch}</span>
       </Button>
       <Button

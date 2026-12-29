@@ -11,6 +11,7 @@ import { downloadWorkloadCsv, useReports, type ReportApprovalRow, type ReportAss
 import type { StatusCategory } from "../api/types";
 import { Layout } from "../components/Layout";
 import { useToast } from "../components/toast-context";
+import { Icon } from "../components/icons";
 import { Button, EmptyState, ErrorState, Input, Label, Select, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { activeLocale } from "../i18n/locale";
@@ -182,7 +183,7 @@ function FilterBar({ ws, f, today, onChange }: { ws: string; f: ReportFilters; t
   const isDefault = f.preset === "this_month" && f.projects.length === 0 && !f.assignee && !f.type;
 
   return (
-    <section aria-label={trp.filters} className={cn(card, "flex flex-wrap items-end gap-3")}>
+    <section aria-label={trp.filters} className={cn(card, "flex flex-wrap items-end gap-3 max-sm:grid max-sm:grid-cols-2 max-sm:[&_select]:w-full max-sm:[&>div>details>summary]:w-full")}>
       <div>
         <Label htmlFor="r-period">{trp.period}</Label>
         <Select id="r-period" value={f.preset} onChange={(e) => { pick(e.target.value as Preset); }}>
@@ -190,7 +191,7 @@ function FilterBar({ ws, f, today, onChange }: { ws: string; f: ReportFilters; t
         </Select>
       </div>
       {f.preset === "custom" && (
-        <form onSubmit={apply} className="flex flex-wrap items-end gap-2" noValidate>
+        <form onSubmit={apply} className="flex flex-wrap items-end gap-2 max-sm:col-span-2" noValidate>
           <div>
             <Label htmlFor="r-from">{trp.from}</Label>
             <Input id="r-from" type="date" value={custom.from} onChange={(e) => { setCustom({ ...custom, from: e.target.value }); }}
@@ -243,7 +244,7 @@ function FilterBar({ ws, f, today, onChange }: { ws: string; f: ReportFilters; t
       {!isDefault && (
         <Button variant="ghost" onClick={() => { onChange(readFilters(new URLSearchParams(), today)); }}>{trp.reset}</Button>
       )}
-      <p className={cn("basis-full text-xs tabular-nums", muted)} data-testid="r-period-label">
+      <p className={cn("basis-full text-xs tabular-nums max-sm:col-span-2", muted)} data-testid="r-period-label">
         {trp.periodLabel(formatDate(f.from), formatDate(f.to))}
       </p>
     </section>
@@ -299,7 +300,7 @@ function KpiTiles({ ws, f, q, project }: { ws: string; f: ReportFilters; q: Quer
             <span className={cn("text-2xl font-semibold", muted)} aria-hidden>…</span>
           ) : (
             <span className={cn("text-2xl font-semibold tabular-nums", x.alert && "text-red-700 dark:text-red-300")}>
-              {x.alert && <span aria-hidden className="mr-1 text-base">⏰</span>}
+              {x.alert && <Icon name="clock" className="mr-1 inline size-5 align-[-0.2em]" />}
               <span data-testid={`kpi-${x.id}-value`}>{x.value}</span>
             </span>
           )}
