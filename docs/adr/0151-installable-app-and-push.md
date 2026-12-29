@@ -1,6 +1,6 @@
 # ADR-0151: Telefona quraşdırılan veb tətbiq və cihaza bildiriş
 
-- Status: Qəbul edilib (Mərhələ 1). Mərhələ 2 (mağazalar) yalnız plandır, qərar gözləyir
+- Status: Qəbul edilib
 - Tarix: 2026-12-29
 - Əvəz edir: [ADR-0019](0019-mobile-web-ui.md)-un "Mobil tətbiq yoxdur və olmayacaq" cümləsi. Onun interfeys qərarları qalır
 
@@ -23,7 +23,7 @@ almaq. Qiymət və qaydalar 2026-12-29-da mənbələrin özündən yoxlanılıb 
 **Qərar: PWA.** Daxili alət üçün mağaza yalnız "mağazadan tapmaq" üstünlüyü verir. Bunun əvəzi illik haqq, yoxlama və imza
 açarlarıdır. Mağaza lazım olsa, bu işin hamısı orada da istifadə olunur.
 
-## Qərarlar (Mərhələ 1)
+## Qərarlar
 
 | Qərar | Səbəb | Alternativ və niyə yox |
 |---|---|---|
@@ -62,40 +62,12 @@ Bu, təhlükəsizlik qərarıdır və bu ADR onu **dəyişmir**. Yollar:
 
 Tövsiyə: passkey, ayrıca ADR ilə.
 
-## Mərhələ 2: mağaza planı (qurulmayıb)
+## Mağazalar: indi yox
 
-Yalnız real ehtiyac olsa başlamağa dəyər (iPhone istifadəçiləri ana ekrana əlavə edə bilmir, ya da şirkət telefonları MDM ilə
-idarə olunur).
-
-- **Google Play:** veb tətbiqin üstündə Trusted Web Activity (`@bubblewrap/cli`). İnterfeys saytdan gəlir, saytda
-  `/.well-known/assetlinks.json` lazımdır. Daxili test yolu 100 nəfərə qədər testçi verir və komandaya bəs edir.
-- **App Store:** Capacitor qabığı (yoxlama günü versiya 9.2.1). 4.2 riskini azaltmaq üçün native bildiriş, Face ID kilidi və fayl
-  paylaşımı lazımdır; təsdiq yenə də zəmanətli deyil. Yayım növü: siyahıda görünməyən tətbiq (yalnız link ilə) və ya Apple Business
-  Manager-də şəxsi tətbiq. Bildiriş üçün serverdə APNs göndərişi, giriş üçün Keycloak-da ayrıca client əlavə olunur.
-
-### İstifadəçinin özünün etməli olduğu işlər
-
-Apple:
-
-1. Hesab növünü seçmək. Şirkət adına: hüquqi şəxs, D-U-N-S nömrəsi, şirkəti təmsil səlahiyyəti, şirkət domenində iş e-poçtu və
-   həmin domendə işləyən açıq sayt.
-2. İki mərhələli girişi olan Apple Account ilə Apple Developer Program-a yazılmaq və **99 USD/il** ödəmək. Azərbaycanda qeydiyyatın
-   mümkünlüyü və yerli qiymət Apple-ın səhifələrində yazılmayıb: ödənişdən əvvəl qeydiyyat səhifəsində yoxlanmalıdır.
-3. Müqavilələri qəbul etmək, tətbiq adını seçmək, məxfilik siyasəti səhifəsinin ünvanını təsdiqləmək.
-4. Mac-a tam Xcode 26 və ya daha yeni versiya quraşdırmaq (indi yalnız Command Line Tools var).
-5. İmza sertifikatını və APNs açarını (`.p8`) yaratmaq, faylı parol menecerində saxlamaq. Fayl yalnız bir dəfə endirilir.
-6. Yoxlama üçün **nümunə məlumatlı** ayrıca workspace və test hesabına icazə vermək. Yoxlayıcı real müştəri görməməlidir.
-7. Siyahısız yayım üçün Apple-a ayrıca sorğu göndərmək.
-
-Google:
-
-1. Play Console hesabı: **25 USD, bir dəfə**, şəxsiyyət yoxlaması ilə. Azərbaycan dəstəklənən ölkələrdədir.
-2. Şirkət hesabı seçmək (D-U-N-S pulsuzdur, 30 günə qədər çəkə bilər). Yeni **şəxsi** hesab açıq yayımdan əvvəl ən azı 12 testçi ilə
-   14 gün ardıcıl qapalı test tələb edir.
-3. Play App Signing-i qəbul etmək, yükləmə açarını (keystore) və parolunu parol menecerində saxlamaq.
-4. Məlumat təhlükəsizliyi və yaş reytinqi formalarını təsdiqləmək, testçilərin e-poçtlarını vermək.
-
-Hər il: Apple haqqı, Apple-ın yeni SDK və Google-un yeni target API tələbi (indi API 36).
+App Store və Google Play-ə çıxmırıq (istifadəçinin qərarı, 2026-12-29): Nebula hər iki platformada mağazasız quraşdırılır, Android-də
+brauzerdən, iPhone-da Safari-dən ana ekrana. Ehtiyac yaransa, ən ucuz yol Android üçün Trusted Web Activity, iPhone üçün Capacitor
+qabığıdır. Onda Apple (99 USD/il) və Google (25 USD, bir dəfə) hesabları, imza açarları və ayrıca ADR lazım olacaq, qiymət və qaydalar
+yenidən yoxlanmalıdır.
 
 ## Nəticələr
 
@@ -109,16 +81,10 @@ Hər il: Apple haqqı, Apple-ın yeni SDK və Google-un yeni target API tələbi
 
 ## Mənbələr
 
-- Apple: [qeydiyyat](https://developer.apple.com/programs/enroll/), [App Review qaydaları](https://developer.apple.com/app-store/review/guidelines/),
-  [siyahısız yayım](https://developer.apple.com/support/unlisted-app-distribution/), [şəxsi tətbiqlər](https://developer.apple.com/custom-apps/),
-  [SDK tələbi](https://developer.apple.com/news/upcoming-requirements/),
+- Apple: [hesab və haqq](https://developer.apple.com/programs/enroll/),
+  [App Review qaydaları](https://developer.apple.com/app-store/review/guidelines/),
   [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers),
   [iOS 16.4](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 - Google: [hesab və haqq](https://support.google.com/googleplay/android-developer/answer/6112435),
-  [ölkələr](https://support.google.com/googleplay/android-developer/answer/9306917),
-  [12 testçi](https://support.google.com/googleplay/android-developer/answer/14151465),
-  [D-U-N-S](https://support.google.com/googleplay/android-developer/answer/13628312),
-  [target API](https://support.google.com/googleplay/android-developer/answer/11926878),
-  [daxili test](https://support.google.com/googleplay/android-developer/answer/9859348),
   [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity/)
 - [Capacitor bildirişləri](https://capacitorjs.com/docs/apis/push-notifications)
