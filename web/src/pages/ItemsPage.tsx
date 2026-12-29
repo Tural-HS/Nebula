@@ -697,12 +697,28 @@ export function ItemsPage() {
               {archiveToggle.on ? t.deletedArchiveBack : t.deletedArchive}
             </Button>
           )}
-          {canEdit && <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }} />}
-          {canEdit && typeButtons?.map((ty) => (
-            <Button key={ty.key} variant="primary" onClick={() => { setCreateType(ty.key); setCreating(true); }}>
-              {t.newOfType(ty.name)}
-            </Button>
-          ))}
+          {canEdit && (
+            <NewLetterButton ws={ws} project={project} onCreated={(it) => { setParam("item", String(it.number)); }}
+              wrap={(letters) => {
+                const all = (
+                  <>
+                    {letters}
+                    {typeButtons?.map((ty) => (
+                      <Button key={ty.key} variant="primary" onClick={() => { setCreateType(ty.key); setCreating(true); }}>
+                        {t.newOfType(ty.name)}
+                      </Button>
+                    ))}
+                  </>
+                );
+                // Phones: several "New …" buttons would push the search, the
+                // bell and the account off the screen, so one "+" holds them.
+                return compact ? (
+                  <Popover primary align="right" summaryLabel={t.newItem} label={<span aria-hidden className="text-lg leading-none">+</span>}>
+                    <div className="flex flex-col gap-2" onClick={(e) => { e.currentTarget.closest("details")?.removeAttribute("open"); }}>{all}</div>
+                  </Popover>
+                ) : all;
+              }} />
+          )}
           {canEdit && !addRow && !typeButtons && (
             <Button variant="primary" aria-label={compact ? t.newItem : undefined} className="pointer-coarse:min-w-11" onClick={() => { setCreateType(undefined); setCreating(true); }}>
               {compact ? <span aria-hidden className="text-lg leading-none">+</span> : t.newItem}

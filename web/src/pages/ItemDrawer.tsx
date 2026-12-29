@@ -473,7 +473,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav }: {
         <KeyFacts keys={boundFields.map((b) => b.key)} defs={defs} values={item.fields} members={memberMap} />
       </div>
 
-      <div className="grid gap-5 p-4 md:p-5 @2xl:grid-cols-[minmax(0,1fr)_16.5rem] @2xl:gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-4 md:p-5 @2xl:grid-cols-[minmax(0,1fr)_16.5rem] @2xl:gap-6">
         <aside aria-label={tlg.details} className="space-y-4 rounded-lg bg-zinc-50 p-3 text-sm @2xl:col-start-2 @2xl:row-start-1 @2xl:self-start dark:bg-zinc-950/40">
           <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3 @2xl:grid-cols-1 @2xl:gap-y-1 @2xl:[&>dd]:mb-2">
           <dt className="text-zinc-500 dark:text-zinc-400">{t.status}</dt>

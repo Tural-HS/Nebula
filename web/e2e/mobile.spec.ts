@@ -295,6 +295,9 @@ test("header panels stay on a phone's screen", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.locator("header summary").filter({ hasText: "Layihəni dəyiş" }).tap();
   await inside(page.getByRole("navigation", { name: "Layihəni dəyiş" }));
+  await page.keyboard.press("Escape");
+  await page.getByRole("banner").locator("summary", { hasText: "⋯" }).tap();
+  await inside(page.getByRole("banner").getByRole("navigation", { name: "Digər əməliyyatlar" }));
 });
 
 test("the language picker is in the header from tablet width, on the home page on phones", async ({ page }) => {

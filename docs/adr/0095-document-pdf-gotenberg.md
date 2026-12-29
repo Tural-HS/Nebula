@@ -40,3 +40,10 @@ yeni hücum səthi, istifadəçi PDF istəmədi). İndi tələb dəyişib:
 - Gotenberg yeniləmələri: digest `deploy/production/compose.yaml`-da və `docker-compose.yml`-da birlikdə dəyişir.
 - Layihə kartlarında açıqlama artıq kartın içində deyil, üstünə gələndə (və fokusda) kiçik izah kimi görünür; layihə
   səhifəsində açıqlama başlığın altında bir sətirlik məlumat zolağıdır (ETB: "REY-dən yaradılır").
+
+## Əlavə (2026-12-29): telefonda önizləmə
+
+Telefon brauzerləri PDF-i çərçivədə düzgün göstərmir (iOS yalnız birinci səhifəni, Android heç nəyi). Toxunma ekranlı cihazlarda
+(`TOUCH_ONLY`) önizləmə eyni blob-dan pdf.js ilə səhifə-səhifə çəkilir (`PdfPages`, ən çox 20 səhifə), "Böyüt" iki dəfə
+böyüdür. pdf.js artıq məktub vərəqi üçün var (ADR-0115), yalnız önizləmə açılanda yüklənir. Kompüterdə `<iframe>` qalır: brauzerin
+öz çap və axtarış düymələri var. CSP dəyişmir.

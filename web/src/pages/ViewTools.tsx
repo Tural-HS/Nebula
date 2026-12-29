@@ -21,10 +21,12 @@ import { useConfirm } from "../components/confirm-context";
  * it is a plain titled group instead (inside the phone filter sheet, where a
  * panel inside a panel would be hard to use).
  */
-export function Popover({ label, children, align = "left", inline = false, plain = false, summaryLabel }: {
+export function Popover({ label, children, align = "left", inline = false, plain = false, primary = false, summaryLabel }: {
   label: ReactNode; children: ReactNode; align?: "left" | "right"; inline?: boolean;
   /** A borderless toggle, like the header's icon buttons (search, bell). */
   plain?: boolean;
+  /** Filled, like the page's main button. */
+  primary?: boolean;
   /** Accessible name of the toggle when the label is only a symbol. */
   summaryLabel?: string;
 }) {
@@ -67,14 +69,16 @@ export function Popover({ label, children, align = "left", inline = false, plain
           "inline-flex cursor-pointer list-none items-center justify-center gap-1 rounded-md pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-sm font-medium whitespace-nowrap text-zinc-800 dark:text-zinc-100 [&::-webkit-details-marker]:hidden",
           plain
             ? "px-1.5 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            : "bg-white px-3 py-1.5 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:ring-zinc-700 dark:hover:bg-zinc-800",
+            : primary
+              ? "bg-brand-600 px-3 py-1.5 text-white hover:bg-brand-700 dark:text-white"
+              : "bg-white px-3 py-1.5 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:ring-zinc-700 dark:hover:bg-zinc-800",
         )}
       >
         {label}
       </summary>
       {open && <div
         className={cn(
-          "absolute z-20 mt-1 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg bg-white p-3 text-sm shadow-lg ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700",
+          "absolute z-20 mt-1 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:w-auto max-sm:max-w-none overflow-y-auto rounded-lg bg-white p-3 text-sm shadow-lg ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700",
           align === "right" ? "right-0" : "left-0",
         )}
       >
