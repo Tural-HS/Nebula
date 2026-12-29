@@ -1,23 +1,24 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { useMe } from "../api/hooks";
 import { tpush } from "../i18n-push";
-import { disablePush, enablePush, pushState, type PushState } from "../lib/push";
+import { enablePush, turnOffPush, type PushState } from "../lib/push";
 import { useToast } from "./toast-context";
 import { Button } from "./ui";
+import { pushKey, usePushState } from "./usePushState";
 
 /**
  * "Notifications on this device" at the foot of the bell (ADR-0151). Nothing
- * is asked until the person taps the button.
+ * is asked until the person taps the button; PushPrompt offers it by itself.
  */
 export function PushSettings() {
   const me = useMe().data?.id;
   const qc = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const key = ["push", "state", me];
-  const state = useQuery({ enabled: me !== undefined, queryKey: key, queryFn: () => pushState(me ?? ""), staleTime: 0 }).data;
+  const key = pushKey(me);
+  const state = usePushState(me);
 
   if (!me || !state || state === "unsupported") return null;
 
@@ -47,7 +48,7 @@ export function PushSettings() {
         <Button variant="primary" disabled={busy} onClick={() => { run(() => enablePush(me)); }}>{tpush.on}</Button>
       )}
       {state === "on" && (
-        <Button disabled={busy} onClick={() => { run(async () => { await disablePush(); return "off"; }); }}>{tpush.off}</Button>
+        <Button disabled={busy} onClick={() => { run(async () => { await turnOffPush(me); return "off"; }); }}>{tpush.off}</Button>
       )}
     </div>
   );

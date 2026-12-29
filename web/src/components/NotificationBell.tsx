@@ -11,6 +11,7 @@ import { formatDateTime, formatRelative } from "../lib/format";
 import { badgeText, isRequestNotification, notificationHref, notificationLead, notificationText } from "../lib/notifications";
 import { tmr } from "../i18n-member-requests";
 import { tn } from "../i18n-notifications";
+import { Icon } from "./icons";
 import { PushSettings } from "./PushSettings";
 import { useToast } from "./toast-context";
 import { EmptyState, ErrorState, Spinner } from "./ui";
@@ -154,7 +155,7 @@ export function NotificationBell() {
         {badge && (
           <span
             aria-hidden
-            className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-2xs leading-4 font-semibold text-white"
+            className="absolute -top-0.5 -right-0.5 min-w-4 pointer-coarse:top-1 pointer-coarse:right-0.5 rounded-full bg-red-600 px-1 text-center text-2xs leading-4 font-semibold text-white"
           >
             {badge}
           </span>
@@ -169,7 +170,7 @@ export function NotificationBell() {
           id={panelId}
           role="dialog"
           aria-labelledby={headingId}
-          className="absolute top-full right-0 z-30 mt-2 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
+          className="absolute top-full right-0 z-30 mt-2 w-96 max-w-[calc(100vw-2rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:w-auto max-sm:max-w-none overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
         >
           <div className="flex items-center gap-1 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
             <h2 id={headingId} className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -185,9 +186,9 @@ export function NotificationBell() {
                 setSound(!sound);
                 if (!sound) chime();
               }}
-              className="ml-auto rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="ml-auto inline-flex items-center justify-center rounded px-2 py-1 text-xs text-zinc-600 pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >
-              <span aria-hidden>{sound ? "🔊" : "🔇"}</span>
+              <Icon name={sound ? "sound" : "muted"} className="size-4" />
             </button>
             <button
               type="button"
@@ -195,12 +196,12 @@ export function NotificationBell() {
               onClick={() => {
                 markAll.mutate();
               }}
-              className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-zinc-400 disabled:hover:bg-transparent dark:text-brand-300 dark:hover:bg-zinc-800"
+              className="rounded px-2 py-1 text-xs font-medium text-brand-700 pointer-coarse:min-h-11 hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-zinc-400 disabled:hover:bg-transparent dark:text-brand-300 dark:hover:bg-zinc-800"
             >
               {tn.markAllRead}
             </button>
           </div>
-          <div className="max-h-[70vh] overflow-y-auto">
+          <div className="max-h-[70vh] overflow-y-auto max-sm:max-h-[60dvh]">
             {list.isPending ? (
               <Spinner />
             ) : list.isError ? (

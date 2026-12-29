@@ -12,6 +12,7 @@ import { DeletedArchive } from "../components/DeletedArchive";
 import { RelatedProjects } from "../components/RelatedProjects";
 import { Layout } from "../components/Layout";
 import { useToast } from "../components/toast-context";
+import { Icon } from "../components/icons";
 import { Button, Dialog, EmptyState, ErrorState, Input, Select, Spinner } from "../components/ui";
 import { tv } from "../i18n-views";
 import { cn } from "../lib/cn";
@@ -70,7 +71,7 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-const VIEW_ICON = { table: "☰", board: "▥", calendar: "📅" } as const;
+const VIEW_ICON = { table: "list", board: "board", calendar: "calendar" } as const;
 
 /** Every filter back to "any" (search and view settings stay). */
 function clearFilters(): Partial<PageState> {
@@ -633,7 +634,7 @@ export function ItemsPage() {
         >
           {/* Phones: a symbol, so search, filters and the switch keep one row
               in every language; the name stays for screen readers and as a tooltip. */}
-          <span aria-hidden className="sm:hidden">{VIEW_ICON[v]}</span>
+          <Icon name={VIEW_ICON[v]} className="size-5 sm:hidden" />
           <span className="max-sm:sr-only">{v === "table" ? t.viewTable : v === "board" ? t.viewBoard : tc.viewCalendar}</span>
         </button>
       ))}

@@ -22,6 +22,7 @@ import { DeadlineChips, MemberRequestStatus, RequestTimeline, TrackingActions } 
 import { NewMemberRequest } from "../components/NewMemberRequest";
 import { PeriodPicker, StatsTable } from "../components/RequestStatsView";
 import { useToast } from "../components/toast-context";
+import { Icon } from "../components/icons";
 import { Button, EmptyState, ErrorState, FieldError, Label, Select, Spinner, StatusBadge, Textarea } from "../components/ui";
 import { t } from "../i18n";
 import { tf } from "../i18n-forms";
@@ -76,10 +77,10 @@ export function MyRequestsPage() {
               <p className="text-sm text-zinc-500 dark:text-zinc-400">{tmr.hint}</p>
             </div>
             <Button variant="primary" onClick={() => { setCreating(true); }}>
-              <span aria-hidden>📨</span> {tmr.newRequest}
+              <Icon name="mail" className="size-4" /> {tmr.newRequest}
             </Button>
           </div>
-          <div ref={tabsRef} role="tablist" aria-label={tf.myRequests} onKeyDown={onKeyDown} className="flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
+          <div ref={tabsRef} role="tablist" aria-label={tf.myRequests} onKeyDown={onKeyDown} className="flex gap-1 overflow-x-auto border-b border-zinc-200 [scrollbar-width:none] dark:border-zinc-800">
             {TABS.map((k) => (
               <button
                 key={k}
@@ -92,7 +93,7 @@ export function MyRequestsPage() {
                 tabIndex={tab === k ? 0 : -1}
                 onClick={() => { select(k); }}
                 className={cn(
-                  "-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm pointer-coarse:min-h-11",
+                  "inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm whitespace-nowrap max-sm:px-2.5 pointer-coarse:min-h-11",
                   tab === k
                     ? "border-brand-600 font-medium text-zinc-900 dark:text-zinc-100"
                     : "border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100",

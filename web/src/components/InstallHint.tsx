@@ -2,11 +2,8 @@ import { useState } from "react";
 
 import { tpush } from "../i18n-push";
 import { dismissHint, hintDismissed, isIos, isStandalone, useInstallPrompt } from "../lib/install";
-import { useMediaQuery } from "../lib/responsive";
+import { TOUCH_ONLY, useMediaQuery } from "../lib/responsive";
 import { Button } from "./ui";
-
-/** Phones and tablets: a touch screen without a mouse. */
-const TOUCH_ONLY = "(hover: none) and (pointer: coarse)";
 
 /** How to put Nebula on the home screen (ADR-0151): on the home page of a
  *  phone, until installed or closed once. */

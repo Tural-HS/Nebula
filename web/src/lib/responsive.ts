@@ -74,3 +74,6 @@ export function useKeyboardInset(): number {
     () => 0,
   );
 }
+
+/** Phones and tablets: a touch screen without a mouse. */
+export const TOUCH_ONLY = "(hover: none) and (pointer: coarse)";

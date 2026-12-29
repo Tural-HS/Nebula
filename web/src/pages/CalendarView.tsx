@@ -616,7 +616,7 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
       {...rest}
       style={accent ? { ...style, "--accent": accent } as CSSProperties : style}
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-md px-1.5 py-1 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
+        "flex min-w-0 flex-col justify-center gap-1 rounded-md px-1.5 py-1 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
         // A late card is filled like the strips of its late days.
         level ? LATE_CHIP[level] : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
         accent && "border-l-[3px] border-l-(--accent)",

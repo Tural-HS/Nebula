@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { devices, type Page } from "@playwright/test";
 
 import { apiAs, authFile, expect, seedWorkspace, test } from "./fixtures";
 
@@ -62,8 +62,44 @@ test("only the build's own files are cached, never pages or API answers", async 
   expect((await cached()).filter((p) => !/^\/assets\/[\w.-]+-[\w-]{8}\.(js|css|mjs)$/.test(p))).toEqual([]);
 });
 
+test("a phone offers notifications by itself, and one tap turns them on", async ({ browser }) => {
+  // No vendor push service here: the subscription itself is a stand-in.
+  const context = await browser.newContext({ ...devices["Pixel 7"], storageState: authFile("bob"), permissions: ["notifications"], serviceWorkers: "allow" });
+  await context.addInitScript(() => {
+    let asked: NotificationPermission = "default";
+    Object.defineProperty(Notification, "permission", { get: () => asked });
+    Notification.requestPermission = () => { asked = "granted"; return Promise.resolve(asked); };
+    let on = false;
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/e2e", options: { applicationServerKey: null }, toJSON: () => ({ endpoint: sub.endpoint, keys: {} }), unsubscribe: () => { on = false; return Promise.resolve(true); } };
+    PushManager.prototype.getSubscription = () => Promise.resolve(on ? sub as unknown as PushSubscription : null);
+    PushManager.prototype.subscribe = () => { on = true; return Promise.resolve(sub as unknown as PushSubscription); };
+  });
+  const page = await context.newPage();
+  await page.route("**/me/push/subscription", (r) => r.fulfill({ status: 204 }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible(); // past the sign-in redirect
+  await worker(page);
+  await page.reload(); // the first visit only installs the service worker
+  const offer = page.getByRole("dialog", { name: "Bildirişləri aktiv edin" });
+  await offer.getByRole("button", { name: "İndi yox" }).click();
+  await expect(offer).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(offer).toBeHidden(); // quiet for a week
+
+  await page.evaluate(() => { localStorage.removeItem("nebula.push.later"); });
+  await page.reload();
+  await offer.getByRole("button", { name: "Aktiv et" }).click();
+  await expect(page.getByText("Bildirişlər bu cihazda aktivdir.")).toBeVisible();
+  await expect(offer).toBeHidden();
+  await context.close();
+});
+
 test("a push shows no names, and a tap opens the card and marks it read", async ({ page, context }) => {
   await context.grantPermissions(["notifications"]);
+  // Allowed notifications turn themselves on; no browser vendor's server here.
+  await page.route("**/api/v1/me/push", (r) => r.fulfill({ json: { enabled: false, public_key: "" } }));
   const seed = await seedWorkspace("member");
   const alice = await apiAs("alice");
   expect((await alice.post(`workspaces/${seed.ws}/projects/QA/items`, { data: { title: "Push testi", assignee_id: seed.bobId } })).status()).toBe(201);

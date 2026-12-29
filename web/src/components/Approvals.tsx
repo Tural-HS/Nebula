@@ -19,6 +19,7 @@ import { approvalErrorCode, approvalErrorText, progress } from "../lib/approvals
 import { cn } from "../lib/cn";
 import { formatDate, formatDateTime } from "../lib/format";
 import { badgeText } from "../lib/notifications";
+import { Icon } from "./icons";
 import { Button, Dialog, ErrorState, Input, Spinner, StatusBadge, touchField } from "./ui";
 import { useToast } from "./toast-context";
 import { ApproverRoster } from "./ApproverRoster";
@@ -84,7 +85,7 @@ export function ApprovalInboxLink({ ws, className }: { ws: string; className?: s
         className,
       )}
     >
-      <span aria-hidden>🔏</span>
+      <Icon name="check" />
       <span className="truncate font-medium">{tai.nav}</span>
       {badge && (
         <span aria-hidden className={cn("min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-semibold text-white", overdue > 0 ? "bg-red-600" : "bg-brand-600")}>
