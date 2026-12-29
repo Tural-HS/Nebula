@@ -505,6 +505,12 @@ func (s *Store) ReencryptSecrets(ctx context.Context) (updated int, err error) {
 		}
 		// Workspace SMTP passwords (ADR-0038).
 		n, err := s.reencryptEmailPasswords(ctx, tx)
+		if err != nil {
+			return err
+		}
+		updated += n
+		// The push key (ADR-0151).
+		n, err = s.reencryptPushKey(ctx, tx)
 		updated += n
 		return err
 	})

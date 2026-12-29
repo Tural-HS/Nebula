@@ -288,3 +288,15 @@ test("the language picker is in the header from tablet width, on the home page o
     await expect(list).toBeHidden();
   }
 });
+
+test("the home page tells phone users how to install the app, once", async ({ page }) => {
+  await page.goto("/");
+  const hint = page.getByRole("region", { name: "Nebula-nı telefona quraşdırın" });
+  await expect(hint).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await hint.getByRole("button", { name: "Bağla" }).click();
+  await expect(hint).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible();
+  await expect(hint).toBeHidden();
+});
