@@ -78,8 +78,7 @@ test("a phone offers notifications by itself, and one tap turns them on", async 
   await page.route("**/me/push/subscription", (r) => r.fulfill({ status: 204 }));
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible(); // past the sign-in redirect
-  await worker(page);
-  await page.reload(); // the first visit only installs the service worker
+  // On the very first start, while the service worker is still being registered.
   const offer = page.getByRole("dialog", { name: "Bildirişləri aktiv edin" });
   await offer.getByRole("button", { name: "İndi yox" }).click();
   await expect(offer).toBeHidden();
@@ -87,6 +86,10 @@ test("a phone offers notifications by itself, and one tap turns them on", async 
   await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible();
   await page.waitForLoadState("networkidle");
   await expect(offer).toBeHidden(); // quiet for a week
+  // The account menu has it too, for those who look for a setting.
+  await page.getByRole("banner").locator("summary[aria-label^=Hesab]:visible").tap();
+  await expect(page.getByRole("banner").getByText("Bu cihazda bildiriş")).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Aktiv et" })).toBeVisible();
 
   await page.evaluate(() => { localStorage.removeItem("nebula.push.later"); });
   await page.reload();

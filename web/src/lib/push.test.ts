@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isIos } from "./install";
-import { askLater, decodeKey, disablePush, disablePushForSignOut, enablePush, pushAskDue, pushState, syncPush, takeOpenedPush, turnOffPush } from "./push";
+import { askLater, decodeKey, disablePush, disablePushForSignOut, enablePush, pushAskDue, pushState, syncPush, registerServiceWorker, takeOpenedPush, turnOffPush } from "./push";
 
 const KEY = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
 
@@ -40,7 +40,7 @@ beforeEach(() => {
   };
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
-    value: { getRegistration: () => Promise.resolve({ pushManager, getNotifications: () => Promise.resolve([]) }) },
+    value: { getRegistration: () => Promise.resolve({ active: {}, pushManager, getNotifications: () => Promise.resolve([]) }) },
   });
   vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
     calls.push({ method: init.method ?? "GET", url, body: typeof init.body === "string" ? JSON.parse(init.body) : null });
@@ -128,6 +128,23 @@ describe("push on this device", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
     await disablePushForSignOut(10);
     expect(sub).toBeNull(); // the browser side is already off
+  });
+
+  it("waits for the worker on the very first start", async () => {
+    vi.stubEnv("PROD", true);
+    const real = await navigator.serviceWorker.getRegistration();
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: () => Promise.resolve(undefined),
+        register: () => new Promise((resolve) => { setTimeout(() => { resolve(Object.assign(Object.create(real ?? null) as object, { active: null })); }, 20); }),
+        ready: new Promise((resolve) => { setTimeout(() => { resolve(real); }, 40); }),
+      },
+    });
+    registerServiceWorker();
+    expect(await pushState("u1")).toBe("off");
+    expect(await enablePush("u1")).toBe("on");
+    vi.unstubAllEnvs();
   });
 
   it("is nothing without a service worker", async () => {

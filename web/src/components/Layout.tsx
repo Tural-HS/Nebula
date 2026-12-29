@@ -17,6 +17,7 @@ import { Icon } from "./icons";
 import { LanguageMenu } from "./LanguageMenu";
 import { NotificationBell } from "./NotificationBell";
 import { AddPasskey } from "./Passkey";
+import { PushSettings } from "./PushSettings";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { ThemeMenu } from "./ThemeMenu";
 import { Popover } from "../pages/ViewTools";
@@ -129,7 +130,8 @@ export function Layout({ crumbs, title, actions, children }: {
                       {tab.nav}
                     </Link>
                   )}
-                  <AddPasskey />
+                  <PushSettings className="rounded-md border px-2" />
+                <AddPasskey />
                   {/* Below xl the header has no room for the theme picker (ADR-0019): it lives here. */}
                   <label className="flex flex-col gap-1 text-xs text-zinc-600 xl:hidden dark:text-zinc-400">
                     {tth.theme}
@@ -166,6 +168,7 @@ export function Layout({ crumbs, title, actions, children }: {
                     </Link>
                   )}
                 </div>
+                <PushSettings className="rounded-md border px-2" />
                 <AddPasskey />
                 <LanguageMenu />
                 <ThemeMenu labelled />
