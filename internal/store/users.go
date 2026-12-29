@@ -14,6 +14,10 @@ import (
 // ResolveUser finds the user for (issuer, subject), creating it on first
 // sign-in and syncing email/display name when the IdP changes them.
 func (s *Store) ResolveUser(ctx context.Context, c auth.Claims) (auth.Principal, error) {
+	return s.resolveUser(ctx, c, true)
+}
+
+func (s *Store) resolveUser(ctx context.Context, c auth.Claims, retry bool) (auth.Principal, error) {
 	name := truncateRunes(strings.TrimSpace(c.Name), 200)
 	if name == "" {
 		name = c.Email
@@ -43,7 +47,10 @@ func (s *Store) ResolveUser(ctx context.Context, c auth.Claims) (auth.Principal,
 		return p, nil
 
 	case errors.Is(err, pgx.ErrNoRows):
-		// ON CONFLICT covers two first requests from the same user racing each other.
+		// A browser's first page load sends several requests at once, and they race
+		// to create the user. ON CONFLICT covers the subject; the loser can also
+		// fail on the unique email instead, so it looks again before deciding
+		// that the email belongs to someone else.
 		err = s.pool.QueryRow(ctx, `
 			INSERT INTO users (id, oidc_issuer, oidc_subject, email, display_name)
 			VALUES ($1, $2, $3, $4, $5)
@@ -51,6 +58,9 @@ func (s *Store) ResolveUser(ctx context.Context, c auth.Claims) (auth.Principal,
 			RETURNING id, is_active`,
 			newID(), c.Issuer, c.Subject, c.Email, name).Scan(&p.UserID, &active)
 		if isUniqueViolation(err, "users_email_key") {
+			if retry {
+				return s.resolveUser(ctx, c, false)
+			}
 			return auth.Principal{}, auth.ErrIdentityConflict
 		}
 		if err != nil {
