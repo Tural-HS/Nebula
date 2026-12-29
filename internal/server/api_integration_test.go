@@ -132,6 +132,31 @@ func (e *env) setup() {
 
 const items = "/api/v1/workspaces/acme/projects/ACME/items"
 
+// The first page load of a new person sends several requests at once: none of
+// them may be told that the email belongs to another account.
+func TestFirstSignInRace(t *testing.T) {
+	e := newEnv(t)
+	for round := range 25 {
+		if _, err := e.pool.Exec(t.Context(), `DELETE FROM users WHERE email = 'carol@example.com'`); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		got := make(chan resp, 8)
+		for range cap(got) {
+			go func() {
+				<-start
+				got <- e.call("carol", "GET", "/api/v1/me", nil)
+			}()
+		}
+		close(start)
+		for range cap(got) {
+			if r := <-got; r.Status != 200 {
+				t.Errorf("round %d: status %d, want 200; body: %s", round, r.Status, r.Raw)
+			}
+		}
+	}
+}
+
 func TestAuthentication(t *testing.T) {
 	e := newEnv(t)
 	if r := e.call("", "GET", "/api/v1/me", nil); r.Status != 401 || errCode(r) != "unauthenticated" {

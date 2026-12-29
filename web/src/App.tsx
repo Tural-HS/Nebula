@@ -6,6 +6,7 @@ import { setUnauthorizedHandler } from "./api/client";
 import { useAuth } from "./auth/context";
 import { PushBridge } from "./components/PushBridge";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PasskeyResultToast } from "./components/Passkey";
 import { ToastProvider } from "./components/toast";
 import { ConfirmProvider } from "./components/confirm";
 import { retryDelay, shouldRetry, shouldRetryMutation } from "./lib/retry";
@@ -97,6 +98,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
+      <PasskeyResultToast />
       <ConfirmProvider>
         <BrowserRouter>
           <WorkspaceAccent />

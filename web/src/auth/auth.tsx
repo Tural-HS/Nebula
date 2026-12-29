@@ -5,6 +5,7 @@ import { setTokenProvider } from "../api/client";
 import { AuthContext, type AuthState } from "./context";
 import { disablePushForSignOut } from "../lib/push";
 import { CALLBACK_PATH, safeReturnPath } from "./oidc";
+import { PASSKEY_ACTION, passkeyResult } from "./passkey";
 
 // The authorization code is single-use. Effects can run twice (React StrictMode,
 // remounts), so the callback is processed exactly once per page load and every
@@ -24,6 +25,8 @@ export function AuthProvider({ manager, children }: { manager: UserManager; chil
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  // Read before the callback URL is replaced below.
+  const [passkey] = useState(() => (onCallbackPage() ? passkeyResult(window.location.search) : null));
 
   useEffect(() => {
     const run = { cancelled: false };
@@ -66,10 +69,13 @@ export function AuthProvider({ manager, children }: { manager: UserManager; chil
     };
   }, [manager]);
 
+  const here = () => window.location.pathname + window.location.search;
   const state: AuthState = {
     user,
     signingOut,
-    login: (returnTo) => manager.signinRedirect({ state: safeReturnPath(returnTo ?? window.location.pathname + window.location.search) }),
+    login: (returnTo) => manager.signinRedirect({ state: safeReturnPath(returnTo ?? here()) }),
+    addPasskey: () => manager.signinRedirect({ state: safeReturnPath(here()), extraQueryParams: { kc_action: PASSKEY_ACTION } }),
+    passkeyResult: passkey,
     logout: async () => {
       // signoutRedirect clears the in-memory user before the browser leaves the
       // page. Without this flag, "no user" would trigger an automatic login
