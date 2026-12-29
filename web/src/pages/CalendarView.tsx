@@ -133,6 +133,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
 }) {
   const toast = useToast();
   const grid = useMemo(() => monthGrid(month), [month]);
+  const weeks = useMemo(() => Array.from({ length: grid.days.length / 7 }, (_, i) => grid.days.slice(i * 7, i * 7 + 7)), [grid]);
   const from = compact ? month + "-01" : grid.first;
   const to = compact ? (monthDays(month).at(-1) ?? grid.last) : grid.last;
   const byField = dateField !== undefined;
@@ -319,37 +320,42 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
       <div className="flex h-full flex-col">
         {header}
         <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col overflow-auto">
+          <div role="grid" aria-label={monthTitle(month)} data-testid="calendar-grid" className="flex min-w-0 flex-1 flex-col overflow-auto">
+            {/* The weekday names and the weeks are rows of one grid (WAI-ARIA). */}
             <div role="row" className="grid grid-cols-7 border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:text-zinc-400 dark:border-zinc-800">
               {tc.weekdays.map((w, i) => (
                 <span
                   key={w}
                   role="columnheader"
                   title={tc.weekdaysLong[i]}
-                  className={cn("px-2 py-1.5", lookup.isWeekend((i + 1) % 7) && "text-zinc-400 dark:text-zinc-600")}
+                  className="px-2 py-1.5"
                 >
                   {w}
                 </span>
               ))}
             </div>
-            <div role="grid" aria-label={monthTitle(month)} data-testid="calendar-grid" className="grid flex-1 auto-rows-[minmax(7rem,1fr)] grid-cols-7">
-              {grid.days.map((d) => (
-                <DayCell
-                  key={d}
-                  day={d}
-                  inMonth={monthOf(d) === month}
-                  today={d === today}
-                  info={lookup.info(d)}
-                  items={dated.get(d) ?? []}
-                  late={late.get(d) ?? []}
-                  next={next.get(d) ?? []}
-                  todayDate={today}
-                  report={report}
-                  members={members}
-                  canEdit={canEdit}
-                  onOpen={onOpen}
-                  onMore={() => { setDayOpen(d); }}
-                />
+            <div role="rowgroup" className="grid flex-1 auto-rows-[minmax(7rem,1fr)] grid-cols-7">
+              {weeks.map((week) => (
+                <div key={week[0]} role="row" className="contents">
+                  {week.map((d) => (
+                    <DayCell
+                      key={d}
+                      day={d}
+                      inMonth={monthOf(d) === month}
+                      today={d === today}
+                      info={lookup.info(d)}
+                      items={dated.get(d) ?? []}
+                      late={late.get(d) ?? []}
+                      next={next.get(d) ?? []}
+                      todayDate={today}
+                      report={report}
+                      members={members}
+                      canEdit={canEdit}
+                      onOpen={onOpen}
+                      onMore={() => { setDayOpen(d); }}
+                    />
+                  ))}
+                </div>
               ))}
             </div>
           </div>
@@ -614,15 +620,15 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
         // A late card is filled like the strips of its late days.
         level ? LATE_CHIP[level] : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
         accent && "border-l-[3px] border-l-(--accent)",
-        done && "opacity-70",
+        done && "opacity-85",
         className,
       )}
     >
       <span className="flex min-w-0 items-center gap-1.5">
         {/* The status colour, or how late the item is (ADR-0057 bands). */}
         <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
-        {!compact && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-500 dark:text-zinc-400")}>{item.key}</span>}
-        <span className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-500 line-through dark:text-zinc-400")}>{item.title}</span>
+        {!compact && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-600 dark:text-zinc-300")}>{item.key}</span>}
+        <span className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
         <span className="sr-only">{item.status.name}</span>
         {item.overdue && <span className="sr-only">{t.overdue}</span>}
         {name && !compact && <Avatar name={name} />}

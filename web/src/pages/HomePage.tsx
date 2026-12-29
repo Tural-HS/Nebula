@@ -549,6 +549,7 @@ function ChangesPanel({ ws, multi }: { ws: HomeWorkspace; multi: boolean }) {
                     <time dateTime={c.occurred_at} title={formatDateTime(c.occurred_at)} className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">{formatRelative(c.occurred_at)}</time>
                   </span>
                   <span className="mt-0.5 flex min-w-0 flex-col text-xs sm:flex-row sm:gap-3">
+                  {!first && <span className="min-w-0 flex-1 truncate">{ta.changes.actions[c.action] ?? c.action}</span>}
                   {first && (
                     <span className="min-w-0 flex-1 truncate">
                       {fieldName(first.key, byKey)}: {showValue(first, "from", byKey)} → <span className="font-medium">{showValue(first, "to", byKey)}</span>

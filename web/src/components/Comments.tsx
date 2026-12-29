@@ -110,7 +110,7 @@ function CommentRow({ comment: c, people, suggest, canEdit, canDelete, onSave, o
                 </button>
               )}
               {canDelete && (
-                <button type="button" className="text-red-600 hover:text-red-700 pointer-coarse:-my-2 pointer-coarse:px-2 pointer-coarse:py-3" onClick={onDelete}>
+                <button type="button" className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 pointer-coarse:-my-2 pointer-coarse:px-2 pointer-coarse:py-3" onClick={onDelete}>
                   {t.delete}
                 </button>
               )}

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { useEffect, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
 
 import { useAuth } from "../auth/context";
 import { useMyRequestsUnseen } from "../api/forms";
@@ -27,7 +27,13 @@ export interface Crumb {
   switcher?: { ws: string; project: string; suffix?: string };
 }
 
-export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode }) {
+export function Layout({ crumbs, title, actions, children }: {
+  crumbs: Crumb[];
+  /** The browser tab's name when the last crumb is too general. */
+  title?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   const { logout } = useAuth();
   const me = useMe();
   // Form submissions with news (ADR-0032) plus member requests not opened
@@ -35,8 +41,14 @@ export function Layout({ crumbs, actions, children }: { crumbs: Crumb[]; actions
   const requestCounts = useMemberRequestCounts().data;
   const unseen = (useMyRequestsUnseen().data ?? 0) + (requestCounts?.inbox_unseen ?? 0) + (requestCounts?.sent_unseen ?? 0);
   // Absences are per workspace (ADR-0042): the menu entry exists inside one.
-  const { ws = "" } = useParams();
+  const { ws = "", project = "" } = useParams();
   const absenceLink = ws ? `/w/${encodeURIComponent(ws)}/absence` : "";
+  // Every tab, bookmark and history entry says what it is. An open card adds
+  // its key only: its title is a customer's name.
+  const item = useSearchParams()[0].get("item");
+  const page = title ?? crumbs.at(-1)?.label ?? "";
+  const tabTitle = [project && item ? `${project}-${item}` : "", page, t.appName].filter(Boolean).join(" · ");
+  useEffect(() => { document.title = tabTitle; }, [tabTitle]);
   return (
     <div className="flex h-full flex-col">
       {/* WCAG 2.4.1: keyboard users skip the header (search, menus) to the page. */}

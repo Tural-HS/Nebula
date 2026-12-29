@@ -3,6 +3,7 @@ import { useId } from "react";
 import type { FieldDefinition, FieldValue, Member } from "../api/types";
 import { tlg } from "../i18n-ledger";
 import { isAmount } from "../lib/formula";
+import { cellHref } from "../lib/inline";
 import { isPhoneField, phoneText, telHref } from "../lib/phone";
 import { formatFieldValue } from "../lib/views";
 import { cn } from "../lib/cn";
@@ -27,7 +28,7 @@ export function KeyFacts({ keys, defs, values, members }: {
     const v = values[k];
     if (!def || def.archived || SKIP.has(def.type) || v === null || v === undefined || v === "" || v === false) return [];
     const text = formatFieldValue(def, v, members);
-    return text ? [{ key: k, def, text, tel: isPhoneField(def) ? telHref(v) : null }] : [];
+    return text ? [{ key: k, def, text, tel: isPhoneField(def) ? telHref(v) : null, link: cellHref(def, v) }] : [];
   });
   if (facts.length === 0) return null;
   return (
@@ -40,6 +41,8 @@ export function KeyFacts({ keys, defs, values, members }: {
             <dd className={cn("truncate text-base font-medium", isAmount(f.def) && "tabular-nums")} title={f.text}>
               {f.tel ? (
                 <a href={f.tel} className="text-brand-700 tabular-nums hover:underline dark:text-brand-300">{phoneText(values[f.key], f.text)}</a>
+              ) : f.link ? (
+                <a href={f.link} {...(f.link.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="text-brand-700 hover:underline dark:text-brand-300">{f.text}</a>
               ) : (
                 f.text
               )}

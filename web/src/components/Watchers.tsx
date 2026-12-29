@@ -65,7 +65,7 @@ export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project:
         data-testid="watch-toggle"
       >
         <span aria-hidden>{watching ? "👁" : "◎"}</span>
-        <span className="text-xs">{watching ? tl.watching : tl.watch}</span>
+        <span className="text-xs max-sm:sr-only">{watching ? tl.watching : tl.watch}</span>
       </Button>
       <Button
         variant="ghost"
@@ -81,7 +81,7 @@ export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project:
         <div
           role="dialog"
           aria-label={tl.watchers}
-          className="absolute top-full right-0 z-20 mt-1 w-64 rounded-md bg-white p-3 text-sm shadow-lg ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
+          className="absolute top-full right-0 z-20 mt-1 w-64 max-sm:right-auto max-sm:left-0 rounded-md bg-white p-3 text-sm shadow-lg ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
         >
           <p className="mb-2 font-semibold">{tl.watchers}</p>
           {count === 0 ? (

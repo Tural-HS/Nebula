@@ -159,6 +159,8 @@ export const t = {
     overdue: (days: number) => `passed the due date (${String(days)} ${plural("en", days, { one: "day", other: "days" })} overdue)`,
     late: (days: number, grace: number) => `${String(grace)}-day grace ended (${String(days)} days late)`,
     changedField: (name: string) => `changed the "${name}" field`,
+    dateReminder: "sent a date reminder",
+    anniversary: "sent a yearly date reminder",
     other: (action: string) => action,
   },
 
