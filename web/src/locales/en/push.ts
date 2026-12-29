@@ -12,6 +12,7 @@ export const tpush = {
   askTitle: "Turn on notifications",
   askWhy: "Get new tasks, requests and late items on your phone right away. When the phone asks, choose Allow. Names and content are never shown on the screen.",
   later: "Not now",
+  unsupported: "This browser does not support notifications.",
   failed: "Could not turn on notifications. Try again in a moment.",
   enabled: "Notifications are on for this device.",
   iosFirst: "On iPhone and iPad, notifications only reach Nebula on the Home Screen.",

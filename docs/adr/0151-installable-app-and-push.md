@@ -100,3 +100,9 @@ yenidən yoxlanmalıdır.
 - Google: [hesab və haqq](https://support.google.com/googleplay/android-developer/answer/6112435),
   [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity/)
 - [Capacitor bildirişləri](https://capacitorjs.com/docs/apis/push-notifications)
+
+## Əlavə (2026-12-30): ilk açılış və hesab menyusu
+
+İlk açılışda service worker hələ qeydiyyatdan keçir; tətbiq bunu "dəstəklənmir" saymır, qeydiyyatın bitməsini gözləyir. "Bu cihazda
+bildiriş" hesab menyusunda da var və dəstəklənməyən brauzerdə gizlənmir, səbəbi yazır. Sistem icazəsi istifadəçinin toxunuşunu
+tələb edir (iOS və Android), ona görə tam avtomatik qoşulma mümkün deyil.

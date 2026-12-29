@@ -12,6 +12,7 @@ export const tpush = {
   askTitle: "Bildirişləri aktiv edin",
   askWhy: "Yeni tapşırıq, tələb və gecikmələr telefona dərhal gəlsin. Telefon icazə soruşanda razılıq verin. Ekranda ad və məzmun göstərilmir.",
   later: "İndi yox",
+  unsupported: "Bu brauzer bildirişləri dəstəkləmir.",
   failed: "Bildirişləri aktiv etmək alınmadı. Bir az sonra yenidən cəhd edin.",
   enabled: "Bildirişlər bu cihazda aktivdir.",
   iosFirst: "iPhone və iPad-də bildiriş yalnız ana ekrandakı Nebula-ya gəlir.",

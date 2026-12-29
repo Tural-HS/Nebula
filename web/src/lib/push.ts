@@ -47,10 +47,24 @@ export function askLater(now = Date.now()): void {
   write(LATER_KEY, String(now));
 }
 
-/** The page's service worker, or null (not supported, or `vite dev`). */
+/** The registration this page started, until it is done. */
+let registering: Promise<ServiceWorkerRegistration | null> | null = null;
+
+/** The page's service worker, or null (not supported, or `vite dev`). On the
+ *  very first start it is still being registered: that is waited for, not
+ *  taken for "not supported". */
 async function registration(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator)) return null;
-  return (await navigator.serviceWorker.getRegistration()) ?? null;
+  return (await navigator.serviceWorker.getRegistration()) ?? (await registering);
+}
+
+/** Subscribing needs an active worker; a new one takes a moment. */
+async function whenActive(reg: ServiceWorkerRegistration, limitMs = 15_000): Promise<ServiceWorkerRegistration> {
+  if (reg.active) return reg;
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) => { setTimeout(() => { reject(new Error("the service worker did not start")); }, limitMs); }),
+  ]);
 }
 
 export function decodeKey(b64url: string): Uint8Array<ArrayBuffer> {
@@ -74,7 +88,8 @@ export async function pushState(userId: string): Promise<PushState> {
   return owner() === userId && (await reg.pushManager.getSubscription()) ? "on" : "off";
 }
 
-async function subscribe(reg: ServiceWorkerRegistration, publicKey: string): Promise<void> {
+async function subscribe(found: ServiceWorkerRegistration, publicKey: string): Promise<void> {
+  const reg = await whenActive(found);
   const key = decodeKey(publicKey);
   let sub = await reg.pushManager.getSubscription();
   if (sub && !sameKey(sub, key)) {
@@ -151,7 +166,10 @@ export async function syncPush(userId: string): Promise<void> {
 /** Registers the service worker (production builds only, see vite.config.ts). */
 export function registerServiceWorker(): void {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.register("/sw.js").catch((err: unknown) => { console.error("service worker", err); });
+  registering = navigator.serviceWorker.register("/sw.js").catch((err: unknown) => {
+    console.error("service worker", err);
+    return null;
+  });
 }
 
 /**

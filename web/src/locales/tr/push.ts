@@ -12,6 +12,7 @@ export const tpush = {
   askTitle: "Bildirimleri açın",
   askWhy: "Yeni görevler, talepler ve gecikmeler telefonunuza hemen gelsin. Telefon izin istediğinde onaylayın. Ekranda ad ve içerik gösterilmez.",
   later: "Şimdi değil",
+  unsupported: "Bu tarayıcı bildirimleri desteklemiyor.",
   failed: "Bildirimler açılamadı. Biraz sonra yeniden deneyin.",
   enabled: "Bildirimler bu cihazda açık.",
   iosFirst: "iPhone ve iPad'de bildirimler yalnızca ana ekrandaki Nebula'ya gelir.",
