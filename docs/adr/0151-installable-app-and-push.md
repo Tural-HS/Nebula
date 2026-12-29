@@ -60,7 +60,7 @@ Bu, təhlükəsizlik qərarıdır və bu ADR onu **dəyişmir**. Yollar:
 | Passkey (Face ID / barmaq izi) ilə giriş | Sürətli, fişinqə davamlı; sessiya qısa qalır | Keycloak axınının dəyişməsi, hər kəs bir dəfə qeydiyyat edir |
 | "Məni xatırla" ilə uzun sessiya | Ən rahat | Kilidsiz və ya itmiş telefonda müştəri məlumatı açıq qalır |
 
-Tövsiyə: passkey, ayrıca ADR ilə.
+Seçilən yol: passkey, [ADR-0152](0152-passkey-sign-in.md).
 
 ## Mağazalar: indi yox
 

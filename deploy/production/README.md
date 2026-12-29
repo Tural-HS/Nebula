@@ -13,7 +13,7 @@ Bütün əmrlər host-da `root` (və ya `sudo`) ilə, `/opt/nebula/deploy/produc
 | `keycloak/` | Optimized Keycloak image, realm şablonu (istifadəçisiz), giriş mövzusu `themes/nebula` (ADR-0036) |
 | `alloy/` | Alloy konfiqurasiyası |
 | `monitoring/` | Alert qaydaları, Alertmanager → Mattermost, Grafana dashboard |
-| `scripts/` | `gen-secrets`, `preflight`, `deploy`, `rollback`, `db-roles`, `backup`, `restore`, `restore-test`, `container-info`, `keycloak-bootstrap-admin` |
+| `scripts/` | `gen-secrets`, `preflight`, `deploy`, `rollback`, `db-roles`, `backup`, `restore`, `restore-test`, `container-info`, `keycloak-bootstrap-admin`, `keycloak-passkeys` |
 | `systemd/` | Backup, restore testi və container-info timer-ləri |
 | `host/` | `daemon.json`, sysctl, sshd, fail2ban nümunələri |
 | `compose.shared-host.yaml`, `shared-host/` | Yalnız pilot: başqa stack-in Caddy-si arxasında işləmək (bölmə 13) |
@@ -181,6 +181,23 @@ docker compose exec -it keycloak /opt/keycloak/bin/kcadm.sh update realms/nebula
 bilər — onda admin konsol (SSH tunel): Realm settings → Themes → Login theme: `nebula` → Save. Dərhal qüvvəyə minir,
 restart lazım deyil; geri qaytarmaq: `loginTheme=keycloak.v2`. `nebula.css` dəyişəndə `theme.properties`-də `?v=`
 artırılmalıdır (brauzer keşi 30 gün).
+
+#### Face ID / barmaq izi ilə giriş (passkey, ADR-0152)
+
+Yeni realm bunu şablondan alır. Mövcud realm üçün yeni image deploy edildikdən sonra **bir dəfə** (restart lazım deyil):
+
+```bash
+sudo ./scripts/keycloak-passkeys.sh            # giriş axınını yoxlayır, sonra yandırır
+sudo ./scripts/keycloak-passkeys.sh --status   # yalnız oxuyur
+sudo ./scripts/keycloak-passkeys.sh --off      # yalnız parol + kod; əlavə olunmuş cihazlar silinmir, sadəcə işləmir
+```
+
+Skript "Condition - credential tapılmadı" deyib dayansa, heç nə dəyişməyib: realm-ın giriş axını köhnədir. Konsolda Authentication →
+Flows → axını *Duplicate* edin, "Conditional 2FA" altına `Condition - credential` (Required, `webauthn-passwordless`, Included: off)
+əlavə edin, *Bind flow → Browser flow* seçin və skripti təkrar işə salın.
+
+**Telefon itəndə:** `nebula` realm → Users → istifadəçi → Credentials → passkey-i silin, sonra Sessions → *Sign out*. Hesabın
+ələ keçməsi şübhəsində yalnız parolu dəyişmək **kifayət deyil**: passkey paroldan asılı deyil, onu da silin.
 
 1. Müvəqqəti admin (parolu interaktiv soruşur, heç yerdə saxlanmır):
    ```bash

@@ -23,6 +23,7 @@ import { tk as kinds } from "./kinds";
 import { tlg as ledger } from "./ledger";
 import { tlc as lifecycle } from "./lifecycle";
 import { tl as links } from "./links";
+import { tpk as passkey } from "./passkey";
 import { tps as passive } from "./passive";
 import { tpm as payments } from "./payments";
 import { tsl as sla } from "./sla";
@@ -41,4 +42,4 @@ import { tv as views } from "./views";
 import { twc as webhookChat } from "./webhookChat";
 import { tw as workdays } from "./workdays";
 
-export const tr: Messages = { absences, admin, approvalInbox, approvals, attach, calendar, core, cycle, documents, email, errors, evidence, forms, formulas, home, importer, invite, kinds, ledger, lifecycle, links, memberRequests, mobile, money, notifications, passive, payments, project, push, recur, reports, search, sla, subtasks, templates, theme, tokens, views, webhookChat, workdays };
+export const tr: Messages = { absences, admin, approvalInbox, approvals, attach, calendar, core, cycle, documents, email, errors, evidence, forms, formulas, home, importer, invite, kinds, ledger, lifecycle, links, memberRequests, mobile, money, notifications, passive, passkey, payments, project, push, recur, reports, search, sla, subtasks, templates, theme, tokens, views, webhookChat, workdays };
