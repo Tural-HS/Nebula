@@ -17,6 +17,7 @@ import { useAcceptMyInvitation, useMyInvitations } from "../api/invitations";
 import { useMarkRead, useNotifications } from "../api/notifications";
 import { CreateWorkspaceDialog, NewWorkspaceButton } from "../components/CreateWorkspace";
 import { ArchivedWorkspaces } from "../components/Lifecycle";
+import { InstallHint } from "../components/InstallHint";
 import { LanguageMenu } from "../components/LanguageMenu";
 import { StickyNotes } from "../components/StickyNotes";
 import { Layout } from "../components/Layout";
@@ -105,6 +106,7 @@ export function HomePage() {
         <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
           <Greeting />
           <PendingInvitations />
+          <InstallHint />
           {body}
           {/* Phones: the header has no room for the language picker (ADR-0019, ADR-0025);
               below xl it has none for the theme picker either (ADR-0035). */}

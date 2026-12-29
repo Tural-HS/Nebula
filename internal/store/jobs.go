@@ -131,8 +131,8 @@ func (s *Store) FailJob(ctx context.Context, j Job, cause error, permanent bool,
 	return final, err
 }
 
-// PurgeFinished deletes finished jobs, old webhook delivery logs and expired
-// notifications (ADR-0017) in bounded batches.
+// PurgeFinished deletes finished jobs, old webhook delivery logs, expired
+// notifications (ADR-0017) and forgotten push devices (ADR-0151).
 func (s *Store) PurgeFinished(ctx context.Context, jobsOlderThan, deliveriesOlderThan time.Duration) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM jobs WHERE id IN (
 		SELECT id FROM jobs WHERE state <> 'pending' AND finished_at < now() - $1::interval LIMIT 10000)`, jobsOlderThan.String())
@@ -147,6 +147,11 @@ func (s *Store) PurgeFinished(ctx context.Context, jobsOlderThan, deliveriesOlde
 	}
 	n += tag.RowsAffected()
 	m, err := s.PurgeNotifications(ctx, notificationReadRetention, notificationMaxRetention, notificationPurgeBatch)
+	n += m
+	if err != nil {
+		return n, err
+	}
+	m, err = s.purgePushDevices(ctx)
 	return n + m, err
 }
 

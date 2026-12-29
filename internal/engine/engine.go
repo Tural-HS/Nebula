@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/Tural-HS/Nebula/internal/opt"
 	"github.com/Tural-HS/Nebula/internal/safehttp"
 	"github.com/Tural-HS/Nebula/internal/store"
+	"github.com/Tural-HS/Nebula/internal/webpush"
 	"github.com/Tural-HS/Nebula/internal/worker"
 )
 
@@ -54,6 +56,9 @@ type Engine struct {
 	Blobs blobstore.Store
 	// BlobPurgeDelay keeps a deleted attachment's blob this long (backups, ADR-0022).
 	BlobPurgeDelay time.Duration
+
+	pushMu sync.Mutex
+	push   *webpush.Sender // built on first use (push.go)
 }
 
 // Handlers maps job kinds to handlers.
@@ -68,6 +73,7 @@ func (e *Engine) Handlers() map[string]worker.Handler {
 		store.JobAnniversaryMail:     e.anniversaryMail,
 		store.JobOverdueDigestMail:   e.overdueDigestMail,
 		store.JobSyncPeriods:         e.syncPeriods,
+		store.JobSendPush:            e.sendPush,
 	}
 }
 
@@ -114,6 +120,9 @@ func (e *Engine) createNotifications(ctx context.Context, j store.Job) error {
 		return err
 	}
 	if _, err := e.Store.CreateNotifications(ctx, ev); err != nil {
+		return err
+	}
+	if err := e.Store.EnqueuePushes(ctx, ev.ID); err != nil {
 		return err
 	}
 	switch ev.Action {

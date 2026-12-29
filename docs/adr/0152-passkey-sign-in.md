@@ -2,7 +2,7 @@
 
 - Status: Qəbul edilib
 - Tarix: 2026-12-29
-- Əsas: [ADR-0002](0002-auth-and-api-conventions.md), [ADR-0036](0036-keycloak-login-theme.md), ADR-0151 (telefona quraşdırılan tətbiq)
+- Əsas: [ADR-0002](0002-auth-and-api-conventions.md), [ADR-0036](0036-keycloak-login-theme.md), [ADR-0151](0151-installable-app-and-push.md) (telefona quraşdırılan tətbiq)
 
 ## Kontekst
 

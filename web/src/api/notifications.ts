@@ -87,7 +87,7 @@ export const notificationKeys = {
   list: ["notifications", "list"] as const,
 };
 
-/** Polling interval of the unread badge (no push channel yet, ADR-0017). */
+/** Polling interval of the unread badge (ADR-0017); a push refreshes it at once (ADR-0151). */
 export const COUNT_POLL_MS = 30_000;
 
 export const useUnreadCount = () =>

@@ -9,6 +9,10 @@
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/favicon.png" type="image/png" />
+    <!-- Installable web app (ADR-0151). iOS takes its icon from the link, not the manifest. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Nebula" />
     <meta name="theme-color" content="#16788b" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)" />
     <title>Nebula</title>
