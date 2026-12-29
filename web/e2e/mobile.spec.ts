@@ -77,6 +77,10 @@ async function expectNoHorizontalOverflow(page: Page) {
     .toBeLessThanOrEqual(0);
 }
 
+/** An item in the list: a card on a phone (ADR-0153), a table row on a tablet. */
+const listed = (page: Page, title: string) =>
+  isPhone(page) ? page.getByTestId("phone-cards").getByRole("button", { name: title }) : page.getByRole("row").filter({ hasText: title });
+
 let seed: Seed;
 test.beforeAll(async () => {
   seed = await seedWorkspace();
@@ -199,7 +203,8 @@ test.describe("board by touch", () => {
 
 test("the item panel fills a phone screen and closes with a large button", async ({ page }) => {
   await page.goto(seed.url);
-  await page.getByRole("row").filter({ hasText: "Mənim tapşırığım" }).getByRole("button").tap();
+  const entry = listed(page, "Mənim tapşırığım");
+  await (isPhone(page) ? entry : entry.getByRole("button")).tap();
   const panel = page.getByRole("dialog", { name: /^QA-\d+$/ });
   await expect(panel).toBeVisible();
   await expect(page).toHaveURL(/item=\d+/);
@@ -225,7 +230,7 @@ test("the item panel fills a phone screen and closes with a large button", async
 test("phone toolbar: one row, filters in a sheet", async ({ page }) => {
   test.skip(!isPhone(page), "phones only: wider screens keep the full toolbar");
   await page.goto(seed.url);
-  await expect(page.getByRole("row").filter({ hasText: "Başqasının tapşırığı" })).toBeVisible();
+  await expect(listed(page, "Başqasının tapşırığı")).toBeVisible();
 
   // Everything but search, the filter button and the view switch is in the sheet.
   await expect(page.getByRole("combobox", { name: "İcraçı", exact: true })).toHaveCount(0);
@@ -242,13 +247,13 @@ test("phone toolbar: one row, filters in a sheet", async ({ page }) => {
   await expect(sheet).toBeHidden();
 
   await expect(page.getByRole("button", { name: /Filtrlər\s*1/ })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "Mənim tapşırığım" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "Başqasının tapşırığı" })).toHaveCount(0);
+  await expect(listed(page, "Mənim tapşırığım")).toBeVisible();
+  await expect(listed(page, "Başqasının tapşırığı")).toHaveCount(0);
 
   // Search stays in the toolbar.
   await page.getByRole("searchbox", { name: "Axtar…" }).fill("Mənim");
   await expect(page).toHaveURL(/q=M/);
-  await expect(page.getByRole("row").filter({ hasText: "Mənim tapşırığım" })).toBeVisible();
+  await expect(listed(page, "Mənim tapşırığım")).toBeVisible();
 });
 
 test("no page scrolls sideways", async ({ page }) => {
@@ -299,4 +304,108 @@ test("the home page tells phone users how to install the app, once", async ({ pa
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: /^Salam/ })).toBeVisible();
   await expect(hint).toBeHidden();
+});
+
+test.describe("payment cards (ADR-0153)", () => {
+  let pay: Seed;
+  const day = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  test.beforeEach(async ({ page }) => {
+    test.skip(!isPhone(page), "phones only");
+    // Each test pays: its own data.
+    pay = await seedWorkspace();
+    const alice = await apiAs("alice");
+    const ws = `workspaces/${pay.ws}`;
+    const field = async (data: Record<string, unknown>, position: number) => {
+      expect((await alice.post(`${ws}/fields`, { data })).status()).toBe(201);
+      expect((await alice.put(`${ws}/item-types/task/fields/${String(data.key)}`, { data: { position } })).status()).toBe(200);
+    };
+    await field({ key: "monthly", name: "Aylıq ödəniş", type: "number", options: { unit: "₼" } }, 1);
+    await field({ key: "balance", name: "Qalıq", type: "number", options: { unit: "₼" } }, 2);
+    await field({ key: "paid", name: "Ödədi", type: "boolean" }, 3);
+    await field({ key: "loan_date", name: "Ödəniş günü", type: "date" }, 4);
+    await field({ key: "phone", name: "Telefon", type: "text" }, 5);
+    expect((await alice.put(`${ws}/projects/QA/cycle`, { data: {
+      enabled: false, day_of_month: 1, clear_fields: ["paid"], refill: [{ target: "balance", source: "monthly" }],
+      due_day_field: "loan_date", paid_field: "paid",
+    } })).status()).toBe(200);
+    expect((await alice.put(`${ws}/projects/QA/rules`, { data: { complete_fields: [], late_fields: [], report: { plan_field: "monthly", remaining_field: "balance" } } })).status()).toBe(200);
+    await create(alice, pay.ws, { title: "Gecikən Müştəri", due_date: day(-40), fields: { monthly: 530, balance: 265, loan_date: "2025-04-05", phone: "0515614145" } });
+    await create(alice, pay.ws, { title: "Yaxın Müştəri", due_date: day(2), fields: { monthly: 400, balance: 400, loan_date: "2025-04-05" } });
+    await create(alice, pay.ws, { title: "Uzaq Müştəri", due_date: day(20), fields: { monthly: 70, balance: 70, loan_date: "2025-04-05" } });
+    await alice.dispose();
+  });
+
+  test("groups by urgency with the share of the month that is in", async ({ page }) => {
+    await page.goto(pay.url);
+    const list = page.getByTestId("phone-cards");
+    await expect(list.getByRole("heading", { level: 2 })).toHaveText([/Gecikənlər 1.*265/, /Bu həftə ödəyəcək 1.*400/, /Sonra ödəyəcək 1.*70/]);
+    const late = list.getByRole("button", { name: /Gecikən Müştəri/ });
+    await expect(late).toContainText("50%");
+    await expect(late).toContainText("40 gün gecikir");
+    await expect(late).toHaveAttribute("data-late", "3");
+    // 265 of 1 000 is in.
+    await expect(page.getByTestId("pay-strip")).toContainText("27%");
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("a swipe shows the actions, and paid asks first and can be undone", async ({ page }) => {
+    await page.goto(pay.url);
+    const slide = page.getByTestId("card-slide").filter({ hasText: "Gecikən Müştəri" });
+    const card = slide.getByRole("button", { name: /Gecikən Müştəri/ });
+    await expect(card).toBeVisible();
+    await expect(slide.getByRole("link", { name: "Zəng et" })).not.toBeInViewport();
+
+    const finger = await Finger.on(page);
+    const start = await center(card);
+    await finger.down(start.x + 80, start.y);
+    await finger.move({ x: start.x + 80, y: start.y }, { x: start.x - 120, y: start.y }, 8);
+    await finger.up();
+    await finger.detach();
+    await expect(slide.getByRole("link", { name: "Zəng et" })).toBeInViewport({ ratio: 1 });
+    await expect(slide.getByRole("link", { name: "Zəng et" })).toHaveAttribute("href", "tel:+994515614145");
+    await expect(page.getByRole("dialog")).toHaveCount(0); // the swipe did not open the card
+
+    await slide.getByRole("button", { name: "Ödədi", exact: true }).tap();
+    const ask = page.getByRole("dialog", { name: "Ödədi kimi işarələnsin?" });
+    await expect(ask).toContainText("Gecikən Müştəri");
+    await ask.getByRole("button", { name: "Ləğv et" }).tap();
+    await expect(ask).toBeHidden();
+    await expect(card).toContainText("50%");
+
+    await slide.getByRole("button", { name: "Ödədi", exact: true }).tap();
+    await ask.getByRole("button", { name: "Bəli, ödədi" }).tap();
+    const paid = page.getByTestId("phone-cards").getByRole("heading", { name: /Ödəyənlər 1/ });
+    await expect(paid).toBeVisible();
+    await expect(page.getByTestId("phone-cards").getByRole("button", { name: /Gecikən Müştəri/ })).toContainText("100%");
+    await page.getByRole("status").filter({ hasText: "ödəniş qeydə alındı" }).getByRole("button", { name: "Geri al" }).tap();
+    await expect(paid).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /Gecikənlər 1/ })).toBeVisible();
+  });
+
+  test("an up-down swipe over a card scrolls the list, and the table is one tap away", async ({ page }) => {
+    const alice = await apiAs("alice");
+    for (let i = 0; i < 8; i++) await create(alice, pay.ws, { title: `Növbəti ${String(i)}`, due_date: day(3), fields: { monthly: 10, balance: 10, phone: "0515614145" } });
+    await alice.dispose();
+    await page.goto(pay.url);
+    const list = page.getByTestId("phone-cards");
+    const card = list.getByRole("button", { name: /Gecikən Müştəri/ });
+    await expect(card).toBeVisible();
+    const finger = await Finger.on(page);
+    const start = await center(card);
+    await finger.down(start.x, start.y);
+    await finger.move(start, { x: start.x, y: start.y - 160 }, 8);
+    await finger.up();
+    await finger.detach();
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(80);
+
+    await page.getByRole("group", { name: "Siyahı görünüşü" }).getByRole("button", { name: "Cədvəl" }).tap();
+    await expect(page.getByRole("row").filter({ hasText: "Gecikən Müştəri" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("row").filter({ hasText: "Gecikən Müştəri" })).toBeVisible(); // remembered
+  });
 });

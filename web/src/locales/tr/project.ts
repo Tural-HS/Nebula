@@ -62,6 +62,8 @@ export const tp = {
     title: "Tamamlama ve gecikme kuralları",
     complete: "Tamamlama alanları",
     completeHint: "Hepsi işaretlenmeden görev tamamlanamaz, hepsi işaretliyken yeniden açılamaz (yönetici dahil). Aylık döngü ve otomasyonlar etkilenmez.",
+    card: "Telefon kartında görünen alanlar",
+    cardHint: "Telefonda liste kart olarak gösterilir. Seçim yoksa görünümün ilk sütunları çıkar.",
     late: "Gecikme renkli alanlar",
     lateHint: "Geciken görevin bu hücreleri (ve başlığı) gecikme gününe göre renklenir.",
     grace: "Gecikme ek süresi (gün)",

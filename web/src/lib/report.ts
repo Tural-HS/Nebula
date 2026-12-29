@@ -14,7 +14,7 @@ export interface ReportNumbers {
   forecastPercent: number;
 }
 
-const num = (v: unknown): number => {
+export const num = (v: unknown): number => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0;
   return Number.isFinite(n) ? n : 0;
 };

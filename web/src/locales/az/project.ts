@@ -60,6 +60,8 @@ export const tp = {
     title: "Tamamlanma və gecikmə qaydaları",
     complete: "Tamamlanma sahələri",
     completeHint: "Hamısı işarəli olmadan tapşırığı Tamamlandı etmək olmur; hamısı işarəli ikən geri açmaq olmur (admin üçün də). Aylıq dövr və avtomatlaşdırma bundan təsirlənmir.",
+    card: "Telefon kartında görünən sahələr",
+    cardHint: "Telefonda siyahı kartlarla göstərilir. Seçim yoxdursa, görünüşün ilk sütunları çıxır.",
     late: "Gecikmə rəngi olan sahələr",
     lateHint: "Gecikən tapşırığın cədvəldə bu xanaları (və adı) gecikmə gününə görə rənglənir.",
     grace: "Gecikmə güzəşti (gün)",

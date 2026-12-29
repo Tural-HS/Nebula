@@ -72,6 +72,8 @@ test.describe("as admin", () => {
   test("on a phone each row shows the phone (tap to call) and amounts under the name", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${seed.url}?cols=key,title,status,field.phone,field.balance`);
+    // Phones start with cards (ADR-0153); this is the table one tap away.
+    await page.getByRole("button", { name: "Cədvəl", exact: true }).last().click();
     const row = page.getByRole("row").filter({ hasText: "Kullinan MMC" });
     await expect(row.getByRole("link", { name: "+994 51 561 41 45" }).first()).toHaveAttribute("href", "tel:+994515614145");
     await expect(row).toContainText("Qalıq: 800,00 ₼");

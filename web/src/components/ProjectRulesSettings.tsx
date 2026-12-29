@@ -8,6 +8,7 @@ import { tp } from "../i18n-project";
 import { tlg } from "../i18n-ledger";
 import { DEFAULT_GRACE_DAYS, MAX_GRACE_DAYS, graceOut } from "../lib/grace";
 import { DEFAULT_QUEUES, QUEUES } from "../lib/queues";
+import { MAX_CARD_FIELDS } from "../lib/phoneCards";
 import { DUE_DATE, reminderOut } from "../lib/reminders";
 import { useToast } from "./toast-context";
 import { Button, ErrorState, FieldError, Input, Select, Spinner } from "./ui";
@@ -78,6 +79,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const toast = useToast();
   const [complete, setComplete] = useState<string[]>(current.complete_fields);
   const [late, setLate] = useState<string[]>(current.late_fields);
+  const [card, setCard] = useState<string[]>(current.card_fields ?? []);
   const [summary, setSummary] = useState<SummaryItem[]>(current.summary ?? []);
   // Empty = the default set; shown ticked so the choice starts from what the list shows.
   const [queues, setQueues] = useState<string[]>(current.queues?.length ? current.queues : [...DEFAULT_QUEUES]);
@@ -99,7 +101,8 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
   const choicesOf = (key: string | undefined) => (selects.find((f) => f.key === key)?.options.choices ?? []).filter((c) => !c.archived);
   const setReminder = (i: number, patch: Partial<ReminderRule>) => { setReminders(reminders.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const remindersOut = reminders.map(reminderOut).filter((r) => r !== null);
-  const extraChanged = monthScope !== (current.queue_scope === "month")
+  const extraChanged = JSON.stringify(card) !== JSON.stringify(current.card_fields ?? [])
+    || monthScope !== (current.queue_scope === "month")
     || JSON.stringify(remindersOut) !== JSON.stringify(current.reminders ?? [])
     || remindProject !== (current.remind_project ?? "")
     || remindEmail.trim() !== (current.remind_email ?? "")
@@ -124,7 +127,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
         save.mutate({
           // Keep what this form does not edit (the report panel).
           ...current,
-          complete_fields: complete, late_fields: late,
+          complete_fields: complete, late_fields: late, card_fields: card,
           queue_scope: monthScope ? "month" : "",
           reminders: remindersOut,
           remind_project: remindProject || null,
@@ -140,6 +143,7 @@ function RulesForm({ ws, project, current, fields }: { ws: string; project: stri
       <Picker legend={tp.rules.complete} hint={tp.rules.completeHint} options={fields.filter((f) => f.type === "boolean")}
         picked={complete} max={MAX_COMPLETE} onChange={setComplete} />
       <Picker legend={tp.rules.late} hint={tp.rules.lateHint} options={fields} picked={late} max={MAX_LATE} onChange={setLate} />
+      <Picker legend={tp.rules.card} hint={tp.rules.cardHint} options={fields} picked={card} max={MAX_CARD_FIELDS} onChange={setCard} />
       <fieldset>
         <legend className="text-sm font-medium">{tp.rules.queues}</legend>
         <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">{tp.rules.queuesHint}</p>

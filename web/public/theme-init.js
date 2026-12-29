@@ -9,6 +9,8 @@
     // storage blocked: follow the system
   }
   var known = { light: 1, dark: 1, green: 1, paper: 1, midnight: 1, evergreen: 1, oled: 1, dusk: 1, contrast: 1 };
+  // Nothing chosen on a phone: midnight (ADR-0153).
+  if (!known[pref] && pref !== "system" && window.matchMedia && window.matchMedia("(max-width: 767.98px) and (pointer: coarse)").matches) pref = "midnight";
   var theme = known[pref] ? pref : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   var darks = { dark: 1, midnight: 1, evergreen: 1, oled: 1, dusk: 1 };
   var dark = darks[theme] === 1;

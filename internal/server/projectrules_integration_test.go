@@ -20,6 +20,7 @@ func TestProjectRules(t *testing.T) {
 	for _, bad := range []map[string]any{
 		{"complete_fields": []string{"balance"}}, {"complete_fields": []string{"nope"}},
 		{"complete_fields": []string{"paid", "paid"}}, {"late_fields": []string{"nope"}},
+		{"card_fields": []string{"nope"}}, {"card_fields": []string{"paid", "portal", "poa", "balance", "paid"}},
 	} {
 		if r := e.call("alice", "PUT", rules, bad); r.Status != 422 {
 			t.Errorf("%v: %d %s", bad, r.Status, r.Raw)
@@ -28,7 +29,10 @@ func TestProjectRules(t *testing.T) {
 	if r := e.call("carol", "PUT", rules, map[string]any{"complete_fields": []string{"paid"}}); r.Status != 403 {
 		t.Fatalf("member saved rules: %d", r.Status)
 	}
-	got := e.must(200, "alice", "PUT", rules, map[string]any{"complete_fields": []string{"paid", "portal", "poa"}, "late_fields": []string{"balance"}}).Body
+	got := e.must(200, "alice", "PUT", rules, map[string]any{"complete_fields": []string{"paid", "portal", "poa"}, "late_fields": []string{"balance"}, "card_fields": []string{"poa", "balance"}}).Body
+	if c := got["card_fields"].([]any); len(c) != 2 || c[0] != "poa" || c[1] != "balance" {
+		t.Fatalf("card fields keep their order: %v", c)
+	}
 	if len(got["complete_fields"].([]any)) != 3 || len(got["late_fields"].([]any)) != 1 {
 		t.Fatalf("rules: %v", got)
 	}

@@ -492,6 +492,8 @@ export interface ProjectRules {
   queue_scope?: "" | "month";
   /** Boolean fields announced every day until ticked (ADR-0133); null = none. */
   flag_reminder?: FlagReminder | null;
+  /** Fields a phone's list card shows, in order (ADR-0153); empty = the view's first columns. */
+  card_fields?: string[];
 }
 
 /** Daily reminder of unticked boolean fields (ADR-0133). */

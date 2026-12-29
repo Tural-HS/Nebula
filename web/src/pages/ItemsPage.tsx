@@ -42,6 +42,9 @@ import { CreateItemDialog } from "./CreateItemDialog";
 import { NewLetterButton } from "../components/NewLetter";
 import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
+import { PhoneCards, PhoneListSwitch } from "./PhoneCards";
+import { usePhoneList } from "../lib/phoneList";
+import { useCycle } from "../api/cycle";
 import { ItemTable, type ColumnAlias, type TableSelection } from "./ItemTable";
 import type { InlineEdit } from "../lib/inline";
 import { CardFieldsPicker, ColumnPicker, FilterPicker, Popover, ViewSwitcher } from "./ViewTools";
@@ -227,6 +230,9 @@ export function ItemsPage() {
     };
     return { byField, cellOf, ownValue, nextYear, loaded: periodTable.data !== undefined, watches: renewalWatches(periodRules.data) };
   }, [overlayMode, periodsConfig, periodTable.data, periodRules.data]);
+  // Phones show the list as cards unless this browser chose the table (ADR-0153).
+  const cards = usePhoneList() === "cards" && compact;
+  const cycle = useCycle(ws, project, cards && view === "table" && Boolean(rules.data?.report));
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
   const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
@@ -707,7 +713,9 @@ export function ItemsPage() {
       <div className="flex h-full flex-col">
         <RelatedProjects ws={ws} project={project} />
         {deletedView ? <DeletedArchive ws={ws} project={project} /> : (<>
-        <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />
+        {/* A phone's payment cards are grouped with their own counts: the same
+            filters are in the sheet, and the cards get the room. */}
+        {!(cards && view === "table" && rules.data?.report) && <QueueStrip state={state} counts={queueCounts.data} queues={projectQueues} monthScope={rules.data?.queue_scope === "month"} onPick={(patch) => { applyState(patch); }} />}
         {projectData?.description && (
           // What the project is for, in one line (the full text on hover):
           // e.g. that its items are made from another project, not by hand.
@@ -872,6 +880,28 @@ export function ItemsPage() {
                     hasMore={items.hasNextPage} loadMore={() => void items.fetchNextPage()} onOpen={(n) => { setParam("item", String(n)); }} />
                 </div>
               ) : (<>
+              {compact && (!cards || all.length === 0) && <div className="px-3 py-2"><PhoneListSwitch count={totals.data?.count} /></div>}
+              {cards ? (all.length > 0 && (rules.isPending ? <Spinner /> : (
+                <div className="min-h-0 flex-1">
+                  <PhoneCards
+                    items={all}
+                    columns={columns}
+                    cardFields={rules.data?.card_fields ?? []}
+                    fields={fields}
+                    members={memberById}
+                    report={rules.data?.report ?? null}
+                    paidField={cycle.data?.paid_field ?? null}
+                    monthList={state.due === "month"}
+                    count={totals.data?.count}
+                    today={today}
+                    hasMore={items.hasNextPage}
+                    loadingMore={items.isFetchingNextPage}
+                    loadMore={() => void items.fetchNextPage()}
+                    onOpen={(n) => { setParam("item", String(n)); }}
+                    inline={inline}
+                  />
+                </div>
+              ))) : (<>
               {rules.data?.report ? (
                 <ReportPanel ws={ws} project={project} config={rules.data.report} statuses={statuses} fields={fields}
                   today={today} onOpen={(n) => { setParam("item", String(n)); }} />
@@ -928,6 +958,7 @@ export function ItemsPage() {
                   density={density}
                 />
               </div>
+              </>)}
               </>)}
               {all.length === 0 && (
                 <div role="status" className="flex flex-wrap items-center gap-3 p-6 text-sm text-zinc-600 dark:text-zinc-300">

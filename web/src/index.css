@@ -107,6 +107,24 @@
   --color-zinc-900: oklch(0.225 0.05 262);
   --color-zinc-950: oklch(0.175 0.045 263);
 }
+/* On phones midnight is blue all through (ADR-0153): the "ocean" accent's
+   steps (lib/accent.ts, contrast-tested) instead of teal. A workspace accent
+   is set on the element itself, so it still wins. */
+@media (max-width: 767.98px) {
+  :root[data-theme="midnight"] {
+    --color-brand-50: oklch(0.975 0.013 240);
+    --color-brand-100: oklch(0.94 0.031 240);
+    --color-brand-200: oklch(0.885 0.062 240);
+    --color-brand-300: oklch(0.81 0.106 240);
+    --color-brand-400: oklch(0.72 0.133 240);
+    --color-brand-500: oklch(0.62 0.14 240);
+    --color-brand-600: oklch(0.53 0.12 240);
+    --color-brand-700: oklch(0.45 0.103 240);
+    --color-brand-800: oklch(0.38 0.086 240);
+    --color-brand-900: oklch(0.3 0.069 240);
+    --color-brand-950: oklch(0.23 0.052 240);
+  }
+}
 :root[data-theme="contrast"] {
   --color-zinc-50: oklch(0.99 0 0);
   --color-zinc-100: oklch(0.975 0 0);

@@ -2,7 +2,8 @@
 
 - Status: Qəbul edilib
 - Tarix: 2026-11-23
-- Qismən əvəz olunub: "Mobil tətbiq yoxdur və olmayacaq" cümləsi artıq keçərli deyil, bax [ADR-0151](0151-installable-app-and-push.md)
+- Qismən əvəz olunub: "Mobil tətbiq yoxdur və olmayacaq" cümləsi artıq keçərli deyil, bax [ADR-0151](0151-installable-app-and-push.md).
+  Telefonda siyahı əvvəlcə kartlarla açılır: [ADR-0153](0153-phone-cards.md)
 
 ## Kontekst
 
