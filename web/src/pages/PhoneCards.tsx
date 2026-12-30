@@ -9,6 +9,8 @@ import { usePaymentUndo } from "../components/usePaymentUndo";
 import { Button, Dialog, DueChip } from "../components/ui";
 import { t } from "../i18n";
 import { tm } from "../i18n-mobile";
+import { Icon } from "../components/icons";
+import { PercentBar } from "../components/PhoneItemCard";
 import { PickMark } from "../components/PickMark";
 import { tc } from "../i18n-calendar";
 import { cn } from "../lib/cn";
@@ -191,7 +193,7 @@ export function PhoneCards({ selection, items, columns, cardFields, fields, memb
               <span className="sr-only">{tm.list.percent(p.percent)}</span>
             </span>
           </span>
-          <Bar percent={p.percent} className="mt-2" />
+          <PercentBar percent={p.percent} className="mt-2" />
           <span className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-xs tabular-nums">
             <span className="opacity-80">{tm.list.paidOf(money(p.plan - p.remaining), money(p.plan))}</span>
             {p.remaining > 0 && <span className="font-semibold">{tm.list.balance(money(p.remaining))}</span>}
@@ -232,7 +234,7 @@ export function PhoneCards({ selection, items, columns, cardFields, fields, memb
               <span className="text-xs text-zinc-600 dark:text-zinc-300">{monthList ? tm.list.monthIn : tm.list.collected}</span>
               <span className="text-sm font-semibold tabular-nums">{money(totals.collected)} / {money(totals.plan)} · {totals.percent}%</span>
             </p>
-            <Bar percent={totals.percent} className="mt-2" />
+            <PercentBar percent={totals.percent} className="mt-2" />
           </div>
         );
       case "hint":
@@ -293,15 +295,6 @@ export function PhoneCards({ selection, items, columns, cardFields, fields, memb
   );
 }
 
-/** Decorative: the percent is always written beside it. */
-function Bar({ percent, className }: { percent: number; className?: string }) {
-  return (
-    <span aria-hidden className={cn("block h-1.5 overflow-hidden rounded-full bg-zinc-950/10 dark:bg-white/15", className)}>
-      <span className={cn("block h-full rounded-full", percent >= 100 ? "bg-emerald-600 dark:bg-emerald-400" : "bg-brand-600 dark:bg-brand-300")} style={{ width: `${String(percent)}%` }} />
-    </span>
-  );
-}
-
 /** The whole card takes an overdue item's band colour, like the calendar. */
 function CardButton({ level, onOpen, pick, hold, children }: {
   level: LateLevel; onOpen: () => void; children: ReactNode;
@@ -345,7 +338,7 @@ function Slide({ off, title, href, onPay, onSlide, children }: {
       <div className="flex shrink-0 snap-end gap-2 pl-2">
         {href && (
           <a href={href} className="flex w-20 flex-col items-center justify-center gap-1 rounded-xl bg-white text-xs font-medium ring-1 ring-zinc-300 ring-inset focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-800 dark:ring-zinc-600">
-            <PhoneIcon />{tm.list.call}
+            <Icon name="phone" />{tm.list.call}
           </a>
         )}
         {onPay && (
@@ -355,14 +348,6 @@ function Slide({ off, title, href, onPay, onSlide, children }: {
         )}
       </div>
     </div>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M6.5 3.5h3l1.5 4-2 1.6a12 12 0 0 0 5.9 5.9l1.6-2 4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2Z" />
-    </svg>
   );
 }
 

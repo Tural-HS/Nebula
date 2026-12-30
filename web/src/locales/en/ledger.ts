@@ -16,7 +16,6 @@ export const tlg = {
   details: "Details",
   callOutcome: "Call result",
   outcome: { answered: "Answered", no_answer: "No answer", promised: "Promised to pay", wrong_number: "Wrong number" },
-  outcomeIcon: { answered: "✅", no_answer: "📵", promised: "🤝", wrong_number: "⚠️" },
   outcomeSaved: (what: string) => `Logged: ${what}`,
   outcomeFailed: "The call result was not saved. Try again.",
   promisedOn: "By which date",

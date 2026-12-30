@@ -16,7 +16,6 @@ export const tlg = {
   details: "Özellikler",
   callOutcome: "Arama sonucu",
   outcome: { answered: "Cevap verdi", no_answer: "Cevap vermedi", promised: "Ödeme sözü verdi", wrong_number: "Yanlış numara" },
-  outcomeIcon: { answered: "✅", no_answer: "📵", promised: "🤝", wrong_number: "⚠️" },
   outcomeSaved: (what: string) => `Kaydedildi: ${what}`,
   outcomeFailed: "Arama sonucu kaydedilemedi. Tekrar deneyin.",
   promisedOn: "Hangi tarihe",

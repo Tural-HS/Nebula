@@ -115,7 +115,7 @@ test.describe("admin", () => {
     await page.route("**/items/1/payments/last", (route) => route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "slow down" } } }), { times: 1 });
     await page.goto(`${seed.url}?item=1`);
     const panel = page.getByRole("dialog", { name: "QA-1" });
-    await panel.getByText("⋯").click();
+    await panel.getByLabel("Digər əməliyyatlar").click();
     const button = panel.getByRole("button", { name: "Son ödənişi geri al" });
     await expect(button).toBeVisible();
     const box = await button.boundingBox();

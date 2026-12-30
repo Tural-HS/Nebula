@@ -16,7 +16,6 @@ export const tlg = {
   details: "Свойства",
   callOutcome: "Результат звонка",
   outcome: { answered: "Ответил", no_answer: "Не ответил", promised: "Обещал оплатить", wrong_number: "Неверный номер" },
-  outcomeIcon: { answered: "✅", no_answer: "📵", promised: "🤝", wrong_number: "⚠️" },
   outcomeSaved: (what: string) => `Записано: ${what}`,
   outcomeFailed: "Результат звонка не сохранён. Повторите.",
   promisedOn: "К какой дате",

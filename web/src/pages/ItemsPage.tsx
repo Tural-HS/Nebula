@@ -43,6 +43,7 @@ import { CreateItemDialog } from "./CreateItemDialog";
 import { NewLetterButton } from "../components/NewLetter";
 import { BulkBar } from "./BulkBar";
 import { useDensity, setDensity } from "../lib/density";
+import type { PayFields } from "../lib/phoneCards";
 import { PhoneCards, PhoneListSwitch } from "./PhoneCards";
 import { usePhoneList } from "../lib/phoneList";
 import { useCycle } from "../api/cycle";
@@ -233,7 +234,7 @@ export function ItemsPage() {
   }, [overlayMode, periodsConfig, periodTable.data, periodRules.data]);
   // Phones show the list as cards unless this browser chose the table (ADR-0153).
   const cards = usePhoneList() === "cards" && compact;
-  const cycle = useCycle(ws, project, cards && view === "table" && Boolean(rules.data?.report));
+  const cycle = useCycle(ws, project, ((cards && view === "table") || (compact && openItem !== null)) && Boolean(rules.data?.report));
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
   const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
@@ -468,6 +469,8 @@ export function ItemsPage() {
     total: all.length,
     go: (n: number) => { setParam("item", String(n)); },
   };
+  const cardPay = useMemo((): PayFields | null => (rules.data?.report
+    ? { plan: rules.data.report.plan_field, remaining: rules.data.report.remaining_field, paid: cycle.data?.paid_field ?? null } : null), [rules.data, cycle.data]);
   const viewSwitcher = (
     <ViewSwitcher ws={ws} project={project} views={views.data ?? []} active={active} dirty={dirty} state={state} isAdmin={isAdmin} onSelect={selectView}
       defaultViewId={projectData?.default_view_id ?? null}
@@ -1025,7 +1028,7 @@ export function ItemsPage() {
 
       {openItem !== null && !deletedView && (
         <Suspense fallback={null}>
-          <ItemDrawer ws={ws} project={project} n={openItem} canEdit={canEdit} isAdmin={isAdmin} onClose={() => { setParam("item", null); }} nav={drawerNav} />
+          <ItemDrawer ws={ws} project={project} n={openItem} canEdit={canEdit} isAdmin={isAdmin} onClose={() => { setParam("item", null); }} nav={drawerNav} pay={cardPay} today={today} />
         </Suspense>
       )}
       <CreateItemDialog

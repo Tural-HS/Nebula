@@ -18,6 +18,12 @@ const PATHS = {
   check: <><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12.2 2.4 2.4 4.6-5" /></>,
   user: <><circle cx="12" cy="8" r="3.75" /><path d="M4.5 20c.9-3.9 3.9-5.5 7.5-5.5s6.6 1.6 7.5 5.5" /></>,
   edit: <path d="M4 20l.8-3.8L16 5l3 3L7.8 19.2zM13.5 7.5l3 3" />,
+  phone: <path d="M6.5 3.5h3l1.5 4-2 1.6a12 12 0 0 0 5.9 5.9l1.6-2 4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2Z" />,
+  file: <path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4" />,
+  tick: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  up: <path d="m6 14.5 6-6 6 6" />,
+  down: <path d="m6 9.5 6 6 6-6" />,
+  open: <path d="M9 5h10v10M19 5 6 18" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
   settings: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
 } satisfies Record<string, ReactNode>;

@@ -8,6 +8,17 @@ export const tm = {
   // Editing and selecting in a phone's list (ADR-0154).
   cell: { saveNext: "Save and next", clear: "Clear date" },
   pick: { start: "Select", all: "All", field: "Field", more: "More" },
+  // The item panel (ADR-0155).
+  card: {
+    payment: "This month's payment",
+    left: "Left",
+    actions: "Main actions",
+    docs: "Document",
+    tab: { info: "Info", docs: "Documents", comments: "Comments", activity: "History" },
+    afterCall: "How did the call go?",
+    later: "Not now",
+    open: (name: string) => `Open: ${name}`,
+  },
   // The card list (ADR-0153).
   list: {
     listMode: "List layout",
