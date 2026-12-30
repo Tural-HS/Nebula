@@ -225,9 +225,22 @@ function LetterPanel({ ws, project, item, canEdit, blank, pdf, onSaveDescription
   const download = useDownloadDocument(ws);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
-  const run = (format: DocumentFormat) => {
+  // The last save of the text: an export waits for it, so the file has what
+  // was just typed and does not collide with the save.
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
+  const save: SaveDescription = (d) => {
+    saving.current = onSaveDescription ? onSaveDescription(d) : Promise.resolve(false);
+    return saving.current;
+  };
+  const run = async (format: DocumentFormat) => {
     setBusy(true);
-    void download(project, item.number, false, format).finally(() => { setBusy(false); });
+    try {
+      // Leaving the text saves it.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      if (await saving.current) await download(project, item.number, false, format);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="space-y-2">
@@ -244,9 +257,9 @@ function LetterPanel({ ws, project, item, canEdit, blank, pdf, onSaveDescription
         )}
         {canEdit && (
           <>
-            <Button disabled={busy} title={tdoc.letterDownload("DOCX")} aria-label={tdoc.letterDownload("DOCX")} onClick={() => { run("docx"); }}>DOCX</Button>
+            <Button disabled={busy} title={tdoc.letterDownload("DOCX")} aria-label={tdoc.letterDownload("DOCX")} onClick={() => { void run("docx"); }}>DOCX</Button>
             {pdf && (
-              <Button disabled={busy} title={tdoc.letterDownload("PDF")} aria-label={tdoc.letterDownload("PDF")} onClick={() => { run("pdf"); }}>PDF</Button>
+              <Button disabled={busy} title={tdoc.letterDownload("PDF")} aria-label={tdoc.letterDownload("PDF")} onClick={() => { void run("pdf"); }}>PDF</Button>
             )}
           </>
         )}
@@ -254,7 +267,7 @@ function LetterPanel({ ws, project, item, canEdit, blank, pdf, onSaveDescription
       {pdf && canEdit && preview && <DocumentPreview ws={ws} project={project} item={item} signed={false} note={tdoc.letterPreviewNote} />}
       <Suspense fallback={<p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{tdoc.sheetLoading}</p>}>
         <LetterSheet ws={ws} project={project} item={item} canEdit={canEdit && Boolean(onSaveDescription)} pdf={pdf}
-          onSave={onSaveDescription ?? (() => Promise.resolve(false))} />
+          onSave={save} />
       </Suspense>
     </div>
   );

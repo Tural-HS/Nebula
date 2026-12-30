@@ -47,6 +47,17 @@
       { "kind": "p", "align": "center", "spans": [{ "text": "- yox" }] },
       { "kind": "p", "spans": [{ "text": "{align=middle} yox" }] },
       { "kind": "p", "spans": [{ "text": "{align=center} mətn" }] },
-      { "kind": "p", "spans": [{ "text": "{align=center} başlıq", "bold": true }] }] }
+      { "kind": "p", "spans": [{ "text": "{align=center} başlıq", "bold": true }] }] },
+    { "md": "{size=14} iri\n\n{align=center size=8} xırda\n\n{size=36}\\\n\n- {size=10} bənd\n2. {align=right size=20} iki", "blocks": [
+      { "kind": "p", "size": 14, "spans": [{ "text": "iri" }] },
+      { "kind": "p", "align": "center", "size": 8, "spans": [{ "text": "xırda" }] },
+      { "kind": "p", "size": 36, "spans": [] },
+      { "kind": "bullet", "size": 10, "spans": [{ "text": "bənd" }] },
+      { "kind": "numbered", "number": 2, "align": "right", "size": 20, "spans": [{ "text": "iki" }] }] },
+    { "md": "{size=7} yox\n\n{size=37} yox\n\n{size=14 align=center} yox\n\n{} yox", "blocks": [
+      { "kind": "p", "spans": [{ "text": "{size=7} yox" }] },
+      { "kind": "p", "spans": [{ "text": "{size=37} yox" }] },
+      { "kind": "p", "spans": [{ "text": "{size=14 align=center} yox" }] },
+      { "kind": "p", "spans": [{ "text": "{} yox" }] }] }
   ]
 }

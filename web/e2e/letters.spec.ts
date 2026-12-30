@@ -60,7 +60,7 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   await page.goto(`/w/${seed.ws}/p/RST`);
   await page.getByRole("button", { name: "Yeni gedən sənəd" }).click();
   const dialog = page.getByRole("dialog", { name: "Yeni gedən sənəd" });
-  await dialog.getByLabel("Kimə / mövzu").fill("Bank MMC — arayış");
+  await dialog.getByLabel("Müştərinin adı, soyadı, ata adı / mövzu").fill("Bank MMC — arayış");
   await dialog.getByRole("button", { name: "Yarat" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("RST-1 yaradıldı: № 101")).toBeVisible();
@@ -92,21 +92,53 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   await center.click();
   await expect(center).toHaveAttribute("aria-pressed", "true");
   await expect(text.locator("p").first()).toHaveCSS("text-align", "center");
+  // The salutation larger (ADR-0156): the text that is selected.
+  await text.getByText("Hörmətli cənab,").click({ clickCount: 3 });
+  const size = panel.getByRole("status", { name: "Yazının ölçüsü" });
+  await expect(size).toHaveText("11");
+  const larger = panel.getByRole("button", { name: "Yazını böyüt" });
+  await larger.click();
+  await larger.click();
+  await expect(size).toHaveText("13");
+  const px = (at: number) => text.locator("p").nth(at).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await px(0) / await px(1)).toBeCloseTo(13 / 11, 1);
   // Saved by itself once typing pauses, as letter Markdown.
   await expect(panel.getByText("Yadda saxlanıldı")).toBeVisible({ timeout: 15_000 });
   const alice = await apiAs("alice");
   const stored = (await (await alice.get(`workspaces/${seed.ws}/projects/RST/items/1`)).json()) as { description: string };
   await alice.dispose();
-  expect(stored.description).toBe("{align=center} Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
+  expect(stored.description).toBe("{align=center size=13} Hörmətli cənab,\n\nBu **vacib** məktubdur.\n\n1. birinci\n2. ikinci");
   await expect(text.locator("strong, b")).toHaveText("vacib");
 
-  // Export: .docx and .pdf on the letterhead, named after the blank and key.
+  // Without a selection the whole letter changes, the difference stays.
+  await text.getByText("məktubdur.").click();
+  await panel.getByRole("button", { name: "Yazını kiçilt" }).click();
+  await expect(size).toHaveText("10");
+  const saved = async () => {
+    const api = await apiAs("alice");
+    const it = (await (await api.get(`workspaces/${seed.ws}/projects/RST/items/1`)).json()) as { description: string };
+    await api.dispose();
+    return it.description;
+  };
+  await expect.poll(saved, { timeout: 15_000 }).toBe(
+    "{align=center size=12} Hörmətli cənab,\n\n{size=10} Bu **vacib** məktubdur.\n\n1. {size=10} birinci\n2. {size=10} ikinci");
+  // A list keeps the size when it becomes paragraphs.
+  await text.getByText("ikinci").click();
+  await panel.getByRole("button", { name: "Nömrəli siyahı" }).click();
+  await expect.poll(saved, { timeout: 15_000 }).toContain("\n\n{size=10} ikinci");
+  await expect(size).toHaveText("10");
+  await panel.getByRole("button", { name: "Nömrəli siyahı" }).click();
+  await expect(size).toHaveText("10");
+  // Not saved yet: the export saves it first.
+
+  // Export: .docx and .pdf on the letterhead, named after the letter and its number.
   let download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Məktubu DOCX kimi yüklə" }).click();
-  expect((await download).suggestedFilename()).toBe("Məktub blankı RST-1.docx");
+  expect((await download).suggestedFilename()).toBe("Bank MMC — arayış № 101.docx");
+  expect(await saved()).toContain(". {size=10} ikinci");
   download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Məktubu PDF kimi yüklə" }).click();
-  expect((await download).suggestedFilename()).toBe("Məktub blankı RST-1.pdf");
+  expect((await download).suggestedFilename()).toBe("Bank MMC — arayış № 101.pdf");
   // The preview shows the letter as a PDF.
   await panel.getByRole("button", { name: "Önizləmə", exact: true }).click();
   await expect(panel.locator('iframe[src^="blob:"]')).toBeVisible({ timeout: 20_000 });
@@ -122,7 +154,7 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   const fitted = (await drawn.boundingBox())?.width ?? 0;
   expect(fitted).toBeGreaterThan(300);
   expect(fitted).toBeLessThanOrEqual(small.viewportSize()?.width ?? 0);
-  await card.getByRole("button", { name: "Böyüt" }).tap();
+  await card.getByRole("button", { name: "Böyüt", exact: true }).tap();
   await expect.poll(async () => (await drawn.boundingBox())?.width ?? 0).toBeGreaterThan(fitted * 1.9);
   // The register's header fits: its create buttons share one "+" menu.
   // The first answer is "too many requests": the "+" waits for the retry
@@ -133,13 +165,13 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   await expect(small.getByRole("button", { name: "Yeni task" })).toBeInViewport({ ratio: 1 });
   expect(await small.evaluate(() => document.documentElement.scrollWidth)).toBe(small.viewportSize()?.width);
   await small.getByRole("button", { name: "Yeni gedən sənəd" }).tap();
-  await expect(small.getByRole("dialog", { name: "Yeni gedən sənəd" }).getByLabel("Kimə / mövzu")).toBeVisible();
+  await expect(small.getByRole("dialog", { name: "Yeni gedən sənəd" }).getByLabel("Müştərinin adı, soyadı, ata adı / mövzu")).toBeVisible();
   await phone.close();
 
   // The next letter takes the next number.
   await page.goto(`/w/${seed.ws}/p/RST`);
   await page.getByRole("button", { name: "Yeni gedən sənəd" }).click();
-  await dialog.getByLabel("Kimə / mövzu").fill("Vergi xidməti");
+  await dialog.getByLabel("Müştərinin adı, soyadı, ata adı / mövzu").fill("Vergi xidməti");
   await dialog.getByRole("button", { name: "Yarat" }).click();
   await expect(page.getByText("RST-2 yaradıldı: № 102")).toBeVisible();
 });

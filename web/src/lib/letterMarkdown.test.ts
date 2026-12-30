@@ -2,15 +2,18 @@
 import { describe, expect, it } from "vitest";
 
 import shared from "./letter-markdown-cases.json";
-import { alignSelection, blocksFromDOM, blocksToMarkdown, domToMarkdown, parseLetterMarkdown, renderBlocks, selectionAlign, type Block } from "./letterMarkdown";
+import {
+  alignSelection, blocksFromDOM, blocksToMarkdown, domToMarkdown, dropInlineSizes, keepingSizes, MAX_SIZE, MIN_SIZE, parseLetterMarkdown, renderBlocks,
+  resizeSelection, selectionAlign, selectionSize, type Block,
+} from "./letterMarkdown";
 
 // The cases the server's ParseMarkdown is held to (ADR-0115).
-interface Case { md: string; blocks: { kind: Block["kind"]; number?: number; align?: Block["align"]; spans: { text: string; bold?: boolean; italic?: boolean }[] }[] }
+interface Case { md: string; blocks: { kind: Block["kind"]; number?: number; align?: Block["align"]; size?: number; spans: { text: string; bold?: boolean; italic?: boolean }[] }[] }
 const cases = (shared as { cases: Case[] }).cases;
 
 /** Drops the unset optional keys, as the shared cases write them. */
 const plain = (blocks: Block[]) => blocks.map((b) => ({
-  kind: b.kind, ...(b.kind === "numbered" ? { number: b.number } : {}), ...(b.align ? { align: b.align } : {}),
+  kind: b.kind, ...(b.kind === "numbered" ? { number: b.number } : {}), ...(b.align ? { align: b.align } : {}), ...(b.size ? { size: b.size } : {}),
   spans: b.spans.map((s) => ({ text: s.text, ...(s.bold ? { bold: true } : {}), ...(s.italic ? { italic: true } : {}) })),
 }));
 const want = (c: Case) => c.blocks.map((b) => ({ ...b, ...(b.kind === "numbered" ? { number: b.number } : {}) }));
@@ -223,6 +226,109 @@ describe("alignment (ADR-0137)", () => {
     expect(domToMarkdown(root)).toBe("{align=center} tək mətn");
     // The caret stays in the text it was in.
     expect(document.getSelection()?.anchorNode?.nodeValue).toBe("tək mətn");
+    root.remove();
+  });
+});
+
+describe("font size (ADR-0156)", () => {
+  const open = (md: string) => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    renderBlocks(root, parseLetterMarkdown(md));
+    return root;
+  };
+  const select = (from: Node, a: number, to: Node, b: number) => {
+    const range = document.createRange();
+    range.setStart(from, a);
+    range.setEnd(to, b);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+  };
+
+  it("changes the selected paragraphs, and only those", () => {
+    const root = open("bir\n\n{align=right} iki\n\n- üç");
+    const ps = root.querySelectorAll("p");
+    select(ps[0]?.firstChild as Node, 1, ps[1]?.firstChild as Node, 2);
+    expect(resizeSelection(root, 2, 12)).toBe(true);
+    expect(domToMarkdown(root)).toBe("{size=14} bir\n\n{align=right size=14} iki\n\n- üç");
+    expect(selectionSize(root, 12)).toBe(14);
+    root.remove();
+  });
+
+  it("changes the whole letter without a selection, empty lines too, and drops the mark at the letterhead's size", () => {
+    const root = open("{size=14} bir\n\n\\\n\n1. iki");
+    document.getSelection()?.removeAllRanges();
+    expect(resizeSelection(root, -2, 12)).toBe(true);
+    expect(domToMarkdown(root)).toBe("bir\n\n{size=10}\\\n\n1. {size=10} iki");
+    root.remove();
+  });
+
+  it("takes a triple click's paragraph, not the next one it reaches", () => {
+    const root = open("bir\n\niki");
+    const ps = root.querySelectorAll("p");
+    select(ps[0]?.firstChild as Node, 0, ps[1] as Node, 0);
+    resizeSelection(root, 1, 12);
+    expect(domToMarkdown(root)).toBe("{size=13} bir\n\niki");
+    expect(alignSelection(root, "right")).toBe(true);
+    expect(domToMarkdown(root)).toBe("{align=right size=13} bir\n\niki");
+    root.remove();
+  });
+
+  it("changes a list inside a paragraph once, and back", () => {
+    const root = open("bir");
+    const p = document.createElement("p");
+    const ol = document.createElement("ol");
+    const li = document.createElement("li");
+    li.textContent = "iki";
+    ol.append(li);
+    p.append(ol);
+    p.setAttribute("data-size", "13");
+    root.append(p);
+    document.getSelection()?.removeAllRanges();
+    resizeSelection(root, 1, 12);
+    expect(domToMarkdown(root)).toBe("{size=13} bir\n\n1. {size=14} iki");
+    resizeSelection(root, -2, 12);
+    expect(domToMarkdown(root)).toBe("{size=11} bir\n\n1. {size=12} iki");
+    root.remove();
+  });
+
+  it("keeps the size of a line taken out of a list, and the other lines'", () => {
+    const root = open("- bir\n- {align=right size=10} iki");
+    const li = root.querySelectorAll("li")[1] as HTMLElement;
+    const text = li.firstChild as Node;
+    select(text, 1, text, 1);
+    // As Chrome does it: the list and the freed text in one paragraph.
+    keepingSizes(root, () => {
+      const p = document.createElement("p");
+      const ul = root.querySelector("ul") as HTMLElement;
+      root.append(p);
+      p.append(ul, text);
+      li.remove();
+      select(text, 1, text, 1);
+    });
+    expect(domToMarkdown(root)).toBe("- bir\n\n{size=10} iki");
+    expect(document.getSelection()?.anchorNode).toBe(text);
+    root.remove();
+  });
+
+  it("stops at the smallest and the largest size", () => {
+    const root = open(`{size=${MIN_SIZE}} bir`);
+    document.getSelection()?.removeAllRanges();
+    expect(resizeSelection(root, -1, 12)).toBe(false);
+    expect(resizeSelection(root, 100, 12)).toBe(true);
+    expect(domToMarkdown(root)).toBe(`{size=${MAX_SIZE}} bir`);
+    root.remove();
+  });
+
+  it("drops the font sizes a browser puts on moved text", () => {
+    const root = open("{size=14} bir");
+    const span = document.createElement("span");
+    span.style.fontSize = "10px";
+    span.textContent = " iki";
+    root.querySelector("p")?.append(span);
+    dropInlineSizes(root);
+    expect(span.style.fontSize).toBe("");
+    expect(domToMarkdown(root)).toBe("{size=14} bir iki");
     root.remove();
   });
 });

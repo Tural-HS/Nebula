@@ -10,7 +10,10 @@ import { documentKeys, fetchLetterSheet, type LetterLayout, type LetterSheet as 
 import type { Item } from "../api/types";
 import { tdoc } from "../i18n-documents";
 import { commandActive, insertText, runCommand, paragraphsAsP, type EditCommand } from "../lib/editing";
-import { alignSelection, domToMarkdown, parseLetterMarkdown, renderBlocks, selectionAlign, type Align } from "../lib/letterMarkdown";
+import {
+  alignSelection, domToMarkdown, dropInlineSizes, keepingSizes, MAX_SIZE, MIN_SIZE, parseLetterMarkdown, renderBlocks, resizeSelection,
+  selectionAlign, selectionSize, type Align,
+} from "../lib/letterMarkdown";
 import { findStretch, fontStack, measureSheet, pdfBytes, type SheetGeometry, type SheetText } from "../lib/letterSheet";
 import { openPdf } from "../lib/pdf";
 
@@ -197,6 +200,7 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
   useEffect(() => () => { void flush(); }, [flush]);
 
   const onInput = () => {
+    if (editor.current) dropInlineSizes(editor.current);
     dirty.current = true;
     setState("dirty");
     if (timer.current) clearTimeout(timer.current);
@@ -209,6 +213,9 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
   // A paragraph without its own alignment has the letterhead's (ADR-0137).
   const baseAlign = useRef<Align>(g.align);
   useEffect(() => { baseAlign.current = g.align; }, [g.align]);
+  // The letterhead's own font size: what a paragraph without a mark has.
+  const baseSize = Math.round(g.size);
+  const [size, setSize] = useState<number | null>(null);
   useEffect(() => {
     const update = () => {
       const el = editor.current;
@@ -219,14 +226,19 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
         ol: commandActive("insertOrderedList"), ul: commandActive("insertUnorderedList"),
         align: selectionAlign(el, baseAlign.current),
       });
+      setSize(selectionSize(el, baseSize));
     };
     document.addEventListener("selectionchange", update);
     return () => { document.removeEventListener("selectionchange", update); };
-  }, []);
+  }, [baseSize]);
+  const shownSize = size ?? baseSize;
 
   const command = (name: EditCommand) => {
-    editor.current?.focus();
-    runCommand(name);
+    const el = editor.current;
+    if (!el) return;
+    el.focus();
+    if (name === "insertOrderedList" || name === "insertUnorderedList") keepingSizes(el, () => { runCommand(name); });
+    else runCommand(name);
     onInput();
   };
 
@@ -238,6 +250,15 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
     el.focus();
     if (!alignSelection(el, to)) return;
     setActive((a) => ({ ...a, align: to }));
+    onInput();
+  };
+
+  // Font size: the selected paragraphs', or the whole letter's when no text
+  // is selected (ADR-0156).
+  const resize = (step: number) => {
+    const el = editor.current;
+    if (!el || !resizeSelection(el, step, baseSize)) return;
+    setSize(selectionSize(el, baseSize));
     onInput();
   };
 
@@ -254,7 +275,10 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
     "--sheet-list": `${(g.listLeft - g.left) * k}px`,
     fontFamily: fontStack(g.font),
     fontSize: `${g.size * k}px`,
-    lineHeight: `${g.pitch * k}px`,
+    // A ratio, so a paragraph of another size gets its own pitch, as Word's
+    // proportional line spacing does.
+    lineHeight: String(g.pitch / g.size),
+    "--sheet-pt": `${k}px`,
     textAlign: g.align,
     paddingLeft: `${g.left * k}px`,
     paddingRight: `${Math.max(0, g.pageWidth - g.right) * k}px`,
@@ -276,6 +300,10 @@ export default function LetterSheet({ ws, project, item, canEdit, pdf, onSave }:
           {ALIGN_BUTTONS.map(([to, label]) => (
             <ToolButton key={to} label={tdoc[label]} pressed={active.align === to} onClick={() => { align(to); }}><AlignIcon align={to} /></ToolButton>
           ))}
+          <span aria-hidden className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
+          <ToolButton label={tdoc.sheetSmaller} disabled={shownSize <= MIN_SIZE} onClick={() => { resize(-1); }}><span className="text-xs">A−</span></ToolButton>
+          <output aria-label={tdoc.sheetSize} title={tdoc.sheetSize} className="min-w-6 text-center text-sm tabular-nums">{shownSize}</output>
+          <ToolButton label={tdoc.sheetLarger} disabled={shownSize >= MAX_SIZE} onClick={() => { resize(1); }}><span className="text-base leading-none">A+</span></ToolButton>
           <span role="status" className={"ml-2 text-xs " + (state === "failed" ? "text-red-700 dark:text-red-300" : "text-zinc-500 dark:text-zinc-400")}>{status}</span>
         </div>
       )}
@@ -356,17 +384,18 @@ function AlignIcon({ align }: { align: Align }) {
   );
 }
 
-function ToolButton({ label, pressed, onClick, children }: { label: string; pressed: boolean; onClick: () => void; children: React.ReactNode }) {
+function ToolButton({ label, pressed, disabled, onClick, children }: { label: string; pressed?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       aria-pressed={pressed}
+      disabled={disabled}
       // Keep the selection in the text while clicking.
       onMouseDown={(e) => { e.preventDefault(); }}
       onClick={onClick}
-      className={"min-w-8 rounded-md px-2 py-1 text-sm ring-1 ring-zinc-200 pointer-coarse:min-h-11 dark:ring-zinc-700 " +
+      className={"min-w-8 rounded-md px-2 py-1 text-sm ring-1 ring-zinc-200 pointer-coarse:min-h-11 disabled:opacity-40 dark:ring-zinc-700 " +
         (pressed ? "bg-brand-100 text-brand-900 dark:bg-brand-900 dark:text-brand-100" : "hover:bg-zinc-50 dark:hover:bg-zinc-800")}
     >
       {children}
