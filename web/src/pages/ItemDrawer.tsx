@@ -469,9 +469,9 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav, pay, t
   const titleBox = (
     <>
         {item.parent && <ParentCrumb parent={item.parent} canEdit={canEdit} onDetach={() => { save({ parent: null }); }} />}
-        {/* The hidden copy gives the box its height, so a long name is never cut off. */}
-        <div className="grid">
-          <div aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre-wrap text-xl leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{title + " "}</div>
+        {/* The invisible copy (CSS only, so the text is on the page once) gives
+            the box its height: a long name is never cut off. */}
+        <div data-copy={title + " "} className="grid text-xl leading-snug font-semibold tracking-tight [overflow-wrap:anywhere] after:invisible after:col-start-1 after:row-start-1 after:whitespace-pre-wrap after:content-[attr(data-copy)]">
           <textarea
             aria-label={t.title}
             value={title}
