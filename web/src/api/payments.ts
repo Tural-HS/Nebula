@@ -47,7 +47,6 @@ export const useLastPayment = (ws: string, project: string, n: number, enabled: 
         throw err;
       }
     },
-    retry: false,
   });
 
 /** A revert touches other projects too (the risk entry, the documents): every list is refreshed. */

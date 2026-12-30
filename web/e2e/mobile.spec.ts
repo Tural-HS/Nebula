@@ -204,7 +204,7 @@ test.describe("board by touch", () => {
 test("the item panel fills a phone screen and closes with a large button", async ({ page }) => {
   await page.goto(seed.url);
   const entry = listed(page, "Mənim tapşırığım");
-  await (isPhone(page) ? entry : entry.getByRole("button")).tap();
+  await (isPhone(page) ? entry : entry.getByRole("button", { name: "Mənim tapşırığım" })).tap();
   const panel = page.getByRole("dialog", { name: /^QA-\d+$/ });
   await expect(panel).toBeVisible();
   await expect(page).toHaveURL(/item=\d+/);

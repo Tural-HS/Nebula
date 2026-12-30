@@ -38,7 +38,10 @@ export const FINE_POINTER = "(pointer: fine)";
 export function displayColumns(columns: readonly string[], compact: boolean): { columns: string[]; keyInTitle: boolean } {
   if (!compact || !columns.includes("title")) return { columns: [...columns], keyInTitle: false };
   const keyInTitle = columns.includes("key");
-  return { columns: ["title", ...columns.filter((c) => c !== "title" && c !== "key")], keyInTitle };
+  const rest = columns.filter((c) => c !== "title" && c !== "key" && c !== "type");
+  // The type says the same on nearly every row: last, so the first columns
+  // beside the name are ones worth reading.
+  return { columns: ["title", ...rest, ...(columns.includes("type") ? ["type"] : [])], keyInTitle };
 }
 
 /** How many filters the compact "Filtrlər" button stands for (search excluded: it stays visible). */

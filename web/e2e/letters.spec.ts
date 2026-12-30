@@ -125,6 +125,9 @@ test("a new outgoing letter takes the next number, is written in the app and exp
   await card.getByRole("button", { name: "Böyüt" }).tap();
   await expect.poll(async () => (await drawn.boundingBox())?.width ?? 0).toBeGreaterThan(fitted * 1.9);
   // The register's header fits: its create buttons share one "+" menu.
+  // The first answer is "too many requests": the "+" waits for the retry
+  // instead of opening the plain form.
+  await small.route("**/letter-blanks", (route) => route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "slow down" } } }), { times: 1 });
   await small.goto(`/w/${seed.ws}/p/RST`);
   await small.getByRole("banner").getByLabel("Yeni tapşırıq").tap();
   await expect(small.getByRole("button", { name: "Yeni task" })).toBeInViewport({ ratio: 1 });

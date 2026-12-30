@@ -37,7 +37,7 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } },
       dependencies: ["setup"],
-      testIgnore: [/auth\.setup\.ts/, /mobile\.spec\.ts/],
+      testIgnore: [/auth\.setup\.ts/, /(mobile|phone-edit)\.spec\.ts/],
     },
     // Phones and tablets (ADR-0019): device emulation with touch input. All
     // run on Chromium, the only browser CI installs, so the iPhone and iPad
@@ -47,19 +47,19 @@ export default defineConfig({
       name: "mobile-android",
       use: { ...devices["Pixel 7"] },
       dependencies: ["setup"],
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(mobile|phone-edit)\.spec\.ts/,
     },
     {
       name: "mobile-iphone",
       use: { ...devices["iPhone 13 Mini"], browserName: "chromium" }, // 375 px wide
       dependencies: ["setup"],
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(mobile|phone-edit)\.spec\.ts/,
     },
     {
       name: "tablet",
       use: { ...devices["iPad Mini landscape"], browserName: "chromium" },
       dependencies: ["setup"],
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(mobile|phone-edit)\.spec\.ts/,
     },
   ],
   webServer: {

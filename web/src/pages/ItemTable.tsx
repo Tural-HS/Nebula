@@ -4,10 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { FieldDefinition, FieldSums, Item, Member, Status } from "../api/types";
 import { SignalCell, StatusText } from "../components/Signals";
 import { PassiveBadge } from "../components/PassiveBadge";
+import { PickMark } from "../components/PickMark";
 import { isPhoneField, phoneText, telHref } from "../lib/phone";
 import { tc } from "../i18n-calendar";
 import { cellHref, inlineKind, lockedKind, type InlineEdit } from "../lib/inline";
+import { CellSheet } from "./CellSheet";
 import { InlineCell } from "./InlineCell";
+import { useLongPress } from "../lib/useLongPress";
 import { Avatar, DueChip } from "../components/ui";
 import { t } from "../i18n";
 import { tv } from "../i18n-views";
@@ -45,7 +48,6 @@ import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type
 const ROW_HEIGHT = 28; // dense, like a spreadsheet (ADR-0047)
 const COMPACT_ROW_HEIGHT = 24; // "Sıx" density (ADR-0048)
 const TOUCH_ROW_HEIGHT = 44;
-const FACTS_ROW_HEIGHT = 60; // phones with a facts line under the title
 /** Not a user column: always right after the title (ADR-0035). */
 // overflow-clip (not hidden): the column lines below are cut at the row edge
 // without making the row a scroll container, which would break sticky cells.
@@ -114,13 +116,19 @@ function track(col: string, def: FieldDefinition | undefined, compact: boolean):
   }
 }
 
-/** Row selection for bulk edits (ADR-0023); absent on phones. */
+/** Row selection for bulk edits (ADR-0023). */
 export interface TableSelection {
   selected: ReadonlySet<number>;
   toggle: (n: number) => void;
   /** "all" when every loaded row is selected, "some", or "none". */
   state: "all" | "some" | "none";
   toggleAll: () => void;
+  /**
+   * Touch screens (ADR-0154): whether rows are being picked, so a tap ticks
+   * instead of opening, and how a held row starts it.
+   */
+  picking?: boolean;
+  start?: (n: number) => void;
 }
 
 /** A column group (ADR-0083): one period year's columns, or the narrow
@@ -209,15 +217,27 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   onReorder?: ((col: string, target: string, after: boolean) => void) | undefined;
 }) {
   const compact = useCompact();
-  // Touch screens keep one tap target per row (ADR-0019): no checkboxes,
-  // no inline editors; the item panel edits there. A mouse or trackpad
-  // (also on a touch laptop) gets both.
+  // Touch screens have no room for checkboxes and inline editors: a tapped
+  // cell opens its editor as a sheet, and rows are ticked in a mode of their
+  // own (ADR-0154). A mouse or trackpad (also on a touch laptop) gets both.
   const fine = useMediaQuery(FINE_POINTER);
   const plainRows = compact || !fine;
   const select = plainRows ? undefined : selection;
   const edit = plainRows ? undefined : inline;
+  const picking = plainRows && selection?.picking === true;
+  const touchEdit = plainRows && !picking ? inline : undefined;
+  const hold = useLongPress(plainRows && !picking ? selection?.start : undefined);
+  const [sheet, setSheet] = useState<{ n: number; col: string } | null>(null);
   // Only the chosen columns (ADR-0088): signals sit beside the title.
-  const { columns, keyInTitle } = useMemo(() => displayColumns(chosen, compact), [chosen, compact]);
+  // On a phone the number to call comes right after the name, in reach without
+  // scrolling sideways.
+  const { columns, keyInTitle } = useMemo(() => {
+    const shown = displayColumns(chosen, compact);
+    if (!compact || shown.columns[0] !== "title") return shown;
+    const isPhone = (c: string) => isFieldColumn(c) && isPhoneField(fields.get(fieldKey(c)));
+    const rest = shown.columns.slice(1);
+    return { ...shown, columns: ["title", ...rest.filter(isPhone), ...rest.filter((c) => !isPhone(c))] };
+  }, [chosen, compact, fields]);
   // Header drag and drop: only the chosen columns move (not year copies or
   // the pinned key), and only with a mouse on a wide screen.
   const [dragCol, setDragCol] = useState<string | null>(null);
@@ -225,33 +245,9 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   const movable = (c: string) => onReorder !== undefined && !plainRows && c !== "key" && chosen.includes(c);
   const endDrag = () => { setDragCol(null); setDropAt(null); };
   const dense = density === "compact";
-  // Phones (ADR-0047): the pinned title carries a third line with the
-  // collector's facts — the first phone column (tap to call) and up to two
-  // amount columns — so a row is usable without scrolling sideways.
-  const factCols = useMemo(() => {
-    if (!compact || !keyInTitle) return [];
-    const defOf = (c: string) => (isFieldColumn(c) ? fields.get(fieldKey(c)) : undefined);
-    const phone = columns.find((c) => isPhoneField(defOf(c)));
-    const amounts = columns.filter((c) => isAmount(defOf(c))).slice(0, 2);
-    return [...(phone ? [phone] : []), ...amounts];
-  }, [compact, keyInTitle, columns, fields]);
-  const rowHeight = plainRows ? (factCols.length > 0 ? FACTS_ROW_HEIGHT : TOUCH_ROW_HEIGHT) : dense ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
-  const facts = (it: Item): ReactNode => {
-    const parts = factCols.flatMap((c) => {
-      const def = fields.get(fieldKey(c));
-      const raw = it.fields[fieldKey(c)];
-      const text = formatFieldValue(def, raw, members);
-      if (!text) return [];
-      const tel = isPhoneField(def) ? telHref(raw) : null;
-      return [tel ? (
-        <a key={c} href={tel} className="font-medium text-brand-700 tabular-nums underline-offset-2 hover:underline pointer-coarse:py-1 dark:text-brand-300">{phoneText(raw, text)}</a>
-      ) : (
-        <span key={c} className="tabular-nums" title={def?.name}><span className="text-zinc-500 dark:text-zinc-400">{(def?.name ?? "").split(/\s/)[0]}: </span>{text}</span>
-      )];
-    });
-    if (parts.length === 0) return null;
-    return <span className="flex min-w-0 items-center gap-2 overflow-hidden text-2xs whitespace-nowrap">{parts}</span>;
-  };
+  // Phones: no third line of facts under the title (it repeated the amounts of
+  // the columns beside it and cost a third of the rows, ADR-0154).
+  const rowHeight = plainRows ? TOUCH_ROW_HEIGHT : dense ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const rowText = dense ? "text-xs" : "text-[0.8125rem]";
   const scrollRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is designed for this usage
@@ -268,7 +264,6 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     if (hasMore && !loadingMore && lastIndex >= items.length - 1) loadMore();
   }, [hasMore, loadingMore, lastIndex, items.length, loadMore]);
 
-  const withFacts = factCols.length > 0;
   // Dragged widths (desktop only; phones keep the fitted layout).
   const resizable = widthScope !== undefined && !compact;
   const [widths, setWidth] = useColumnWidths(resizable ? widthScope : undefined);
@@ -280,8 +275,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       // A dragged width is the width, the title's too: as a minimum the
       // title kept filling the free room and could not be made narrower.
       if (w !== undefined && c !== columns[0]) return [`${String(w)}rem`, w];
-      return c === "title" && withFacts ? ["minmax(14rem,1fr)", 14] // the facts line needs the room
-        : track(baseOf(c), isFieldColumn(baseOf(c)) ? fields.get(fieldKey(baseOf(c))) : undefined, compact);
+      return track(baseOf(c), isFieldColumn(baseOf(c)) ? fields.get(fieldKey(baseOf(c))) : undefined, compact);
     });
     const base = tracks.map(([, w]) => w);
     // The first column also holds the row checkbox: 2 rem wider.
@@ -293,7 +287,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const rem = tracks.reduce((n, [, w]) => n + w, 0) + 0.375 * (tracks.length - 1) + 1; // gaps and padding
     const g: CSSProperties = { gridTemplateColumns: tracks.map(([t]) => t).join(" "), minWidth: `${String(rem)}rem` };
     return { grid: g, firstWidth: tracks[0]?.[1] ?? 0, colWidths: base };
-  }, [columns, fields, compact, select, withFacts, resizable, widths, baseOf, alias]);
+  }, [columns, fields, compact, select, resizable, widths, baseOf, alias]);
   // Desktop: the key and the title both stay while the table scrolls sideways
   // (phones already pin the title, which carries the key).
   const pinTitle = columns[0] === "key" && columns[1] === "title";
@@ -436,6 +430,21 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       </span>
     );
   };
+
+  /** What a touch cell edits: nothing while its value is a link to follow. */
+  const touchKind = (it: Item, col: string) => {
+    const base = baseOf(col);
+    const kind = touchEdit && lockedKind(it, inlineKind(base, fields));
+    if (!kind) return null;
+    if (!isFieldColumn(base)) return kind;
+    const def = fields.get(fieldKey(base));
+    const raw = it.fields[fieldKey(base)];
+    return cellHref(def, raw) !== null || (isPhoneField(def) && telHref(raw) !== null) ? null : kind;
+  };
+  const sheetAt = sheet ? items.findIndex((it) => it.number === sheet.n) : -1;
+  const sheetItem = items[sheetAt];
+  const sheetKind = sheet && sheetItem ? lockedKind(sheetItem, inlineKind(baseOf(sheet.col), fields)) : null;
+  const nextRow = sheet && sheetAt >= 0 ? items.slice(sheetAt + 1).find((it) => overlay?.(it, sheet.col) === undefined && touchKind(it, sheet.col) !== null) : undefined;
 
   // ↑/↓ on a row's title moves to the row above/below (UI audit): the list
   // is virtualized, so scroll the row in first, then focus its title.
@@ -632,24 +641,41 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
                 // anywhere else on the row opens the item too.
                 <div
                   style={grid}
+                  {...hold(it.number)}
                   onClick={(e) => {
-                    if (!(e.target as HTMLElement).closest("button, a")) onOpen(it.number);
+                    if (picking) {
+                      e.preventDefault(); // a link in the row: this tap only ticks
+                      selection.toggle(it.number);
+                    } else if (!(e.target as HTMLElement).closest("button, a")) onOpen(it.number);
                   }}
-                  className={cn(ROW, rowText, "group h-full w-full cursor-pointer border-b border-zinc-300 text-left tabular-nums hover:bg-brand-50/80 dark:border-zinc-700 dark:hover:bg-zinc-800/60")}
+                  data-selected={(picking && selection.selected.has(it.number)) || undefined}
+                  className={cn(ROW, rowText, "group h-full w-full cursor-pointer border-b border-zinc-300 text-left tabular-nums hover:bg-brand-50/80 dark:border-zinc-700 dark:hover:bg-zinc-800/60",
+                    selection?.start && "select-none [-webkit-touch-callout:none]",
+                    picking && selection.selected.has(it.number) && "bg-brand-100 dark:bg-brand-950")}
                 >
                   {columns.map((c, i) => groupOf(c)?.open === false ? (
                     <span key={c} role="cell" className={cn(groupOf(c)?.tint && GROUP_TINT, GROUP_EDGE)} />
                   ) : (
                     <span key={c} role="cell" style={pin(i).style} className={cn("min-w-0", pin(i).className, groupOf(c) ? groupCell(groupStart(i), tintOf(c)) : line(i))}>
-                      {c === "title" ? (
-                        <span className="flex min-w-0 flex-col gap-0.5">
-                          <button type="button" data-row={row.index} className="flex min-w-0 max-w-full text-left" onClick={() => { onOpen(it.number); }}>
-                            {lateCell(it, c, cell(it, c))}
-                          </button>
-                          {factCols.length > 0 && facts(it)}
-                        </span>
+                      {c === "title" && picking ? (
+                        // The row takes the tap; this is the keyboard's and the screen reader's way in.
+                        <button type="button" role="checkbox" aria-checked={selection.selected.has(it.number)} aria-label={tc.select(it.key)} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left">
+                          <PickMark on={selection.selected.has(it.number)} />
+                          <span className="min-w-0 flex-1">{lateCell(it, c, cell(it, c))}</span>
+                        </button>
+                      ) : c === "title" ? (
+                        <button type="button" data-row={row.index} className="flex min-w-0 max-w-full flex-1 self-stretch text-left" onClick={() => { onOpen(it.number); }}>
+                          {lateCell(it, c, cell(it, c))}
+                        </button>
                       ) : (
-                        overlay?.(it, c) ?? lateCell(it, baseOf(c), cell(it, baseOf(c)))
+                        overlay?.(it, c) ?? (touchKind(it, c) ? (
+                          // The whole cell is the target, up to its column lines.
+                          <button type="button" onClick={() => { setSheet({ n: it.number, col: c }); }}
+                            className="-mx-[3px] flex min-h-11 w-[calc(100%+6px)] min-w-0 items-center self-stretch px-[3px] text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none focus-visible:ring-inset">
+                            {lateCell(it, baseOf(c), cell(it, baseOf(c)))}
+                            <span className="sr-only">, {tc.edit(fullHeader(c), it.key)}</span>
+                          </button>
+                        ) : lateCell(it, baseOf(c), cell(it, baseOf(c))))
                       )}
                     </span>
                   ))}
@@ -741,6 +767,11 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
             );
           })}
         </div>
+      )}
+      {sheet && sheetItem && sheetKind && inline && (
+        <CellSheet key={`${String(sheet.n)} ${sheet.col}`} item={sheetItem} col={baseOf(sheet.col)} kind={sheetKind} label={fullHeader(sheet.col)} edit={inline} fields={fields}
+          onClose={() => { setSheet(null); }}
+          onNext={nextRow ? () => { setSheet({ n: nextRow.number, col: sheet.col }); } : undefined} />
       )}
     </div>
   );

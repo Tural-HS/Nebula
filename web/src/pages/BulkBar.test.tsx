@@ -9,6 +9,7 @@ import type { Item, ItemType, Status } from "../api/types";
 import { ToastProvider } from "../components/toast";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
+import { tm } from "../i18n-mobile";
 import { tps } from "../i18n-passive";
 import { BulkBar } from "./BulkBar";
 
@@ -63,13 +64,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(selected: Item[], onClear = vi.fn(), strict = true) {
+function setup(selected: Item[], onClear = vi.fn(), strict = true, phone?: { onAll: () => void; busy: boolean }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
         <BulkBar ws="fintez" project="ETB" projectKey="ETB" selected={selected} types={[docType, driverType]} assignable={[]}
-          fields={new Map()} isAdmin={false} strict={strict} strictRemove={strict ? strictRemove : undefined} onClear={onClear} />
+          fields={new Map()} isAdmin={false} strict={strict} strictRemove={strict ? strictRemove : undefined} onClear={onClear} phone={phone} />
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -107,6 +108,17 @@ describe("BulkBar strict Sil", () => {
     expect(errors.textContent).not.toContain("ETB-2");
     expect(patches).toHaveLength(2);
     expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("is reached on a phone through the bottom bar, with the same question first (ADR-0154)", async () => {
+    const onClear = setup([item(1), item(3, false)], vi.fn(), true, { onAll: vi.fn(), busy: false });
+    fireEvent.click(screen.getByRole("button", { name: tm.pick.more }));
+    fireEvent.click(await screen.findByRole("button", { name: t.delete }));
+    const dialog = await screen.findByRole("dialog", { name: tc.strictDeleteTitle(1) });
+    expect(patches).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: tc.strictDeleteAction(1) }));
+    await waitFor(() => { expect(onClear).toHaveBeenCalled(); });
+    expect(patches.map((p) => p.url)).toEqual(["/api/v1/workspaces/fintez/projects/ETB/items/1"]);
   });
 
   it("offers nothing to confirm when no selected row can be removed", async () => {
