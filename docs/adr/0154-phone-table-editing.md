@@ -1,6 +1,6 @@
 # ADR-0154: Telefonda cədvəldə redaktə və toplu seçim
 
-- Status: Təklif olunur
+- Status: Qəbul edilib
 - Tarix: 2026-12-30
 - Əvəz edir: [ADR-0019](0019-mobile-web-ui.md)-un "toxunma ekranında sətir bir toxunuş hədəfidir, seçim və xana redaktəsi
   yoxdur" qərarı, [ADR-0047](0047-ledger-records.md)-nin adın altındakı üçüncü sətri və
