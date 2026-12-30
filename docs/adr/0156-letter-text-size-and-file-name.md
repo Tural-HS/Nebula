@@ -1,6 +1,6 @@
 # ADR-0156: Məktubda yazının ölçüsü, faylın adı və blankın sıxlığı
 
-- Status: Təklif olunub
+- Status: Qəbul edilib
 - Tarix: 2026-12-30
 - Əsas: [ADR-0111](0111-outgoing-letter-blank.md), [ADR-0113](0113-signed-letters.md), [ADR-0115](0115-letter-on-the-sheet.md),
   [ADR-0137](0137-letter-paragraph-alignment.md)
