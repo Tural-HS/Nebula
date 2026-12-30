@@ -8,6 +8,17 @@ export const tm = {
   // Editing and selecting in a phone's list (ADR-0154).
   cell: { saveNext: "Сохранить и дальше", clear: "Убрать дату" },
   pick: { start: "Выбрать", all: "Все", field: "Поле", more: "Ещё" },
+  // The item panel (ADR-0155).
+  card: {
+    payment: "Платёж за этот месяц",
+    left: "Остаток",
+    actions: "Основные действия",
+    docs: "Документ",
+    tab: { info: "Данные", docs: "Документы", comments: "Комментарии", activity: "История" },
+    afterCall: "Как прошёл звонок?",
+    later: "Позже",
+    open: (name: string) => `Открыть: ${name}`,
+  },
   // The card list (ADR-0153).
   list: {
     listMode: "Вид списка",

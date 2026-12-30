@@ -86,7 +86,7 @@ const collision: CollisionDetection = (args) => {
   return under.length > 0 ? under : rectIntersection(args);
 };
 
-function useRangeItems(ws: string, project: string, filters: ItemFilters, from: string, to: string, byField: boolean) {
+function useRangeItems(ws: string, project: string, filters: ItemFilters, from: string, to: string, byField: boolean, enabled = true) {
   // By a date field every item is loaded (the server ranges due dates only).
   // "This month" is a list filter; the calendar shows the month it is on, so
   // the next month is not empty when the filter came along from the table.
@@ -94,6 +94,7 @@ function useRangeItems(ws: string, project: string, filters: ItemFilters, from: 
     ? { ...filters, sort: "number" }
     : { ...filters, due: filters.due === "month" ? "" : (filters.due ?? ""), sort: "due", dueFrom: from, dueTo: to };
   const q = useInfiniteQuery({
+    enabled,
     // Under keys.items: every item mutation refreshes the calendar too.
     queryKey: [...keys.items(ws, project), "calendar", f],
     initialPageParam: null as string | null,
@@ -164,6 +165,10 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const paid = cycle.data?.paid_field;
   const amountBy = useMemo(() => (plan && paid ? { plan, paid } : null), [plan, paid]);
   const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate || showNext);
+  // Coming months hold the expected payments of every customer, so they need
+  // the items of the months before too.
+  const plansAhead = showNext && monthOf(to) > monthOf(today);
+  const planQ = useRangeItems(ws, project, filters, "", to, false, plansAhead);
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
@@ -196,8 +201,12 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   );
 
   const next = useMemo(
-    () => (showNext ? nextDues(flattenPages(lateQ.data?.pages ?? []), cycle.data, from, to, today) : new Map<string, NextDue[]>()),
-    [showNext, lateQ.data, cycle.data, from, to, today],
+    () => {
+      if (!showNext) return new Map<string, NextDue[]>();
+      const items = [...flattenPages(lateQ.data?.pages ?? []), ...(plansAhead ? flattenPages(planQ.query.data?.pages ?? []) : [])];
+      return nextDues([...new Map(items.map((it) => [it.id, it])).values()], cycle.data, from, to, today);
+    },
+    [showNext, plansAhead, lateQ.data, planQ.query.data, cycle.data, from, to, today],
   );
 
   const sensors = useSensors(
@@ -252,8 +261,8 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
         <span aria-hidden>›</span>
       </Button>
       {monthOf(today) !== month && <Button onClick={() => { onMonth(monthOf(today)); }}>{tc.thisMonth}</Button>}
-      {(range.query.isFetching || undatedQ.isFetching) && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.loading}</span>}
-      {range.truncated && <span role="status" className="text-xs text-amber-700 dark:text-amber-400">{tc.truncated(CALENDAR_CAP)}</span>}
+      {(range.query.isFetching || undatedQ.isFetching || planQ.query.isFetching) && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.loading}</span>}
+      {(range.truncated || planQ.truncated) && <span role="status" className="text-xs text-amber-700 dark:text-amber-400">{tc.truncated(CALENDAR_CAP)}</span>}
     </div>
   );
 
@@ -427,8 +436,8 @@ function DayNote({ info }: { info: DayInfo }) {
   );
 }
 
-/** An unpaid customer's later payment day: the same card as any other, but
- *  not one to drag, since the item itself is still on its old date. Once the
+/** A later payment day: of an unpaid customer, or of anyone in a coming
+ *  month. The same card as any other, but not one to drag, since the item itself is still on its own date. Once the
  *  day has passed unpaid it is red: a second month is now owed. Until then
  *  only its dot says how late the customer already is. What it stands for is
  *  in the tooltip and the accessible name. */
@@ -437,14 +446,17 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
 }) {
   const { item } = next;
   const missed = next.day < today;
-  const about = tc.nextPaymentTitle(amountOf(item, report?.plan_field), item.due_date ? formatDate(item.due_date) : "", amountOf(item, report?.remaining_field));
+  // A coming month says it is only expected, unless an earlier one is still owed.
+  const owed = item.overdue && item.due_date;
+  const amount = amountOf(item, report?.plan_field);
+  const about = owed ? tc.nextPaymentTitle(amount, formatDate(owed), amountOf(item, report?.remaining_field)) : tc.plannedPaymentTitle(amount);
   const title = `${item.key} ${item.title}. ${about}`;
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
   return (
     <button
       type="button"
       title={title}
-      aria-label={[title, item.status.name, ...(missed ? [t.overdue] : []), ...chips].join(", ")}
+      aria-label={[title, ...(next.planned ? [] : [item.status.name]), ...(missed ? [t.overdue] : []), ...chips].join(", ")}
       onClick={() => { onOpen(item.number); }}
       className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
     >

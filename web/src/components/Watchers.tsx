@@ -12,7 +12,11 @@ import { useToast } from "./toast-context";
 import { Icon } from "./icons";
 import { Avatar, Button, Select } from "./ui";
 
-export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project: string; n: number; isAdmin: boolean }) {
+export function WatchControl({ ws, project, n, isAdmin, stacked = false }: {
+  ws: string; project: string; n: number; isAdmin: boolean;
+  /** Inside a menu: the list opens in place instead of floating. */
+  stacked?: boolean;
+}) {
   const watchers = useWatchers(ws, project, n);
   const setWatching = useSetWatching(ws, project, n);
   const assignable = useAssignable(ws, project);
@@ -54,7 +58,7 @@ export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project:
   const addable = assignable.filter((m) => !watcherIds.has(m.user_id));
 
   return (
-    <div ref={box} className="relative flex items-center">
+    <div ref={box} className={cn("relative flex items-center", stacked && "flex-wrap")}>
       <Button
         variant="ghost"
         aria-pressed={watching}
@@ -66,7 +70,7 @@ export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project:
         data-testid="watch-toggle"
       >
         <Icon name="eye" className={watching ? "size-5" : "size-5 opacity-60"} />
-        <span className="text-xs max-sm:sr-only">{watching ? tl.watching : tl.watch}</span>
+        <span className={stacked ? "text-sm" : "text-xs max-sm:sr-only"}>{watching ? tl.watching : tl.watch}</span>
       </Button>
       <Button
         variant="ghost"
@@ -82,7 +86,8 @@ export function WatchControl({ ws, project, n, isAdmin }: { ws: string; project:
         <div
           role="dialog"
           aria-label={tl.watchers}
-          className="absolute top-full right-0 z-20 mt-1 w-64 max-sm:right-auto max-sm:left-0 rounded-md bg-white p-3 text-sm shadow-lg ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
+          className={cn("rounded-md bg-white p-3 text-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700",
+            stacked ? "mt-1 basis-full" : "absolute top-full right-0 z-20 mt-1 w-64 shadow-lg")}
         >
           <p className="mb-2 font-semibold">{tl.watchers}</p>
           {count === 0 ? (

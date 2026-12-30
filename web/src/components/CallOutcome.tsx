@@ -11,12 +11,14 @@ import { useToast } from "./toast-context";
  * comment, so the record keeps a call history in Comments and Activity;
  * "promised to pay" also moves the due date to the promised day.
  */
-export function CallOutcome({ ws, project, n, onPromise }: {
+export function CallOutcome({ ws, project, n, onPromise, onDone }: {
   ws: string;
   project: string;
   n: number;
   /** Sets the due date to the promised day. */
   onPromise: (date: string) => void;
+  /** The result is written down. */
+  onDone?: () => void;
 }) {
   const m = useCommentMutations(ws, project, n);
   const toast = useToast();
@@ -26,7 +28,7 @@ export function CallOutcome({ ws, project, n, onPromise }: {
   const dateId = useId();
   const post = (o: Outcome, on?: string) => {
     m.create.mutate(outcomeComment(o, on), {
-      onSuccess: () => { toast("success", tlg.outcomeSaved(tlg.outcome[o])); },
+      onSuccess: () => { toast("success", tlg.outcomeSaved(tlg.outcome[o])); onDone?.(); },
       onError: () => { toast("error", tlg.outcomeFailed); },
     });
   };
@@ -41,7 +43,7 @@ export function CallOutcome({ ws, project, n, onPromise }: {
             aria-pressed={o === "promised" ? promising : undefined}
             onClick={() => { if (o === "promised") setPromising((p) => !p); else post(o); }}
           >
-            {tlg.outcomeIcon[o]} {tlg.outcome[o]}
+            {tlg.outcome[o]}
           </Button>
         ))}
       </div>

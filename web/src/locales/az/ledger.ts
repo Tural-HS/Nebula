@@ -14,7 +14,6 @@ export const tlg = {
   details: "Xüsusiyyətlər",
   callOutcome: "Zəng nəticəsi",
   outcome: { answered: "Cavab verdi", no_answer: "Cavab vermədi", promised: "Ödəməyə söz verdi", wrong_number: "Yanlış nömrə" },
-  outcomeIcon: { answered: "✅", no_answer: "📵", promised: "🤝", wrong_number: "⚠️" },
   outcomeSaved: (what: string) => `Qeyd edildi: ${what}`,
   outcomeFailed: "Zəng nəticəsi saxlanılmadı. Yenidən cəhd edin.",
   promisedOn: "Hansı tarixə",

@@ -26,10 +26,25 @@ describe("nextDues (ADR-0148)", () => {
     const feb = nextDues([item("2031-01-31", { loan: "2030-06-30" }), item("2031-01-31", { loan: "2030-05-31" }, 2)], cycle, "2031-02-01", "2031-02-28", "2031-02-10");
     expect(feb.get("2031-02-28")?.length).toBe(2);
   });
-  it("shows only the visible one of several missed months, none in later months", () => {
-    expect(days(item("2031-10-02", { pay_day: "2031-01-02" }))).toEqual(["2031-12-02"]);
+  it("shows only the visible one of several missed months, and the coming month", () => {
+    expect(days(item("2031-10-02", { pay_day: "2031-01-02" }))).toEqual(["2031-12-02", "2032-01-02"]);
   });
-  it("skips paid items, items due this month and projects without the cycle", () => {
+  it("expects every active item in the twelve months after this one", () => {
+    const year = (it: Item, c: object = {}) => [...nextDues([it], { ...cycle, ...c }, "2031-12-01", "2033-12-31", "2031-12-22").values()].flat();
+    const paid = { ...item("2031-12-31", { pay_day: "2031-01-31", paid: true, sent: true, monthly: 5 }), overdue: false, status: { id: "d", name: "Done", category: "done" } } as Item;
+    const all = year(paid, { include_closed: true, clear_fields: ["paid", "sent"] });
+    expect(all.map((n) => n.day)).toEqual(["2032-01-31", "2032-02-29", "2032-03-31", "2032-04-30", "2032-05-31", "2032-06-30",
+      "2032-07-31", "2032-08-31", "2032-09-30", "2032-10-31", "2032-11-30", "2032-12-31"]);
+    // As the cycle will reset it: open, unpaid, its other values kept.
+    expect(all.every((n) => n.planned && n.item.status.category === "todo")).toBe(true);
+    expect(all[0]?.item.fields).toEqual({ pay_day: "2031-01-31", monthly: 5 });
+    // Paid but not closed by a rule: nothing is owed, so nothing is late.
+    expect(year(item("2031-11-25", { pay_day: "2031-01-25", paid: true })).some((n) => n.item.overdue)).toBe(false);
+    expect(year(paid)).toEqual([]); // the cycle leaves closed items alone
+    expect(year({ ...paid, passive: true }, { include_closed: true })).toEqual([]);
+    expect(year({ ...paid, status: { ...paid.status, category: "canceled" } }, { include_closed: true })).toEqual([]);
+  });
+  it("adds nothing this month for paid items or items due in it, and nothing without the cycle", () => {
     expect(days(item("2031-11-25", { pay_day: "2031-01-25", paid: true }))).toEqual([]);
     expect(days(item("2031-12-20", { pay_day: "2031-01-20" }))).toEqual([]);
     expect(days(item("2031-11-25", { pay_day: "2031-01-25" }), { ...cycle, enabled: false })).toEqual([]);

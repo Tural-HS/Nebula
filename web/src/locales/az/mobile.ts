@@ -6,6 +6,17 @@ export const tm = {
   // Editing and selecting in a phone's list (ADR-0154).
   cell: { saveNext: "Saxla və növbəti", clear: "Tarixi sil" },
   pick: { start: "Seç", all: "Hamısı", field: "Sahə", more: "Digər" },
+  // The item panel (ADR-0155).
+  card: {
+    payment: "Bu ayın ödənişi",
+    left: "Qalıq",
+    actions: "Əsas əməliyyatlar",
+    docs: "Sənəd",
+    tab: { info: "Məlumat", docs: "Sənədlər", comments: "Şərhlər", activity: "Tarixçə" },
+    afterCall: "Zəng necə oldu?",
+    later: "Sonra yazaram",
+    open: (name: string) => `Aç: ${name}`,
+  },
   // The card list (ADR-0153).
   list: {
     listMode: "Siyahı görünüşü",
