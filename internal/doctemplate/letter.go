@@ -35,6 +35,10 @@ var (
 	pPrTailRe = regexp.MustCompile(`<w:(?:contextualSpacing|mirrorIndents|suppressOverlap|jc|textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|pPrChange)\b`)
 	// The paragraph properties that come after jc in the schema's order.
 	jcTailRe = regexp.MustCompile(`<w:(?:textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|pPrChange)\b`)
+	// The font size, and the run properties that come after it in the
+	// schema's order.
+	szElemRe = regexp.MustCompile(`<w:szC?s?\b[^>]*/>`)
+	szTailRe = regexp.MustCompile(`<w:(?:highlight|u|effect|bdr|shd|fitText|vertAlign|rtl|cs|em|lang|eastAsianLayout|specVanish|oMath|rPrChange)\b`)
 	jcElemRe = regexp.MustCompile(`<w:jc\b[^>]*/>|(?s)<w:jc\b[^>]*>.*?</w:jc>`)
 )
 
@@ -132,12 +136,15 @@ func bodyXML(blocks []Block, pPr, rPr string) []byte {
 	baseRPr := emphRe.ReplaceAllString(rPr, "")
 	var b bytes.Buffer
 	for i, blk := range blocks {
-		ppr := basePPr
+		ppr, rpr := basePPr, baseRPr
 		if blk.Kind != Paragraph {
 			ppr = withIndent(ppr)
 		}
 		if jc, ok := jcValue[blk.Align]; ok {
 			ppr = withJc(ppr, jc)
+		}
+		if blk.Size > 0 {
+			ppr, rpr = withMarkSize(ppr, blk.Size), withSize(rpr, blk.Size)
 		}
 		if i == len(blocks)-1 && sect != "" {
 			ppr = withSect(ppr, sect)
@@ -146,12 +153,12 @@ func bodyXML(blocks []Block, pPr, rPr string) []byte {
 		b.WriteString(ppr)
 		switch blk.Kind {
 		case Bullet:
-			writeRun(&b, baseRPr, Span{Text: "•\t"})
+			writeRun(&b, rpr, Span{Text: "•\t"})
 		case Numbered:
-			writeRun(&b, baseRPr, Span{Text: strconv.Itoa(blk.Number) + ".\t"})
+			writeRun(&b, rpr, Span{Text: strconv.Itoa(blk.Number) + ".\t"})
 		}
 		for _, s := range blk.Spans {
-			writeRun(&b, baseRPr, s)
+			writeRun(&b, rpr, s)
 		}
 		b.WriteString("</w:p>")
 	}
@@ -195,6 +202,42 @@ func withJc(pPr, val string) string {
 		return body[:at] + jc + body[at:] + tail + "</w:pPr>"
 	}
 	return body + jc + tail + "</w:pPr>"
+}
+
+// withSize sets the font size, in points, of a run's properties (ADR-0156),
+// replacing the one the letterhead's text has.
+func withSize(rPr string, pt int) string {
+	half := strconv.Itoa(2 * pt)
+	sz := `<w:sz w:val="` + half + `"/><w:szCs w:val="` + half + `"/>`
+	tail := ""
+	if i := strings.Index(rPr, "<w:rPrChange"); i >= 0 {
+		rPr, tail = rPr[:i], rPr[i:]
+	}
+	rPr = szElemRe.ReplaceAllString(rPr, "")
+	if loc := szTailRe.FindStringIndex(rPr); loc != nil {
+		return rPr[:loc[0]] + sz + rPr[loc[0]:] + tail
+	}
+	return rPr + sz + tail
+}
+
+// withMarkSize sets the font size of a paragraph's mark: it is what makes an
+// empty paragraph as tall as its text would be.
+func withMarkSize(pPr string, pt int) string {
+	if pPr == "" || !strings.Contains(pPr, "</w:pPr>") {
+		return "<w:pPr><w:rPr>" + withSize("", pt) + "</w:rPr></w:pPr>"
+	}
+	body, tail := strings.TrimSuffix(pPr, "</w:pPr>"), ""
+	if i := strings.Index(body, "<w:pPrChange"); i >= 0 {
+		body, tail = body[:i], body[i:]
+	}
+	if loc := rPrRe.FindStringSubmatchIndex(body); loc != nil {
+		inner := ""
+		if loc[2] >= 0 {
+			inner = body[loc[2]:loc[3]]
+		}
+		return body[:loc[0]] + "<w:rPr>" + withSize(inner, pt) + "</w:rPr>" + body[loc[1]:] + tail + "</w:pPr>"
+	}
+	return body + "<w:rPr>" + withSize("", pt) + "</w:rPr>" + tail + "</w:pPr>"
 }
 
 func withSect(pPr, sect string) string {

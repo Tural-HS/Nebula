@@ -172,7 +172,8 @@ func TestLetterBlank(t *testing.T) {
 
 	// An empty letter exports: the letterhead with an empty body.
 	att := e.must(201, "carol", "POST", letterPath+"/documents/render", map[string]any{"format": "docx"}).Body
-	if att["filename"] != "Məktub blankı REG-"+jsonNumber(letter["number"])+".docx" {
+	// Named after the letter and its register number (ADR-0156).
+	if att["filename"] != "Bank MMC № 2.docx" {
 		t.Fatalf("file name: %v", att["filename"])
 	}
 	doc, _ := docxText(t, e.download("carol", letterPath+"/attachments/"+att["id"].(string)+"/content").Body.Bytes())
@@ -183,9 +184,9 @@ func TestLetterBlank(t *testing.T) {
 	// The text is the description; Markdown becomes Word paragraphs.
 	v := e.must(200, "carol", "GET", letterPath, nil).Body["version"]
 	e.must(200, "carol", "PATCH", letterPath, map[string]any{"version": v,
-		"description": "{align=center} Hörmətli cənab,\n\nBu **vacib** <məktub>.\n\n1. birinci\n2. {align=right} ikinci"})
+		"description": "{align=center} Hörmətli cənab,\n\nBu **vacib** <məktub>.\n\n1. birinci\n2. {align=right size=9} ikinci"})
 	pdfAtt := e.must(201, "carol", "POST", letterPath+"/documents/render", map[string]any{"format": "pdf"}).Body
-	if pdfAtt["content_type"] != "application/pdf" || !strings.HasSuffix(pdfAtt["filename"].(string), ".pdf") {
+	if pdfAtt["content_type"] != "application/pdf" || pdfAtt["filename"] != "Bank MMC № 2.pdf" {
 		t.Fatalf("pdf: %v", pdfAtt)
 	}
 	raw := e.download("carol", letterPath+"/attachments/"+pdfAtt["id"].(string)+"/content").Body.Bytes()
@@ -194,7 +195,7 @@ func TestLetterBlank(t *testing.T) {
 		"&lt;məktub&gt;", `<w:t xml:space="preserve">1.</w:t><w:tab/>`, `<w:ind w:left="720" w:hanging="360"/><w:jc w:val="both"/>`, "Direktor",
 		// Each paragraph's own alignment (ADR-0137); the others keep the blank's.
 		`<w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">Hörmətli cənab,</w:t>`,
-		`<w:ind w:left="720" w:hanging="360"/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">2.</w:t>`} {
+		`<w:ind w:left="720" w:hanging="360"/><w:jc w:val="right"/><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">2.</w:t>`} {
 		if !strings.Contains(doc, want) {
 			t.Fatalf("letter lacks %q:\n%s", want, doc)
 		}

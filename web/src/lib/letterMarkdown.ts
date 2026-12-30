@@ -1,7 +1,8 @@
 // A letter's text (ADR-0111, ADR-0115): the item's description in a small
 // Markdown subset — paragraphs, line breaks, **bold**, *italic*, bullet and
 // numbered lists, a lone "\" for an empty paragraph, and a block's alignment
-// mark "{align=center} " (ADR-0137). parseLetterMarkdown
+// mark "{align=center} " (ADR-0137), which may hold its font size too:
+// "{align=center size=14} ", "{size=14} " (ADR-0156). parseLetterMarkdown
 // is the TypeScript twin of the server's doctemplate.ParseMarkdown (the cases
 // in web/src/lib/letter-markdown-cases.json hold both to the same
 // result), so the sheet shows what the export prints. The editor's DOM is
@@ -25,6 +26,8 @@ export interface Block {
   /** numbered: the item's number. */
   number?: number;
   align?: Align;
+  /** The font size in points (ADR-0156); unset keeps the letterhead's. */
+  size?: number;
   spans: Span[];
 }
 
@@ -33,12 +36,14 @@ const numberedRe = /^ {0,3}(\d{1,9})[.)][ \t]+(.*)$/;
 const headingRe = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const ruleRe = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const fenceRe = /^ {0,3}(?:```|~~~)/;
-const alignRe = /^ {0,3}\{align=(left|center|right|justify)\}[ \t]*(.*)$/;
+const markRe = /^ {0,3}\{(?:align=(left|center|right|justify)(?: size=([89]|[12]\d|3[0-6]))?|size=([89]|[12]\d|3[0-6]))\}[ \t]*(.*)$/;
 
-/** Takes a block's alignment mark off the start of its first line. */
-function cutAlign(line: string): { align?: Align; rest: string } {
-  const m = alignRe.exec(line);
-  return m ? { align: m[1] as Align, rest: m[2] ?? "" } : { rest: line };
+/** Takes a block's alignment and size mark off the start of its first line. */
+function cutMark(line: string): { align?: Align; size?: number; rest: string } {
+  const m = markRe.exec(line);
+  if (!m) return { rest: line };
+  const size = m[2] ?? m[3];
+  return { align: m[1] as Align | undefined, size: size ? Number(size) : undefined, rest: m[4] ?? "" };
 }
 
 /** Go's strings.TrimSpace: Unicode white space. */
@@ -47,7 +52,7 @@ const isBlank = (s: string) => /^[\s\u0085]*$/u.test(s);
 /** Turns letter Markdown into paragraphs, as the server does. */
 export function parseLetterMarkdown(src: string): Block[] {
   src = src.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  interface Raw { kind: BlockKind; number: number; align?: Align; heading: boolean; lines: string[] }
+  interface Raw { kind: BlockKind; number: number; align?: Align; size?: number; heading: boolean; lines: string[] }
   const blocks: Raw[] = [];
   let open = false; // the last block takes continuation lines
   let next = 0; // the number the next item of a numbered list gets
@@ -59,23 +64,23 @@ export function parseLetterMarkdown(src: string): Block[] {
       blocks.push({ kind: "p", number: 0, heading: false, lines: [] });
       open = false;
       next = 0;
-    } else if (alignRe.test(line)) {
-      // An aligned paragraph: the mark starts a new one; what follows it is
+    } else if (markRe.test(line)) {
+      // A marked paragraph: the mark starts a new one; what follows it is
       // text, never a list item or a heading.
-      const { align, rest } = cutAlign(line);
+      const { align, size, rest } = cutMark(line);
       const empty = rest.trim() === "\\";
-      blocks.push({ kind: "p", number: 0, align, heading: false, lines: empty ? [] : [unquote(rest)] });
+      blocks.push({ kind: "p", number: 0, align, size, heading: false, lines: empty ? [] : [unquote(rest)] });
       open = !empty;
       next = 0;
     } else if ((m = bulletRe.exec(line))) {
-      const { align, rest } = cutAlign(m[1] ?? "");
-      blocks.push({ kind: "bullet", number: 0, align, heading: false, lines: [rest] });
+      const { align, size, rest } = cutMark(m[1] ?? "");
+      blocks.push({ kind: "bullet", number: 0, align, size, heading: false, lines: [rest] });
       open = true;
       next = 0;
     } else if ((m = numberedRe.exec(line))) {
       const n = next === 0 ? Number(m[1]) : next;
-      const { align, rest } = cutAlign(m[2] ?? "");
-      blocks.push({ kind: "numbered", number: n, align, heading: false, lines: [rest] });
+      const { align, size, rest } = cutMark(m[2] ?? "");
+      blocks.push({ kind: "numbered", number: n, align, size, heading: false, lines: [rest] });
       open = true;
       next = n + 1;
     } else if ((m = headingRe.exec(line))) {
@@ -96,6 +101,7 @@ export function parseLetterMarkdown(src: string): Block[] {
     const out: Block = { kind: b.kind, spans };
     if (b.kind === "numbered") out.number = b.number;
     if (b.align) out.align = b.align;
+    if (b.size) out.size = b.size;
     return out;
   });
 }
@@ -273,7 +279,8 @@ export function blocksToMarkdown(blocks: Block[]): string {
   if (!content) return "";
   for (const b of blocks) {
     const text = blockText(b.spans);
-    const mark = b.align ? `{align=${b.align}}` : "";
+    const marks = [b.align && `align=${b.align}`, b.size && `size=${b.size}`].filter(Boolean).join(" ");
+    const mark = marks === "" ? "" : `{${marks}}`;
     let md: string;
     if (b.kind === "p") {
       md = text === "" ? `${mark}\\` : mark === "" ? text : `${mark} ${text}`;
@@ -322,6 +329,7 @@ export function renderBlocks(root: HTMLElement, blocks: Block[]): void {
     // Through the CSSOM, not a style attribute: the CSP allows no inline
     // style markup.
     if (b.align) target.style.textAlign = b.align;
+    if (b.size) setSize(target, b.size);
     for (const s of b.spans) {
       let parent: HTMLElement = target;
       if (s.bold) {
@@ -373,6 +381,28 @@ export function alignWithin(root: Element, el: Element): Align | undefined {
   return undefined;
 }
 
+/** The font size, in points, set on el or an element between it and root
+ * (ADR-0156). Unset is the letterhead's. */
+export function sizeWithin(root: Element, el: Element): number | undefined {
+  for (let at: Element | null = el; at && at !== root; at = at.parentElement) {
+    const n = Number(at.getAttribute("data-size"));
+    if (n >= MIN_SIZE && n <= MAX_SIZE) return n;
+  }
+  return undefined;
+}
+
+/** Sets a paragraph's font size: the attribute is what is read back, the
+ * style scales with the page (--sheet-pt is a point on screen). */
+function setSize(el: HTMLElement, size: number | undefined): void {
+  if (size === undefined) {
+    el.removeAttribute("data-size");
+    el.style.removeProperty("font-size");
+    return;
+  }
+  el.setAttribute("data-size", String(size));
+  el.style.setProperty("font-size", `calc(var(--sheet-pt, 1pt) * ${size})`);
+}
+
 function styleOf(el: Element, inherited: Style): Style {
   let { bold, italic } = inherited;
   const tag = el.tagName;
@@ -408,6 +438,8 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
     if (number !== undefined) cur.number = number;
     const align = alignWithin(root, ctx);
     if (align) cur.align = align;
+    const size = sizeWithin(root, ctx);
+    if (size) cur.size = size;
     blocks.push(cur);
     return cur;
   };
@@ -504,6 +536,7 @@ export function blocksFromDOM(root: HTMLElement): Block[] {
     const out: Block = { kind: b.kind, spans: normalizeSpans(spans) };
     if (b.number !== undefined) out.number = b.number;
     if (b.align) out.align = b.align;
+    if (b.size) out.size = b.size;
     return out;
   });
 }
@@ -556,7 +589,7 @@ function wrapLoose(root: HTMLElement): boolean {
 /** The paragraphs a selection range touches; for a caret, the one it is in. */
 export function paragraphsInRange(root: HTMLElement, range: Range): HTMLElement[] {
   const all = paragraphsOf(root);
-  const hit = all.filter((el) => range.intersectsNode(el));
+  const hit = all.filter((el) => range.intersectsNode(el) && !endsBefore(range, el));
   if (hit.length > 0) {
     // A list item holding a list is hit by a selection in the inner list
     // alone; it is only chosen when its own text is.
@@ -569,16 +602,26 @@ export function paragraphsInRange(root: HTMLElement, range: Range): HTMLElement[
   return p && p !== root && root.contains(p) ? [p as HTMLElement] : [];
 }
 
+/** Whether a selection only reaches the very start of el: a triple click
+ * selects a paragraph up to the start of the next one. */
+function endsBefore(range: Range, el: HTMLElement): boolean {
+  if (range.collapsed || el.contains(range.startContainer)) return false;
+  const start = el.ownerDocument.createRange();
+  start.setStart(el, 0);
+  start.setEnd(range.endContainer, range.endOffset);
+  return el.contains(range.endContainer) && start.toString() === "" && !start.cloneContents().querySelector("br");
+}
+
 function ownTextHit(li: HTMLElement, range: Range): boolean {
   return Array.from(li.childNodes).some((n) => !(n.nodeType === 1 && ["UL", "OL"].includes((n as Element).tagName)) && range.intersectsNode(n));
 }
 
-/** Aligns the paragraphs the selection touches; reports whether any was. */
-export function alignSelection(root: HTMLElement, align: Align): boolean {
+/** The paragraphs the selection touches, none when it is not in root. */
+function selectedParagraphs(root: HTMLElement): HTMLElement[] {
   const sel = root.ownerDocument.getSelection();
-  if (!sel || sel.rangeCount === 0) return false;
+  if (!sel || sel.rangeCount === 0) return [];
   let range = sel.getRangeAt(0);
-  if (!root.contains(range.commonAncestorContainer)) return false;
+  if (!root.contains(range.commonAncestorContainer)) return [];
   // Moving loose text into a paragraph would drop the selection: put it
   // back where it was (the text nodes are the same ones).
   const { startContainer, startOffset, endContainer, endOffset } = range;
@@ -589,7 +632,12 @@ export function alignSelection(root: HTMLElement, align: Align): boolean {
     sel.removeAllRanges();
     sel.addRange(range);
   }
-  const targets = paragraphsInRange(root, range);
+  return paragraphsInRange(root, range);
+}
+
+/** Aligns the paragraphs the selection touches; reports whether any was. */
+export function alignSelection(root: HTMLElement, align: Align): boolean {
+  const targets = selectedParagraphs(root);
   for (const el of targets) {
     el.style.textAlign = align;
     el.removeAttribute("align");
@@ -605,4 +653,99 @@ export function selectionAlign(root: HTMLElement, fallback: Align): Align {
   if (!node || !root.contains(node)) return fallback;
   const el = node.nodeType === 1 ? node as Element : node.parentElement;
   return (el && alignWithin(root, el)) ?? fallback;
+}
+
+// ---------------------------------------------------------------------------
+// Font size (ADR-0156)
+// ---------------------------------------------------------------------------
+
+/** The sizes a paragraph may have, in points; the server reads the same. */
+export const MIN_SIZE = 8;
+export const MAX_SIZE = 36;
+
+/** Makes the selected paragraphs' text larger or smaller by step points;
+ * without selected text, the whole letter's. Paragraphs of different sizes
+ * keep their difference. base is the letterhead's size: a paragraph back at
+ * it needs no mark. Reports whether anything changed. */
+export function resizeSelection(root: HTMLElement, step: number, base: number): boolean {
+  const sel = root.ownerDocument.getSelection();
+  const some = sel !== null && !sel.isCollapsed ? selectedParagraphs(root) : [];
+  if (some.length === 0) wrapLoose(root);
+  const all = some.length > 0 ? some : paragraphsOf(root);
+  // A browser may put a list inside the paragraph it was made from: its
+  // items are the paragraphs then. Sizes are read before any is changed.
+  const targets = all.filter((el) => el.tagName === "LI" || !all.some((o) => o !== el && el.contains(o)))
+    .map((el) => ({ el, now: sizeWithin(root, el) ?? base }));
+  let changed = false;
+  for (const { el, now } of targets) {
+    const next = Math.min(MAX_SIZE, Math.max(MIN_SIZE, now + step));
+    if (next === now) continue;
+    setSize(el, undefined);
+    // No mark at the letterhead's size, unless an element around has another.
+    if ((sizeWithin(root, el) ?? base) !== next) setSize(el, next);
+    changed = true;
+  }
+  return changed;
+}
+
+/** The size of the paragraph the selection starts in, or the first one's;
+ * unset is the letterhead's (base). */
+export function selectionSize(root: HTMLElement, base: number): number {
+  const node = root.ownerDocument.getSelection()?.anchorNode;
+  let el: Element | null | undefined = paragraphsOf(root)[0];
+  if (node && node !== root && root.contains(node)) el = node.nodeType === 1 ? node as Element : node.parentElement;
+  return (el && sizeWithin(root, el)) ?? base;
+}
+
+/** The browser writes the look of moved text (a joined paragraph, a new
+ * list) into spans with a font size of their own: the size is the
+ * paragraph's alone, so what is shown stays what is saved. */
+export function dropInlineSizes(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>("[style]").forEach((el) => {
+    if (PARAGRAPH_TAGS.has(el.tagName) || el.style.fontSize === "") return;
+    el.style.removeProperty("font-size");
+    el.style.removeProperty("line-height");
+  });
+}
+
+/** Runs a command that rebuilds the selected paragraphs (into a list and
+ * back) and gives each its size again. */
+export function keepingSizes(root: HTMLElement, run: () => void): void {
+  const sizes = selectedParagraphs(root).map((el) => sizeWithin(root, el));
+  run();
+  liftLists(root);
+  selectedParagraphs(root).forEach((el, i) => { setSize(el, sizes[Math.min(i, sizes.length - 1)]); });
+  dropInlineSizes(root);
+}
+
+/** A browser makes a list inside the paragraph it came from, and text taken
+ * out of the list stays there too: lists and paragraphs side by side again,
+ * each with the look it had from the paragraph around it. */
+function liftLists(root: HTMLElement): void {
+  const around = Array.from(root.querySelectorAll<HTMLElement>("p, div")).filter((el) =>
+    Array.from(el.children).some((c) => c.tagName === "UL" || c.tagName === "OL"));
+  if (around.length === 0) return;
+  const sel = root.ownerDocument.getSelection();
+  const at = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+  const caret = at && { from: at.startContainer, a: at.startOffset, to: at.endContainer, b: at.endOffset };
+  for (const p of around) {
+    const align = ownAlign(p);
+    const size = sizeWithin(root, p);
+    wrapLoose(p);
+    for (const child of Array.from(p.children)) {
+      const inner = child.tagName === "UL" || child.tagName === "OL" ? Array.from(child.children) : [child];
+      for (const el of inner as HTMLElement[]) {
+        if (align && !ownAlign(el)) el.style.textAlign = align;
+        if (size && !el.hasAttribute("data-size")) setSize(el, size);
+      }
+    }
+    p.replaceWith(...Array.from(p.childNodes));
+  }
+  // Moving nodes drops the selection: back to the same nodes.
+  if (!sel || !caret || !root.contains(caret.from) || !root.contains(caret.to)) return;
+  const range = root.ownerDocument.createRange();
+  range.setStart(caret.from, caret.a);
+  range.setEnd(caret.to, caret.b);
+  sel.removeAllRanges();
+  sel.addRange(range);
 }

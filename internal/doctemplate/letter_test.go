@@ -141,6 +141,7 @@ func TestMarkdownCases(t *testing.T) {
 		Kind   string `json:"kind"`
 		Number int    `json:"number"`
 		Align  string `json:"align"`
+		Size   int    `json:"size"`
 		Spans  []span `json:"spans"`
 	}
 	var file struct {
@@ -164,7 +165,7 @@ func TestMarkdownCases(t *testing.T) {
 			for _, s := range b.Spans {
 				spans = append(spans, Span(s))
 			}
-			want = append(want, Block{Kind: k, Number: b.Number, Align: Align(b.Align), Spans: spans})
+			want = append(want, Block{Kind: k, Number: b.Number, Align: Align(b.Align), Size: b.Size, Spans: spans})
 		}
 		got := ParseMarkdown(c.MD)
 		if len(got) == 0 && len(want) == 0 {
@@ -204,6 +205,58 @@ func TestRenderLetterAlign(t *testing.T) {
 	}
 	if n := strings.Count(doc, "<w:jc "); n != 6 {
 		t.Errorf("%d jc elements, want one per paragraph (6)", n)
+	}
+}
+
+// TestRenderLetterSize: a block's font size (ADR-0156) replaces the
+// letterhead's in its runs and its paragraph mark; the others keep it.
+func TestRenderLetterSize(t *testing.T) {
+	tpl, err := Parse(docx(t, letterPara))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := ParseMarkdown("{align=center size=14} **Başlıq**\n\nmətn\n\n{size=9}\\\n\n- {size=9} bənd")
+	out, err := tpl.RenderLetter(values(map[string]string{}), body, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := entries(t, out)["word/document.xml"]
+	for _, want := range []string{
+		`<w:jc w:val="center"/><w:rPr><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr><w:t xml:space="preserve">Başlıq</w:t>`,
+		`<w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">mətn</w:t>`,
+		`<w:jc w:val="both"/><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:pPr></w:p>`,
+		`<w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">•</w:t>`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("missing %s\nin %s", want, doc)
+		}
+	}
+}
+
+func TestWithSize(t *testing.T) {
+	const sz = `<w:sz w:val="28"/><w:szCs w:val="28"/>`
+	for _, c := range []struct{ in, want string }{
+		{"", sz},
+		{`<w:rFonts w:ascii="Arial"/><w:color w:val="000000"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:bidi="ar-KW"/>`,
+			`<w:rFonts w:ascii="Arial"/><w:color w:val="000000"/>` + sz + `<w:lang w:bidi="ar-KW"/>`},
+		{`<w:b/><w:rPrChange w:id="1"><w:rPr><w:sz w:val="20"/></w:rPr></w:rPrChange>`,
+			`<w:b/>` + sz + `<w:rPrChange w:id="1"><w:rPr><w:sz w:val="20"/></w:rPr></w:rPrChange>`},
+	} {
+		if got := withSize(c.in, 14); got != c.want {
+			t.Errorf("withSize(%s)\n got  %s\n want %s", c.in, got, c.want)
+		}
+	}
+	for _, c := range []struct{ in, want string }{
+		{"", `<w:pPr><w:rPr>` + sz + `</w:rPr></w:pPr>`},
+		{`<w:pPr/>`, `<w:pPr><w:rPr>` + sz + `</w:rPr></w:pPr>`},
+		{`<w:pPr><w:jc w:val="both"/><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:pPr>`,
+			`<w:pPr><w:jc w:val="both"/><w:rPr><w:b/>` + sz + `</w:rPr></w:pPr>`},
+		{`<w:pPr><w:jc w:val="both"/><w:pPrChange w:id="1"><w:pPr/></w:pPrChange></w:pPr>`,
+			`<w:pPr><w:jc w:val="both"/><w:rPr>` + sz + `</w:rPr><w:pPrChange w:id="1"><w:pPr/></w:pPrChange></w:pPr>`},
+	} {
+		if got := withMarkSize(c.in, 14); got != c.want {
+			t.Errorf("withMarkSize(%s)\n got  %s\n want %s", c.in, got, c.want)
+		}
 	}
 }
 

@@ -14,7 +14,8 @@ import (
 // and salutation are typed line by line. A line of a lone backslash is an
 // empty paragraph. A block may begin with an alignment mark (ADR-0137):
 // "{align=center} text", "- {align=right} item"; without one it takes the
-// letterhead's alignment.
+// letterhead's alignment. The mark may set the paragraph's font size too, in
+// points (ADR-0156): "{size=14} text", "{align=center size=14} text".
 
 // BlockKind is the kind of a body paragraph.
 type BlockKind int
@@ -52,6 +53,7 @@ type Block struct {
 	Kind   BlockKind
 	Number int // Numbered: the item's number
 	Align  Align
+	Size   int // font size in points (ADR-0156); 0 is the letterhead's
 	Spans  []Span
 }
 
@@ -61,16 +63,18 @@ var (
 	headingRe  = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
 	ruleRe     = regexp.MustCompile(`^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$`)
 	fenceRe    = regexp.MustCompile("^ {0,3}(?:```|~~~)")
-	alignRe    = regexp.MustCompile(`^ {0,3}\{align=(left|center|right|justify)\}[ \t]*(.*)$`)
+	markRe     = regexp.MustCompile(`^ {0,3}\{(?:align=(left|center|right|justify)(?: size=([89]|[12]\d|3[0-6]))?|size=([89]|[12]\d|3[0-6]))\}[ \t]*(.*)$`)
 )
 
-// cutAlign takes a block's alignment mark off the start of its first line.
-func cutAlign(line string) (Align, string) {
-	m := alignRe.FindStringSubmatch(line)
+// cutMark takes a block's alignment and size mark off the start of its first
+// line.
+func cutMark(line string) (align Align, size int, rest string) {
+	m := markRe.FindStringSubmatch(line)
 	if m == nil {
-		return AlignDefault, line
+		return AlignDefault, 0, line
 	}
-	return Align(m[1]), m[2]
+	size, _ = strconv.Atoi(m[2] + m[3]) // one of them, or neither: 0
+	return Align(m[1]), size, m[4]
 }
 
 // ParseMarkdown turns Markdown into body paragraphs.
@@ -80,6 +84,7 @@ func ParseMarkdown(src string) []Block {
 		kind    BlockKind
 		number  int
 		align   Align
+		size    int
 		heading bool
 		lines   []string
 	}
@@ -97,20 +102,20 @@ func ParseMarkdown(src string) []Block {
 			// blank lines a letter is spaced with (ADR-0115).
 			blocks = append(blocks, raw{kind: Paragraph})
 			open, next = false, 0
-		case alignRe.MatchString(line):
-			// An aligned paragraph: the mark starts a new one; what follows
+		case markRe.MatchString(line):
+			// A marked paragraph: the mark starts a new one; what follows
 			// it is text, never a list item or a heading.
-			align, rest := cutAlign(line)
+			align, size, rest := cutMark(line)
 			if strings.TrimSpace(rest) == `\` {
-				blocks = append(blocks, raw{kind: Paragraph, align: align})
+				blocks = append(blocks, raw{kind: Paragraph, align: align, size: size})
 				open, next = false, 0
 				continue
 			}
-			blocks = append(blocks, raw{kind: Paragraph, align: align, lines: []string{unquote(rest)}})
+			blocks = append(blocks, raw{kind: Paragraph, align: align, size: size, lines: []string{unquote(rest)}})
 			open, next = true, 0
 		case bulletRe.MatchString(line):
-			align, rest := cutAlign(bulletRe.FindStringSubmatch(line)[1])
-			blocks = append(blocks, raw{kind: Bullet, align: align, lines: []string{rest}})
+			align, size, rest := cutMark(bulletRe.FindStringSubmatch(line)[1])
+			blocks = append(blocks, raw{kind: Bullet, align: align, size: size, lines: []string{rest}})
 			open, next = true, 0
 		case numberedRe.MatchString(line):
 			m := numberedRe.FindStringSubmatch(line)
@@ -119,8 +124,8 @@ func ParseMarkdown(src string) []Block {
 				// A list starts at its first number, as Markdown counts it.
 				n, _ = strconv.Atoi(m[1])
 			}
-			align, rest := cutAlign(m[2])
-			blocks = append(blocks, raw{kind: Numbered, number: n, align: align, lines: []string{rest}})
+			align, size, rest := cutMark(m[2])
+			blocks = append(blocks, raw{kind: Numbered, number: n, align: align, size: size, lines: []string{rest}})
 			open, next = true, n+1
 		case headingRe.MatchString(line):
 			blocks = append(blocks, raw{kind: Paragraph, heading: true, lines: []string{headingRe.FindStringSubmatch(line)[1]}})
@@ -141,7 +146,7 @@ func ParseMarkdown(src string) []Block {
 				spans[i].Bold = true
 			}
 		}
-		out = append(out, Block{Kind: b.kind, Number: b.number, Align: b.align, Spans: spans})
+		out = append(out, Block{Kind: b.kind, Number: b.number, Align: b.align, Size: b.size, Spans: spans})
 	}
 	return out
 }

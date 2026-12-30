@@ -226,14 +226,19 @@ func letterTemplateFor(ctx context.Context, q querier, wsID, itemID uuid.UUID) (
 	return &t, nil
 }
 
+// letterName names an exported letter whose letterhead has no output name of
+// its own: who it is about and its register number (ADR-0156).
+const letterName = "{{title}} № {{doc_number}}"
+
 // letterJob is the render job of a letter: its letterhead, its values with
 // {{doc_number}} = the register number, and its text.
 func letterJob(ctx context.Context, q querier, wsID uuid.UUID, t DocumentTemplate, item Item) (RenderJob, error) {
 	ps := t.Placeholders
-	if t.OutputName != "" {
-		if extra, err := doctemplate.ParseText(t.OutputName); err == nil {
-			ps = append(slices.Clone(ps), extra...)
-		}
+	if t.OutputName == "" {
+		t.OutputName = letterName
+	}
+	if extra, err := doctemplate.ParseText(t.OutputName); err == nil {
+		ps = append(slices.Clone(ps), extra...)
 	}
 	values, err := documentValues(ctx, q, wsID, item, ps)
 	if err != nil {
