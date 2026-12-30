@@ -1,6 +1,6 @@
 # ADR-0155: Telefonda qeydin kartı
 
-- Status: Təklif olunur
+- Status: Qəbul edilib
 - Tarix: 2026-12-30
 - Əvəz edir: kartın yalnız **telefon** görünüşünə aid hissələri — [ADR-0035](0035-design-and-theme.md),
   [ADR-0047](0047-ledger-records.md) və [ADR-0050](0050-quick-actions-and-confirmations.md). Planşet və masaüstü dəyişmir

@@ -12,6 +12,7 @@ export const tc = {
   more: (n: number) => `+${String(n)} daha`,
   moreLate: (n: number) => `+${String(n)} geciken`,
   nextPaymentTitle: (amount: string, since: string, debt: string) => `Sonraki ödeme${amount && `: ${amount}`}. ${since} ödemesi hâlâ kapanmadı${debt && ` (kalan ${debt})`}.`,
+  plannedPaymentTitle: (amount: string) => `Beklenen ödeme${amount && `: ${amount}`}.`,
   moreNext: (n: number) => `+${String(n)} sonraki ödeme`,
   dayItems: (day: string, n: number) => `${day}: ${String(n)} görev`,
   noDue: "Bitiş tarihi yok",

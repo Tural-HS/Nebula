@@ -57,3 +57,14 @@ adi qalır, nöqtə isə müştərinin ödənilməmiş ən köhnə ayından neç
 
 Gecikən kartda yalnız sol kənar və yazı rəngli idi, altındakı gecikmə zolaqları isə bütöv rəngli. İstifadəçi qərarı ilə kartın fonu da
 zolaqların rəngini alır (sarı, narıncı, qırmızı). Günü keçmiş növbəti ödəniş kartı da bütöv qırmızıdır. Günü çatmayan kart adi qalır.
+
+## Əlavə (2026-12-30): növbəti 12 ay
+
+"Gələcək aylar göstərilmir" qərarı istifadəçi istəyi ilə ləğv olunur: təqvim bütün ili göstərməlidir.
+
+- Cari aydan sonrakı 12 ayda aylıq dövrün yeni aya keçirəcəyi hər kart ödəniş günündə məbləği ilə görünür: aktiv, silinməmiş, bağlı
+  kartlar isə yalnız dövrün ayarı onları da götürürsə. Passiv kart görünmür.
+- Bu ay ödəyən müştəri gələcək ayda ödənilməmiş görünür: kart dövrün onu sıfırlayacağı şəkildə çəkilir.
+- Kartın üstünə gələndə "Gözlənilən ödəniş" və məbləğ yazılır. Bu yalnız görüntüdür: kart yaranmır, sürüklənmir, cəmlər dəyişmir.
+- Müqavilənin bitmə tarixi saxlanmadığı üçün ödənişlər 12 ayın sonunadək göstərilir. Belə sahə əlavə olunsa, orada dayanmalıdır.
+- Keçmiş aylar dəyişmir: kart yeni aya keçəndə köhnə günündə qalmır, ödəniş tarixçəsi kartdadır.

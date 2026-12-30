@@ -110,43 +110,75 @@ export function monthTitle(m: Month): string {
   return `${tc.months[(mo ?? 1) - 1] ?? ""} ${String(y)}`;
 }
 
-/** An unpaid late item's payment day in a later month. */
+/** How many months after this one the calendar shows expected payments for. */
+export const PLAN_MONTHS = 12;
+
+/** A payment day after the one its item is on. */
 export interface NextDue {
+  /** The item; for a planned day, as the monthly cycle will reset it. */
   item: Item;
   day: string;
+  /** A coming month: nothing is owed for it yet. */
+  planned: boolean;
+}
+
+interface CycleDays {
+  enabled: boolean;
+  due_day_field: string | null;
+  due_start_field?: string | null;
+  paid_field: string | null;
+  clear_fields?: string[];
+  include_closed?: boolean;
 }
 
 /**
- * The payment days that came after the one a late item is still on
- * (ADR-0148). The monthly cycle leaves an unpaid item on its old due date
- * (ADR-0055), so its later days would not show in the calendar at all. One
- * entry per month after the due date, up to today's month, on the day the
- * cycle itself would use: the due-day field, else the start field, clamped
- * to the month.
+ * The payment days after the one each item is on (ADR-0148), on the day the
+ * cycle itself would use: the due-day field, else the start field, clamped to
+ * the month. Up to today's month only for an unpaid late item: the cycle
+ * leaves it on its old date (ADR-0055). In the PLAN_MONTHS after it for every
+ * item the cycle will move: active, not deleted, and not closed unless the
+ * cycle takes closed ones.
  */
 export function nextDues(
-  late: readonly Item[],
-  cycle: { enabled: boolean; due_day_field: string | null; due_start_field?: string | null; paid_field: string | null } | undefined,
+  items: readonly Item[],
+  cycle: CycleDays | undefined,
   first: string,
   last: string,
   today: string,
 ): Map<string, NextDue[]> {
   const out = new Map<string, NextDue[]>();
   if (!cycle?.enabled || !cycle.due_day_field || !cycle.paid_field) return out;
-  for (const item of late) {
-    if (!item.due_date || !item.overdue || item.fields[cycle.paid_field] === true) continue;
+  const now = monthOf(today);
+  const lastPlan = shiftMonth(now, PLAN_MONTHS);
+  const until = monthOf(last) < lastPlan ? monthOf(last) : lastPlan;
+  for (const item of items) {
+    if (!item.due_date) continue;
+    const owes = item.overdue && item.fields[cycle.paid_field] !== true;
+    const goesOn = !item.passive && item.status.category !== "canceled" && (item.status.category !== "done" || cycle.include_closed === true);
+    if (!owes && !goesOn) continue;
     const dates = [cycle.due_day_field, cycle.due_start_field].map((k) => (k ? item.fields[k] : undefined));
     const source = dates.find((v): v is string => typeof v === "string" && DAY.test(v));
     if (!source) continue;
-    for (let m = shiftMonth(monthOf(item.due_date), 1); m <= monthOf(today) && m <= monthOf(last); m = shiftMonth(m, 1)) {
+    const after = shiftMonth(monthOf(item.due_date), 1);
+    for (let m = after > monthOf(first) ? after : monthOf(first); m <= until; m = shiftMonth(m, 1)) {
+      const planned = m > now;
+      if (planned ? !goesOn : !owes) continue;
       const end = monthDays(m).at(-1) ?? m + "-28";
       const wanted = `${m}-${source.slice(8, 10)}`;
       const day = wanted < end ? wanted : end;
       if (day < first || day > last) continue;
+      const next = { item: planned ? resetByCycle(item, owes, cycle.paid_field, cycle.clear_fields) : item, day, planned };
       const list = out.get(day);
-      if (list) list.push({ item, day });
-      else out.set(day, [{ item, day }]);
+      if (list) list.push(next);
+      else out.set(day, [next]);
     }
   }
   return out;
+}
+
+/** A paid item is open and unpaid again in a coming month, and late only if it still owes an earlier one. */
+function resetByCycle(item: Item, owes: boolean, paid: string, clear: readonly string[] = []): Item {
+  const cleared = new Set([paid, ...clear]);
+  const fields = Object.fromEntries(Object.entries(item.fields).filter(([k]) => !cleared.has(k)));
+  return { ...item, overdue: owes, fields, status: item.status.category === "done" ? { ...item.status, name: "", category: "todo" } : item.status };
 }
