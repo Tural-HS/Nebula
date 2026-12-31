@@ -61,12 +61,18 @@ type Cycle struct {
 	// DueStartField (ADR-0060) is a date field (e.g. the loan date): the
 	// first due date falls in the month after it, and its day is used when
 	// the item's DueDayField is empty.
-	DueStartField *string    `json:"due_start_field"`
-	PaidField     *string    `json:"paid_field"`
-	NextRun       *string    `json:"next_run"`    // YYYY-MM-DD of the next scheduled close
-	NextPeriod    *string    `json:"next_period"` // YYYY-MM it will close
-	LastError     *string    `json:"last_error"`  // why the last scheduled close failed
-	UpdatedAt     *time.Time `json:"updated_at"`  // nil: never configured
+	DueStartField *string `json:"due_start_field"`
+	PaidField     *string `json:"paid_field"`
+	// EndProjectID (ADR-0157) is the project whose closed items end a
+	// customer's payments (the lease register), EndMatch the field both
+	// items share. Ended lists this project's items whose lease is closed.
+	EndProjectID *uuid.UUID  `json:"end_project_id"`
+	EndMatch     *string     `json:"end_match"`
+	Ended        []EndedItem `json:"ended"`
+	NextRun      *string     `json:"next_run"`    // YYYY-MM-DD of the next scheduled close
+	NextPeriod   *string     `json:"next_period"` // YYYY-MM it will close
+	LastError    *string     `json:"last_error"`  // why the last scheduled close failed
+	UpdatedAt    *time.Time  `json:"updated_at"`  // nil: never configured
 }
 
 // CycleInput replaces the configuration.
@@ -80,6 +86,8 @@ type CycleInput struct {
 	DueDayField   *string       `json:"due_day_field"`
 	DueStartField *string       `json:"due_start_field"`
 	PaidField     *string       `json:"paid_field"`
+	EndProjectID  *uuid.UUID    `json:"end_project_id"`
+	EndMatch      *string       `json:"end_match"`
 }
 
 // PeriodClose is one closed month.
@@ -145,15 +153,15 @@ func strPtr(s string) *string { return &s }
 
 // GetCycle returns the project's configuration (disabled when never set).
 func (s *Store) GetCycle(ctx context.Context, wsID, projectID uuid.UUID) (Cycle, error) {
-	c := Cycle{DayOfMonth: 1, ClearFields: []string{}, Refill: []CycleRefill{}}
+	c := Cycle{DayOfMonth: 1, ClearFields: []string{}, Refill: []CycleRefill{}, Ended: []EndedItem{}}
 	var refill []byte
 	var next *time.Time
 	var updated time.Time
 	err := s.pool.QueryRow(ctx, `SELECT is_enabled, day_of_month, clear_fields, refill, include_closed, reset_status_id,
-			due_day_field, due_start_field, paid_field, next_run, last_error, updated_at
+			due_day_field, due_start_field, paid_field, end_project_id, end_match, next_run, last_error, updated_at
 		FROM period_cycles WHERE workspace_id = $1 AND project_id = $2`, wsID, projectID).
 		Scan(&c.Enabled, &c.DayOfMonth, &c.ClearFields, &refill, &c.IncludeClosed, &c.ResetStatusID,
-			&c.DueDayField, &c.DueStartField, &c.PaidField, &next, &c.LastError, &updated)
+			&c.DueDayField, &c.DueStartField, &c.PaidField, &c.EndProjectID, &c.EndMatch, &next, &c.LastError, &updated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, nil
 	}
@@ -168,6 +176,9 @@ func (s *Store) GetCycle(ctx context.Context, wsID, projectID uuid.UUID) (Cycle,
 		c.NextPeriod = strPtr(closedPeriodFor(*next).Format(periodLayout))
 	}
 	c.UpdatedAt = &updated
+	if c.Ended, err = endedItems(ctx, s.pool, wsID, projectID); err != nil {
+		return Cycle{}, err
+	}
 	return c, nil
 }
 
@@ -256,7 +267,10 @@ func validateCycle(ctx context.Context, q querier, wsID uuid.UUID, in *CycleInpu
 		}
 		touched[r.Target] = true
 	}
-	return validateDueFields(ctx, q, wsID, in, touched)
+	if err := validateDueFields(ctx, q, wsID, in, touched); err != nil {
+		return err
+	}
+	return validateCycleEnd(ctx, q, wsID, in)
 }
 
 // validateDueFields checks the due-date settings (ADR-0055): an active date
@@ -342,22 +356,25 @@ func (s *Store) SaveCycle(ctx context.Context, wsID, projectID, actorID uuid.UUI
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO period_cycles (project_id, workspace_id, is_enabled, day_of_month,
-				clear_fields, refill, include_closed, reset_status_id, due_day_field, paid_field, next_run, updated_by, due_start_field)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+				clear_fields, refill, include_closed, reset_status_id, due_day_field, paid_field, next_run, updated_by, due_start_field,
+				end_project_id, end_match)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 			ON CONFLICT (project_id) DO UPDATE SET is_enabled = EXCLUDED.is_enabled, day_of_month = EXCLUDED.day_of_month,
 				clear_fields = EXCLUDED.clear_fields, refill = EXCLUDED.refill, include_closed = EXCLUDED.include_closed,
 				reset_status_id = EXCLUDED.reset_status_id, due_day_field = EXCLUDED.due_day_field,
 				due_start_field = EXCLUDED.due_start_field,
+				end_project_id = EXCLUDED.end_project_id, end_match = EXCLUDED.end_match,
 				paid_field = EXCLUDED.paid_field, next_run = EXCLUDED.next_run,
 				updated_by = EXCLUDED.updated_by, last_error = NULL`,
 			projectID, wsID, in.Enabled, in.DayOfMonth, in.ClearFields, refill, in.IncludeClosed, in.ResetStatusID,
-			in.DueDayField, in.PaidField, next, nullUUID(actorID), in.DueStartField); err != nil {
+			in.DueDayField, in.PaidField, next, nullUUID(actorID), in.DueStartField, in.EndProjectID, in.EndMatch); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, wsID, actorID, "project", projectID, "cycle.updated", map[string]any{
 			"enabled": in.Enabled, "day_of_month": in.DayOfMonth, "clear_fields": in.ClearFields, "refill": in.Refill,
 			"include_closed": in.IncludeClosed, "reset_status_id": in.ResetStatusID,
 			"due_day_field": in.DueDayField, "due_start_field": in.DueStartField, "paid_field": in.PaidField,
+			"end_project_id": in.EndProjectID, "end_match": in.EndMatch,
 		})
 	})
 	if err != nil {
@@ -467,7 +484,8 @@ func scanCycleItems(rows pgx.Rows) ([]cycleItem, error) {
 
 func (c Cycle) input() CycleInput {
 	return CycleInput{Enabled: c.Enabled, DayOfMonth: c.DayOfMonth, ClearFields: c.ClearFields, Refill: c.Refill,
-		IncludeClosed: c.IncludeClosed, ResetStatusID: c.ResetStatusID, DueDayField: c.DueDayField, DueStartField: c.DueStartField, PaidField: c.PaidField}
+		IncludeClosed: c.IncludeClosed, ResetStatusID: c.ResetStatusID, DueDayField: c.DueDayField, DueStartField: c.DueStartField, PaidField: c.PaidField,
+		EndProjectID: c.EndProjectID, EndMatch: c.EndMatch}
 }
 
 // parsePeriod reads an explicit YYYY-MM for a manual close: last month or
@@ -528,11 +546,15 @@ func (s *Store) PreviewCycle(ctx context.Context, wsID, projectID uuid.UUID, per
 	if err != nil {
 		return CyclePreview{}, err
 	}
+	ended, err := endedDates(ctx, s.pool, wsID, projectID)
+	if err != nil {
+		return CyclePreview{}, err
+	}
 	in := c.input()
 	month := p.AddDate(0, 1, 0)
 	for _, it := range items {
 		out.Items++
-		if !in.inScope(it) {
+		if _, over := ended[it.number]; over || !in.inScope(it) {
 			continue
 		}
 		out.Open++
@@ -609,10 +631,16 @@ func closePeriodTx(ctx context.Context, tx pgx.Tx, wsID, projectID, actorID uuid
 		return PeriodClose{}, err
 	}
 	out.ItemCount = int(snap.RowsAffected())
+	// A customer whose lease is closed gets no new month (ADR-0157): the
+	// daily step makes the item passive once this snapshot is saved.
+	ended, err := endedDates(ctx, tx, wsID, projectID)
+	if err != nil {
+		return PeriodClose{}, err
+	}
 	extra := map[string]any{"cycle": map[string]any{"close_id": out.ID, "period": out.Period}}
 	month := period.AddDate(0, 1, 0)
 	for _, it := range items {
-		if !c.inScope(it) {
+		if _, over := ended[it.number]; over || !c.inScope(it) {
 			continue
 		}
 		if c.carries(it, today) {

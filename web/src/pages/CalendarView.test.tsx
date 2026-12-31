@@ -79,10 +79,33 @@ describe("CalendarView", () => {
     const title = card.closest("button")?.title ?? "";
     expect(title).toMatch(/1.?315/);
     expect(title).toContain("665");
-    // The overdue strips carry the amount too (the agenda has none).
-    if (!compact) expect(screen.getAllByTestId("calendar-late").every((s) => /1.?315/.test(s.textContent))).toBe(true);
+    // The overdue strips carry what is owed so far (the agenda has none).
+    if (!compact) expect(screen.getAllByTestId("calendar-late").every((s) => /(^|\D)665$/.test(s.textContent))).toBe(true);
     fireEvent.click(card);
     expect(onOpen).toHaveBeenCalledWith(1);
+  });
+
+  it("adds up two unpaid months and explains them on hover (ADR-0157)", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today="2031-12-26" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const card = await screen.findByTestId("calendar-next");
+    // 665 left of November and all of December's 1315, on the card and the strips alike.
+    for (const el of [card, ...screen.getAllByTestId("calendar-late")]) expect(el.textContent).toMatch(/1.?980 · 2/);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    const button = card.closest("button");
+    if (!button?.parentElement) throw new Error("no card button");
+    expect(button.title).toBe(""); // one note, not two
+    expect(button.getAttribute("aria-label")).toMatch(/1.?980/);
+    fireEvent.pointerEnter(button.parentElement);
+    const note = screen.getByRole("tooltip");
+    expect(note.textContent).toMatch(/665/);
+    expect(note.textContent).toMatch(/1.?315/);
+    expect(note.textContent).toMatch(/1.?980/);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it.each([["2031-12-25", null], ["2031-12-26", "true"]])("turns red only once the day has passed unpaid (today: %s)", async (today, overdue) => {

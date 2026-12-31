@@ -34,6 +34,9 @@ import { tickedTitle } from "../lib/cardChips";
 import { BandChip } from "../components/BandChip";
 import { bandOf } from "../lib/bands";
 import { groupIds, pickedGroups, statusGroups } from "../lib/statusNames";
+import { DebtHint } from "../components/DebtHint";
+import { tdb } from "../i18n-debt";
+import { debtOf, type DebtFields } from "../lib/debt";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
@@ -172,7 +175,7 @@ function groupCell(start: boolean, tint: boolean): string {
 /** A row's checkbox takes clicks around it too: a near miss must not open the card. */
 const PICK = "-m-1.5 flex shrink-0 cursor-pointer p-1.5";
 
-export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer, onReorder }: {
+export function ItemTable({ items, columns: chosen, fields, members, sums, count, hasMore, loadingMore, loadMore, onOpen, selection, inline, filters, onFilter, statuses, statusFilter, onStatusFilter, lateFields, debts, renewals, overlay, alias, sort, onSort, density = "normal", widthScope, footer, onReorder }: {
   items: Item[];
   columns: string[];
   fields: ReadonlyMap<string, FieldDefinition>;
@@ -199,6 +202,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   onStatusFilter?: ((ids: string[]) => void) | undefined;
   /** Field keys whose cells, like the title, take an overdue item's band colour (ADR-0061). */
   lateFields?: ReadonlySet<string> | undefined;
+  /** Adds up a late customer's unpaid months in the balance column (ADR-0157). */
+  debts?: { fields: DebtFields; today: string } | null | undefined;
   /** Reminder date fields with a renewal status (ADR-0072), by date field key. */
   renewals?: ReadonlyMap<string, RenewalWatch> | undefined;
   /** Shown after the last row once all rows are loaded: the add row. */
@@ -376,6 +381,18 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         </span>
       ) : (
         <span className="sr-only">{t.no}</span>
+      );
+    }
+    const debt = debts && def?.key === debts.fields.remaining ? debtOf(it, debts.fields, debts.today) : null;
+    if (debt) {
+      // The whole debt, not only the first unpaid month's; editing still
+      // changes that month's balance, which the note lists.
+      const money = (n: number) => withUnit(amountText(n, def), def);
+      return (
+        <DebtHint debt={debt} money={money} data-testid="cell-debt" className="flex min-w-0 flex-1 items-center justify-end gap-1 text-right tabular-nums">
+          {debt.months.length > 1 && <span className="shrink-0 rounded bg-zinc-950/10 px-1 text-2xs font-medium dark:bg-white/15">{tdb.months(debt.months.length)}</span>}
+          <span className="truncate">{money(debt.total)}</span>
+        </DebtHint>
       );
     }
     const text = formatFieldValue(def, raw, members);

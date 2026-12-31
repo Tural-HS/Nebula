@@ -68,3 +68,8 @@ zolaqların rəngini alır (sarı, narıncı, qırmızı). Günü keçmiş növb
 - Kartın üstünə gələndə "Gözlənilən ödəniş" və məbləğ yazılır. Bu yalnız görüntüdür: kart yaranmır, sürüklənmir, cəmlər dəyişmir.
 - Müqavilənin bitmə tarixi saxlanmadığı üçün ödənişlər 12 ayın sonunadək göstərilir. Belə sahə əlavə olunsa, orada dayanmalıdır.
 - Keçmiş aylar dəyişmir: kart yeni aya keçəndə köhnə günündə qalmır, ödəniş tarixçəsi kartdadır.
+
+## Əlavə (2026-12-31, ADR-0157)
+
+Gecikən kart və zolaqlarda aylıq ödəniş əvəzinə bu günə yığılan borc göstərilir. Müqaviləsi bağlanmış müştərinin bağlanma günündən
+sonrakı ödənişləri təqvimdə görünmür.

@@ -122,14 +122,34 @@ export interface NextDue {
   planned: boolean;
 }
 
-interface CycleDays {
+export interface CycleDays {
   enabled: boolean;
   due_day_field: string | null;
   due_start_field?: string | null;
   paid_field: string | null;
   clear_fields?: string[];
   include_closed?: boolean;
+  ended?: readonly { number: number; on: string }[];
 }
+
+/**
+ * The day an item is paid on, by month: the due-day field, else the start
+ * field, clamped to the month's length. Null without a usable date.
+ */
+export function payDayIn(item: Pick<Item, "fields">, cycle: Pick<CycleDays, "due_day_field" | "due_start_field">): ((m: Month) => string) | null {
+  const dates = [cycle.due_day_field, cycle.due_start_field].map((k) => (k ? item.fields[k] : undefined));
+  const source = dates.find((v): v is string => typeof v === "string" && DAY.test(v));
+  if (!source) return null;
+  return (m) => {
+    const end = monthDays(m).at(-1) ?? m + "-28";
+    const wanted = `${m}-${source.slice(8, 10)}`;
+    return wanted < end ? wanted : end;
+  };
+}
+
+/** The day an item's lease closed (ADR-0157); null while it is open. */
+export const endedOn = (item: Pick<Item, "number">, cycle: Pick<CycleDays, "ended">): string | null =>
+  cycle.ended?.find((e) => e.number === item.number)?.on ?? null;
 
 /**
  * The payment days after the one each item is on (ADR-0148), on the day the
@@ -137,7 +157,7 @@ interface CycleDays {
  * the month. Up to today's month only for an unpaid late item: the cycle
  * leaves it on its old date (ADR-0055). In the PLAN_MONTHS after it for every
  * item the cycle will move: active, not deleted, and not closed unless the
- * cycle takes closed ones.
+ * cycle takes closed ones. Nothing after the day the item's lease closed.
  */
 export function nextDues(
   items: readonly Item[],
@@ -156,17 +176,15 @@ export function nextDues(
     const owes = item.overdue && item.fields[cycle.paid_field] !== true;
     const goesOn = !item.passive && item.status.category !== "canceled" && (item.status.category !== "done" || cycle.include_closed === true);
     if (!owes && !goesOn) continue;
-    const dates = [cycle.due_day_field, cycle.due_start_field].map((k) => (k ? item.fields[k] : undefined));
-    const source = dates.find((v): v is string => typeof v === "string" && DAY.test(v));
-    if (!source) continue;
+    const payDay = payDayIn(item, cycle);
+    if (!payDay) continue;
+    const ended = endedOn(item, cycle);
     const after = shiftMonth(monthOf(item.due_date), 1);
     for (let m = after > monthOf(first) ? after : monthOf(first); m <= until; m = shiftMonth(m, 1)) {
       const planned = m > now;
       if (planned ? !goesOn : !owes) continue;
-      const end = monthDays(m).at(-1) ?? m + "-28";
-      const wanted = `${m}-${source.slice(8, 10)}`;
-      const day = wanted < end ? wanted : end;
-      if (day < first || day > last) continue;
+      const day = payDay(m);
+      if (day < first || day > last || (ended !== null && day > ended)) continue;
       const next = { item: planned ? resetByCycle(item, owes, cycle.paid_field, cycle.clear_fields) : item, day, planned };
       const list = out.get(day);
       if (list) list.push(next);

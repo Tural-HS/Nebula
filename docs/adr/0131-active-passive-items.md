@@ -43,3 +43,7 @@ passiv etmək olsun; passivlər əsas cədvəldə görünməsin, arxivə keçsin
 - Avtomatika şərtində "passivdir" sahəsi yoxdur; ehtiyac olsa ayrıca qərar.
 - Miqrasiya `00087` yalnız sütun əlavə edir (metadata, millisaniyəlik kilid); indeks yoxdur — layihə üzrə süzgəc min
   sətirlik cədvəldə ucuzdur. Geri qaytarma: `-- +goose Down` sütunu silir (passiv vəziyyətlər itir, audit qalır).
+
+## Əlavə (2026-12-31, ADR-0157)
+
+Aylıq dövrdə müqavilə layihəsi seçilibsə, müqaviləsi bağlanmış müştərinin kartını gündəlik addım özü passiv edir.

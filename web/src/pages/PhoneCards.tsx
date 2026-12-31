@@ -13,6 +13,8 @@ import { Icon } from "../components/icons";
 import { PercentBar } from "../components/PhoneItemCard";
 import { PickMark } from "../components/PickMark";
 import { tc } from "../i18n-calendar";
+import { tdb } from "../i18n-debt";
+import { debtOf, type DebtFields } from "../lib/debt";
 import { cn } from "../lib/cn";
 import { useLongPress, type HoldHandlers } from "../lib/useLongPress";
 import type { InlineEdit } from "../lib/inline";
@@ -60,6 +62,8 @@ export interface PhoneCardsProps {
   report: ReportConfig | null;
   /** The cycle's paid checkbox; null when the project has none. */
   paidField: string | null;
+  /** Adds up a late customer's unpaid months (ADR-0157). */
+  debts?: { fields: DebtFields; today: string } | null | undefined;
   /** The list is this month's (the due filter), so its total is the month's. */
   monthList: boolean;
   /** Items matching the filters (all pages). */
@@ -75,7 +79,7 @@ export interface PhoneCardsProps {
   selection?: TableSelection | undefined;
 }
 
-export function PhoneCards({ selection, items, columns, cardFields, fields, members, report, paidField, monthList, count, today, hasMore, loadingMore, loadMore, onOpen, inline }: PhoneCardsProps) {
+export function PhoneCards({ selection, items, columns, cardFields, fields, members, report, paidField, debts, monthList, count, today, hasMore, loadingMore, loadMore, onOpen, inline }: PhoneCardsProps) {
   const [confirming, setConfirming] = useState<PayCard | null>(null);
   const [saving, setSaving] = useState(false);
   const [hint, setHint] = useState(() => !hintSeen());
@@ -177,6 +181,7 @@ export function PhoneCards({ selection, items, columns, cardFields, fields, memb
 
   const payCard = (c: PayCard) => {
     const { item, pay: p, days, level } = c;
+    const debt = debts ? debtOf(item, debts.fields, debts.today) : null;
     const when = p.paid ? tm.list.isPaid
       : days === null ? tm.list.noDate
         : days > 0 ? tm.list.daysLate(days) : days === 0 ? tm.list.today : tm.list.daysLeft(-days);
@@ -198,6 +203,12 @@ export function PhoneCards({ selection, items, columns, cardFields, fields, memb
             <span className="opacity-80">{tm.list.paidOf(money(p.plan - p.remaining), money(p.plan))}</span>
             {p.remaining > 0 && <span className="font-semibold">{tm.list.balance(money(p.remaining))}</span>}
           </span>
+          {debt && debt.months.length > 1 && (
+            <span data-testid="card-debt" className="mt-1 flex flex-wrap justify-between gap-x-3 border-t border-current/20 pt-1 text-xs font-semibold tabular-nums">
+              <span>{tdb.title(debt.months.length)}</span>
+              <span>{tdb.total}: {money(debt.total)}</span>
+            </span>
+          )}
           {cardFields.length > 0 && <span className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">{facts(item, cardColumns(item, cardFields, columns, fields))}</span>}
         </CardButton>
       </Slide>
