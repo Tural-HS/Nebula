@@ -28,6 +28,9 @@ export interface CycleInput {
   paid_field: string | null;
   /** Date field (e.g. the loan date): nothing falls due in or before its month; its day is used when the due-day field is empty (ADR-0060). Needs due_day_field. */
   due_start_field?: string | null;
+  /** The project of the leases and the field both items share (ADR-0157): payments end with the lease. */
+  end_project_id?: string | null;
+  end_match?: string | null;
 }
 
 export interface Cycle extends CycleInput {
@@ -35,6 +38,13 @@ export interface Cycle extends CycleInput {
   next_period: string | null;
   last_error: string | null;
   updated_at: string | null;
+  /** Items whose lease is closed, and the day it closed. */
+  ended?: EndedItem[];
+}
+
+export interface EndedItem {
+  number: number;
+  on: string; // YYYY-MM-DD
 }
 
 export interface CycleItemError {

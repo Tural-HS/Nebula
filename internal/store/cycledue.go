@@ -157,6 +157,7 @@ const dueCandidates = `i.deleted_at IS NULL AND i.passive_at IS NULL
 // projects whose cycle manages due dates and that have work to do: fills
 // missing due dates (this month, on the day of the item's date field) and
 // rolls paid late items (the cycle's reset plus this month's due date).
+// It also retires the items whose lease is closed (ADR-0157).
 // Returns the number of items changed. It is idempotent: a changed item is
 // no longer a candidate, so every tick may run it; a failing project does
 // not stop the others.
@@ -165,8 +166,8 @@ func (s *Store) EmitCycleDueDates(ctx context.Context, now time.Time) (int, erro
 		JOIN workspaces w ON w.id = c.workspace_id AND w.archived_at IS NULL AND w.deletion_requested_at IS NULL
 		JOIN projects p ON p.id = c.project_id AND p.archived_at IS NULL AND p.deletion_requested_at IS NULL
 		WHERE c.is_enabled AND c.due_day_field IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM items i JOIN statuses s ON s.id = i.status_id
-			WHERE i.workspace_id = c.workspace_id AND i.project_id = c.project_id AND `+dueCandidates+`)
+		  AND (c.end_project_id IS NOT NULL OR EXISTS (SELECT 1 FROM items i JOIN statuses s ON s.id = i.status_id
+			WHERE i.workspace_id = c.workspace_id AND i.project_id = c.project_id AND `+dueCandidates+`))
 		ORDER BY c.project_id LIMIT $2`, now, cycleBatch)
 	if err != nil {
 		return 0, err
@@ -195,6 +196,7 @@ func (s *Store) runCycleDueDates(ctx context.Context, projectID uuid.UUID, now t
 	ctx = withSystem(ctx)
 	n := 0
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		n = 0
 		var wsID uuid.UUID
 		var c CycleInput
 		var refill []byte
@@ -224,6 +226,14 @@ func (s *Store) runCycleDueDates(ctx context.Context, projectID uuid.UUID, now t
 		} else if err != nil {
 			return err
 		}
+		// First, so a customer whose lease is closed is not rolled into a new month.
+		if n, err = retireEnded(ctx, tx, wsID, projectID, today, limit); err != nil {
+			return err
+		}
+		ended, err := endedDates(ctx, tx, wsID, projectID)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT `+cycleItemCols+`
 			FROM items i JOIN statuses s ON s.id = i.status_id
 			JOIN period_cycles c ON c.project_id = i.project_id
@@ -239,6 +249,9 @@ func (s *Store) runCycleDueDates(ctx context.Context, projectID uuid.UUID, now t
 		}
 		month := periodStart(today)
 		for _, it := range items {
+			if _, over := ended[it.number]; over {
+				continue
+			}
 			var u UpdateItemParams
 			var in checkedUpdate
 			var extra map[string]any

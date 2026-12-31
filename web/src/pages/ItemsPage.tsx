@@ -234,7 +234,7 @@ export function ItemsPage() {
   }, [overlayMode, periodsConfig, periodTable.data, periodRules.data]);
   // Phones show the list as cards unless this browser chose the table (ADR-0153).
   const cards = usePhoneList() === "cards" && compact;
-  const cycle = useCycle(ws, project, ((cards && view === "table") || (compact && openItem !== null)) && Boolean(rules.data?.report));
+  const cycle = useCycle(ws, project, canEdit && Boolean(rules.data?.report));
   const lateFields = useMemo(() => new Set(rules.data?.late_fields ?? []), [rules.data]);
   // Reminder dates with a renewal status colour by their own date (ADR-0072).
   const renewals = useMemo(() => new Map((rules.data?.reminders ?? []).flatMap((r) =>
@@ -347,6 +347,8 @@ export function ItemsPage() {
     : undefined;
   const assignable = useAssignable(ws, project);
   const today = todayIn(workspace.data?.timezone);
+  const debts = useMemo(() => (rules.data?.report && cycle.data
+    ? { fields: { plan: rules.data.report.plan_field, remaining: rules.data.report.remaining_field, cycle: cycle.data }, today } : null), [rules.data, cycle.data, today]);
   // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
   // Any other project's archive lists soft-deleted items (ADR-0132), admins only.
@@ -928,6 +930,7 @@ export function ItemsPage() {
                     members={memberById}
                     report={rules.data?.report ?? null}
                     paidField={cycle.data?.paid_field ?? null}
+                    debts={debts}
                     monthList={state.due === "month"}
                     count={totals.data?.count}
                     today={today}
@@ -969,6 +972,7 @@ export function ItemsPage() {
                     applyState({ fields: value ? { ...rest, [key]: value } : rest });
                   }}
                   lateFields={lateFields}
+                  debts={debts}
                   renewals={renewals}
                   overlay={yearOverlay && ((it, col) => {
                     const { year: y, col: base } = parseYearColumn(col);

@@ -13,10 +13,13 @@ import { itemsQueryString, keys, useItems, useProjectRules, type ItemFilters, ty
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { ChoiceChip } from "../components/ChoiceChip";
+import { DebtHint } from "../components/DebtHint";
 import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
+import { tdb } from "../i18n-debt";
 import { tw } from "../i18n-workdays";
+import { debtOf, debtText, type Debt, type DebtFields } from "../lib/debt";
 import { itemLateLevel, LATE_CHIP, LATE_DOT, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
 import { byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, type Month, type NextDue } from "../lib/calendar";
 import { flattenPages } from "../lib/board";
@@ -67,9 +70,22 @@ function dueAmount(item: Item, by: { plan: string; paid: string } | null): strin
   return amountOf(item, by.plan);
 }
 
-/** The unpaid amount on an overdue strip. */
+/** How to add up a late customer's unpaid months (ADR-0157); null: no debts. */
+const DebtRule = createContext<{ fields: DebtFields; today: string } | null>(null);
+
+const useDebt = (item: Item): Debt | null => {
+  const rule = use(DebtRule);
+  return rule ? debtOf(item, rule.fields, rule.today) : null;
+};
+
+/** The whole debt and, past the first month, how many months it is for. */
+const debtAmount = (d: Debt) => formatDecimal(d.total) + (d.months.length > 1 ? ` · ${tdb.months(d.months.length)}` : "");
+
+/** The debt on an overdue strip; without the rule, the month's amount. */
 function LateAmount({ item }: { item: Item }) {
-  const amount = dueAmount(item, use(CardAmount));
+  const by = use(CardAmount);
+  const debt = useDebt(item);
+  const amount = debt ? debtAmount(debt) : dueAmount(item, by);
   return amount ? <span data-testid="calendar-late-amount" className="shrink-0 tabular-nums">{amount}</span> : null;
 }
 
@@ -164,6 +180,8 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const plan = report?.plan_field;
   const paid = cycle.data?.paid_field;
   const amountBy = useMemo(() => (plan && paid ? { plan, paid } : null), [plan, paid]);
+  const debtRule = useMemo(() => (showNext && cycle.data && report
+    ? { fields: { plan: report.plan_field, remaining: report.remaining_field, cycle: cycle.data }, today } : null), [showNext, cycle.data, report, today]);
   const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate || showNext);
   // Coming months hold the expected payments of every customer, so they need
   // the items of the months before too.
@@ -272,7 +290,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   if (compact) {
     const days = monthDays(month).filter((d) => dated.has(d) || next.has(d));
     return (
-      <CardFields value={cardFields}><CardAmount value={amountBy}>
+      <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}>
       <div className="flex h-full flex-col">
         {header}
         <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
@@ -316,7 +334,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
           )}
         </div>
       </div>
-      </CardAmount></CardFields>
+      </DebtRule></CardAmount></CardFields>
     );
   }
 
@@ -324,7 +342,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const dayNext = dayOpen ? (next.get(dayOpen) ?? []) : [];
   const dayLate = dayOpen ? (late.get(dayOpen) ?? []) : [];
   return (
-    <CardFields value={cardFields}><CardAmount value={amountBy}>
+    <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}>
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragCancel={() => { setDrag(null); }} onDragEnd={onDragEnd}>
       <div className="flex h-full flex-col">
         {header}
@@ -414,7 +432,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
         </ul>
       </Dialog>
     </DndContext>
-    </CardAmount></CardFields>
+    </DebtRule></CardAmount></CardFields>
   );
 }
 
@@ -450,18 +468,23 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
   const owed = item.overdue && item.due_date;
   const amount = amountOf(item, report?.plan_field);
   const about = owed ? tc.nextPaymentTitle(amount, formatDate(owed), amountOf(item, report?.remaining_field)) : tc.plannedPaymentTitle(amount);
-  const title = `${item.key} ${item.title}. ${about}`;
+  // Once the day has passed, the whole debt is what counts.
+  const owes = useDebt(item);
+  const debt = missed ? owes : null;
+  const title = `${item.key} ${item.title}. ${debt ? debtText(debt, formatDecimal) : about}`;
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
   return (
+    <DebtHint debt={debt} money={formatDecimal} className="block min-w-0">
     <button
       type="button"
-      title={title}
+      title={debt ? undefined : title}
       aria-label={[title, ...(next.planned ? [] : [item.status.name]), ...(missed ? [t.overdue] : []), ...chips].join(", ")}
       onClick={() => { onOpen(item.number); }}
       className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
     >
       <CardBody data-testid="calendar-next" item={{ ...item, overdue: missed }} level={missed ? 3 : 0} dot={missed ? 3 : itemLateLevel(item, today)} members={members} compact={compact} className={className} />
     </button>
+    </DebtHint>
   );
 }
 
@@ -526,28 +549,35 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
       {nextShown.more > 0 && (
         <MoreButton tone="neutral" onClick={onMore}>{tc.moreNext(nextShown.more)}</MoreButton>
       )}
-      {lateShown.shown.map((l) => (
-        <button
-          key={"late:" + l.item.id}
-          type="button"
-          data-testid="calendar-late"
-          data-late={l.level}
-          title={`${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
-          onClick={() => { onOpen(l.item.number); }}
-          className={cn("flex min-w-0 flex-col rounded px-1 py-0.5 text-left text-2xs", LATE_CHIP[l.level])}
-        >
-          <span className="flex w-full min-w-0 items-center gap-1">
-            <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
-            <span className="shrink-0 tabular-nums">{l.days}</span>
-            <span className="sr-only">{t.lateBy(l.days)}</span>
-          </span>
-          <LateAmount item={l.item} />
-        </button>
-      ))}
+      {lateShown.shown.map((l) => <LateStrip key={"late:" + l.item.id} late={l} onOpen={onOpen} />)}
       {lateShown.more > 0 && (
         <MoreButton tone="late" onClick={onMore}>{tc.moreLate(lateShown.more)}</MoreButton>
       )}
     </div>
+  );
+}
+
+/** One day an unpaid customer has been late. */
+function LateStrip({ late: l, onOpen }: { late: LateDay<Item>; onOpen: (n: number) => void }) {
+  const debt = useDebt(l.item);
+  return (
+    <DebtHint debt={debt} money={formatDecimal} className="block min-w-0">
+      <button
+        type="button"
+        data-testid="calendar-late"
+        data-late={l.level}
+        title={debt ? undefined : `${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
+        onClick={() => { onOpen(l.item.number); }}
+        className={cn("flex w-full min-w-0 flex-col rounded px-1 py-0.5 text-left text-2xs", LATE_CHIP[l.level])}
+      >
+        <span className="flex w-full min-w-0 items-center gap-1">
+          <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
+          <span className="shrink-0 tabular-nums">{l.days}</span>
+          <span className="sr-only">{t.lateBy(l.days)}</span>
+        </span>
+        <LateAmount item={l.item} />
+      </button>
+    </DebtHint>
   );
 }
 
@@ -579,8 +609,11 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id, data: { item }, disabled: !canEdit });
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
-  const amount = dueAmount(item, use(CardAmount));
+  const plan = dueAmount(item, use(CardAmount));
+  const debt = useDebt(item);
+  const amount = debt ? debtText(debt, formatDecimal) : plan;
   return (
+    <DebtHint debt={isDragging ? null : debt} money={formatDecimal} className="block min-w-0">
     <CardBody
       ref={setNodeRef}
       {...listeners}
@@ -598,6 +631,7 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
       }}
       className={cn("cursor-pointer", isDragging && "opacity-40", canEdit && "select-none [-webkit-touch-callout:none]")}
     />
+    </DebtHint>
   );
 }
 
@@ -610,7 +644,9 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
 } & HTMLAttributes<HTMLDivElement>) {
   const defs = use(CardFields);
   const chips = cardChips(item, defs);
-  const amount = dueAmount(item, use(CardAmount));
+  const plan = dueAmount(item, use(CardAmount));
+  const debt = useDebt(item);
+  const amount = debt ? debtAmount(debt) : plan;
   const shownChips = compact ? chips.slice(0, CELL_CHIPS) : chips;
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
   const level = fixedLevel ?? (item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0);

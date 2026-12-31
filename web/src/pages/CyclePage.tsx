@@ -105,6 +105,9 @@ function Settings({ ws, project, cycle, fields }: { ws: string; project: string;
   const [dueField, setDueField] = useState(cycle.due_day_field ?? "");
   const [paidField, setPaidField] = useState(cycle.paid_field ?? "");
   const [startField, setStartField] = useState(cycle.due_start_field ?? "");
+  const [endProject, setEndProject] = useState(cycle.end_project_id ?? "");
+  const [endMatch, setEndMatch] = useState(cycle.end_match ?? "");
+  const projects = useProjects(ws);
   const types = useItemTypes(ws);
   // Statuses of every item type, labelled with the type when there are several.
   const statuses = useMemo(() => {
@@ -123,6 +126,7 @@ function Settings({ ws, project, cycle, fields }: { ws: string; project: string;
         include_closed: includeClosed, reset_status_id: resetStatus || null,
         due_day_field: dueField || null, paid_field: dueField && paidField ? paidField : null,
         due_start_field: dueField && startField ? startField : null,
+        end_project_id: dueField && endProject ? endProject : null, end_match: dueField && endProject && endMatch ? endMatch : null,
       },
       {
         onSuccess: () => { toast("success", tcy.saved); },
@@ -240,6 +244,22 @@ function Settings({ ws, project, cycle, fields }: { ws: string; project: string;
               {fields.filter((f) => f.type === "boolean").map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
             </Select>
             <p id={`${id}-paidhint`} className="mt-1 max-w-xs text-xs text-zinc-500 dark:text-zinc-400">{tcy.paidFieldHint}</p>
+          </div>
+          <div>
+            <Label htmlFor={`${id}-end`}>{tcy.endProject}</Label>
+            <Select id={`${id}-end`} className="w-auto max-w-full min-w-56" value={dueField ? endProject : ""} disabled={!dueField} onChange={(e) => { setEndProject(e.target.value); }} aria-describedby={`${id}-endhint`}>
+              <option value="">{tcy.none}</option>
+              {(projects.data ?? []).filter((p) => p.key !== project).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+            <p id={`${id}-endhint`} className="mt-1 max-w-xs text-xs text-zinc-500 dark:text-zinc-400">{tcy.endProjectHint}</p>
+          </div>
+          <div>
+            <Label htmlFor={`${id}-match`}>{tcy.endMatch}</Label>
+            <Select id={`${id}-match`} className="w-auto max-w-full min-w-56" value={dueField && endProject ? endMatch : ""} disabled={!dueField || !endProject} required={Boolean(dueField && endProject)} onChange={(e) => { setEndMatch(e.target.value); }} aria-describedby={`${id}-matchhint`}>
+              <option value="">{tcy.none}</option>
+              {fields.filter((f) => f.type === "text" || f.type === "number").map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
+            </Select>
+            <p id={`${id}-matchhint`} className="mt-1 max-w-xs text-xs text-zinc-500 dark:text-zinc-400">{tcy.endMatchHint}</p>
           </div>
         </div>
       </fieldset>

@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   expect((await alice.put(`${ws}/projects/QA/rules`, { data: { complete_fields: [], late_fields: [], report: { plan_field: "monthly", remaining_field: "balance" } } })).status()).toBe(200);
   const add = async (data: Record<string, unknown>) => { expect((await alice.post(`${ws}/projects/QA/items`, { data })).status()).toBe(201); };
   await add({ title: "Gecikən Müştəri", due_date: day(-40), fields: { monthly: 530, balance: 265, loan_date: "2025-04-05", phone: "0515614145" } });
-  await add({ title: "Nömrəsiz Müştəri Uzun Soyadı Ata Adı oğlu", due_date: day(5), fields: { monthly: 400, balance: 400, loan_date: "2025-04-05" } });
+  await add({ title: "Nömrəsiz Müştəri Çox Uzun Soyadı Uzun Ata Adı oğlu", due_date: day(5), fields: { monthly: 400, balance: 400, loan_date: "2025-04-05" } });
   await alice.dispose();
 });
 
