@@ -35,7 +35,7 @@ import { useNextPeriod, usePeriodSave } from "../components/usePeriodSave";
 import { MAX_YEARS, MIN_YEARS, closedYearColumn, storeYears, storedYears, parseClosedYear, parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
-import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
+import { fieldSortOptions, isSortable, parseSort, sortFieldKey, withFollowed } from "../lib/formula";
 import { tf } from "../i18n-formulas";
 import { emptyState, filtersOf, hasState, openingParams, placeColumn, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
 import { AddRow } from "../components/AddRow";
@@ -138,7 +138,8 @@ export function ItemsPage() {
   const projectName = projectData?.name ?? project;
   const setDefaultView = useSetDefaultView(ws, project);
 
-  const fields = useMemo(() => new Map((fieldDefs.data ?? []).map((f) => [f.key, f])), [fieldDefs.data]);
+  const followed = useProjectRules(ws, project).data?.followed;
+  const fields = useMemo(() => new Map(withFollowed(fieldDefs.data ?? [], followed).map((f) => [f.key, f])), [fieldDefs.data, followed]);
   const columns = useMemo(() => visibleColumns(state.columns, fields), [state.columns, fields]);
   const sortFields = useMemo(() => {
     const opts = fieldSortOptions(columns, fields);

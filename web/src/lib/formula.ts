@@ -14,8 +14,12 @@ export const isFormula = (def: FieldDefinition | undefined): boolean => def?.typ
 /** The server numbers the field on create (ADR-0107): shown, never edited. */
 export const isAutoNumber = (def: FieldDefinition | undefined): boolean => def?.next_number != null;
 
-/** Formula and auto-numbered fields: nobody writes their values. */
-export const isReadOnlyField = (def: FieldDefinition | undefined): boolean => isFormula(def) || isAutoNumber(def);
+/** Marks the fields that follow another project (ADR-0160): shown here, changed there. */
+export const withFollowed = (fields: FieldDefinition[], followed: readonly { key: string; project: string }[] | undefined): FieldDefinition[] =>
+  followed?.length ? fields.map((f) => { const from = followed.find((x) => x.key === f.key)?.project; return from ? { ...f, follows: from } : f; }) : fields;
+
+/** Formula, auto-numbered and followed fields: nobody writes their values here. */
+export const isReadOnlyField = (def: FieldDefinition | undefined): boolean => isFormula(def) || isAutoNumber(def) || def?.follows !== undefined;
 
 /**
  * The type a field's values have: a formula behaves like its result type

@@ -58,7 +58,7 @@ export function inlineKind(col: string, fields: ReadonlyMap<string, FieldDefinit
   if (!isFieldColumn(col)) return null;
   const def = fields.get(fieldKey(col));
   // An auto-numbered field (ADR-0107) is never edited.
-  return def && !def.archived && def.next_number == null ? (FIELD_KINDS[def.type] ?? null) : null;
+  return def && !def.archived && def.next_number == null && def.follows === undefined ? (FIELD_KINDS[def.type] ?? null) : null;
 }
 
 /** The text an input starts with for a field value. */

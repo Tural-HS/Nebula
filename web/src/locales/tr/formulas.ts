@@ -30,6 +30,8 @@ export const tf = {
   bandLabels: { ok: "Risksiz", warn: "Orta", risk: "Yüksek" } as Record<string, string>,
   save: "Formülü kaydet",
   readOnly: "Hesaplanan alan: değeri elle değiştirilemez",
+  follows: (p) => `Bu alan ${p} projesinden gelir: değiştirmek için oradaki kartı açın`,
+  followsShort: (p) => `${p} projesinden`,
   autoNumber: "Otomatik numara: kayıt oluşturulurken verilir, elle değiştirilemez",
   title: (expr: string) => `ƒ = ${expr}`,
   errors: {

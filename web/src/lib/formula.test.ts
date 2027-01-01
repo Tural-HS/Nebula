@@ -5,7 +5,7 @@ import { tf as tfAz } from "../locales/az/formulas";
 import { tf as tfEn } from "../locales/en/formulas";
 import { tf as tfRu } from "../locales/ru/formulas";
 import { tf as tfTr } from "../locales/tr/formulas";
-import { fieldSortOptions, isFormulaError, isNumeric, isReadOnlyField, isSortable, parseSort, sortFieldKey, splitAt, valueType } from "./formula";
+import { fieldSortOptions, isFormulaError, isNumeric, isReadOnlyField, isSortable, parseSort, sortFieldKey, splitAt, valueType, withFollowed } from "./formula";
 import { emptyState, formatDecimal, formatFieldValue, readState, stateFromView, sumFields, viewFromState, writeState } from "./views";
 
 const field = (key: string, type: FieldDefinition["type"], extra: Partial<FieldDefinition> = {}): FieldDefinition => ({
@@ -128,5 +128,14 @@ describe("driver count column", () => {
 
   it("explains the built-in in every language", () => {
     for (const t of [tfAz, tfEn, tfTr, tfRu]) expect(t.help).toContain("@card_children");
+  });
+});
+
+describe("followed fields (ADR-0160)", () => {
+  it("are read-only and name the project they come from", () => {
+    const [sent, note] = withFollowed([field("sent", "boolean"), field("note", "text")], [{ key: "sent", project: "REY" }]);
+    expect(sent?.follows).toBe("REY");
+    expect(isReadOnlyField(sent)).toBe(true);
+    expect(isReadOnlyField(note)).toBe(false);
   });
 });

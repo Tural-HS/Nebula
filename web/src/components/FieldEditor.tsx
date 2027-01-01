@@ -45,6 +45,15 @@ export function FieldEditor({
       </output>
     );
   }
+  if (def.follows !== undefined) {
+    // Comes from another project (ADR-0160).
+    return (
+      <output id={id} data-follows={def.follows} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm" title={tf.follows(def.follows)}>
+        <span>{def.type === "boolean" ? (value === true ? t.yes : t.no) : formatFieldValue(def, value, new Map(members.map((m) => [m.user_id, m]))) || "—"}</span>
+        <span className="text-xs text-zinc-600 dark:text-zinc-400">{tf.followsShort(def.follows)}</span>
+      </output>
+    );
+  }
   switch (def.type) {
     case "formula": {
       // Computed by the server (ADR-0030): shown, never edited.

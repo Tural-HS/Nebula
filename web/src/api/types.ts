@@ -120,6 +120,8 @@ export interface FieldDefinition {
   archived: boolean;
   /** Auto-numbered number fields only (ADR-0107): the value the next new item gets; the field is read-only. */
   next_number?: number;
+  /** Set by the page (ADR-0160): the key of the project this field follows; it is changed there. */
+  follows?: string;
 }
 
 /** options.formula of a formula field (ADR-0030); all but expression/scale are derived by the server. */
