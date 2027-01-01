@@ -494,6 +494,8 @@ export interface ProjectRules {
   flag_reminder?: FlagReminder | null;
   /** Fields a phone's list card shows, in order (ADR-0153); empty = the view's first columns. */
   card_fields?: string[];
+  /** Fields whose values come from another project (ADR-0160); set by the server. */
+  followed?: { key: string; project: string }[];
 }
 
 /** Daily reminder of unticked boolean fields (ADR-0133). */

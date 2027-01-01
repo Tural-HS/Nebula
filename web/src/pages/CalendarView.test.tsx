@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Item } from "../api/types";
+import type { FieldDefinition, Item } from "../api/types";
 import type { Debt } from "../lib/debt";
+import { tc } from "../i18n-calendar";
 import { nextDues } from "../lib/calendar";
 import { CalendarView } from "./CalendarView";
 
@@ -206,5 +207,39 @@ describe("CalendarView", () => {
     if (shown > 0) expect(cards[0]?.textContent).toContain("Customer 7");
     expect(screen.queryByText(/^\+\d+ daha$/)?.textContent).toBe(shown < many.length ? `+${String(many.length - shown)} daha` : undefined);
     size.mockRestore();
+  });
+
+  it("shows a closed week from the month's snapshot, with every column (ADR-0161)", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      const rows = [1, 2, 3].map((n) => ({ number: n, title: `Ada ${String(n)}`, status_id: "s", status_name: "Open", assignee_id: null, fields: { pay_day: "2031-01-25", monthly: 1315, balance: n === 1 ? 665 : 0, paid: n !== 1, phone: "000 00 00" } }));
+      const body = url.includes("/closes/2031-11") ? { close: {}, items: rows }
+        : url.includes("/closes") ? { closes: [{ period: "2031-11" }] }
+        : url.includes("/cycle") ? cycle
+        : url.includes("/rules") ? { report: { plan_field: "monthly", remaining_field: "balance" } }
+        : url.includes("/items") ? { items: [], next_cursor: null } : {};
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    }));
+    const onOpen = vi.fn();
+    const onWeek = vi.fn();
+    const field = (key: string, name: string, type: string) => ({ id: key, key, name, type, options: {}, archived: false }) as unknown as FieldDefinition;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" week="2031-11-26" today="2031-12-26" detailFields={[field("phone", "Phone", "text"), field("sent", "Sent", "boolean")]}
+          onMonth={vi.fn()} onWeek={onWeek} members={new Map()} canEdit compact={false} onOpen={onOpen} />
+      </QueryClientProvider>,
+    );
+    const cards = await screen.findAllByTestId("week-card");
+    expect(cards.map((c) => c.dataset.state)).toEqual(["partly", "paid", "paid"]);
+    expect(cards[0]?.textContent).toMatch(/Ada 1.*650.*665.*Phone.*000 00 00.*Sent/);
+    expect(cards[2]?.textContent).not.toContain("000 00 00"); // two lines only, until the day is opened
+    const day = cards[0]?.closest("section");
+    if (!day) throw new Error("no day");
+    fireEvent.click(within(day).getByRole("button", { expanded: false }));
+    expect(screen.getAllByTestId("week-card")[2]?.textContent).toContain("000 00 00");
+    expect(screen.getByRole("status").textContent).toContain("2031");
+    fireEvent.click(cards[0] as HTMLElement);
+    expect(onOpen).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByRole("button", { name: tc.prevWeek }));
+    expect(onWeek).toHaveBeenCalledWith("2031-11-17");
   });
 });

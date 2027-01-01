@@ -25,7 +25,7 @@ import { ti } from "../i18n-import";
 import { tm } from "../i18n-mobile";
 import { tc } from "../i18n-calendar";
 import { tps } from "../i18n-passive";
-import { monthOf, parseMonth, todayIn } from "../lib/calendar";
+import { monthOf, parseDay, parseMonth, todayIn } from "../lib/calendar";
 import { activeFilterCount, useCompact, useMediaQuery } from "../lib/responsive";
 import { flattenPages, mainTypeKey, typesInUse, usesDueDates } from "../lib/board";
 import { cardFields } from "../lib/cardChips";
@@ -35,7 +35,7 @@ import { useNextPeriod, usePeriodSave } from "../components/usePeriodSave";
 import { MAX_YEARS, MIN_YEARS, closedYearColumn, storeYears, storedYears, parseClosedYear, parseYearColumn, renewalWatches, yearColumn, yearOf } from "../lib/periods";
 import { ReportPanel } from "../components/ReportPanel";
 import { DEFAULT_QUEUES, QUEUES, type Queue } from "../lib/queues";
-import { fieldSortOptions, isSortable, parseSort, sortFieldKey } from "../lib/formula";
+import { fieldSortOptions, isSortable, parseSort, sortFieldKey, withFollowed } from "../lib/formula";
 import { tf } from "../i18n-formulas";
 import { emptyState, filtersOf, hasState, openingParams, placeColumn, readState, sameState, stateFromView, sumFields, visibleColumns, writeState, type PageState, fieldKey, isFieldColumn } from "../lib/views";
 import { AddRow } from "../components/AddRow";
@@ -138,7 +138,8 @@ export function ItemsPage() {
   const projectName = projectData?.name ?? project;
   const setDefaultView = useSetDefaultView(ws, project);
 
-  const fields = useMemo(() => new Map((fieldDefs.data ?? []).map((f) => [f.key, f])), [fieldDefs.data]);
+  const followed = useProjectRules(ws, project).data?.followed;
+  const fields = useMemo(() => new Map(withFollowed(fieldDefs.data ?? [], followed).map((f) => [f.key, f])), [fieldDefs.data, followed]);
   const columns = useMemo(() => visibleColumns(state.columns, fields), [state.columns, fields]);
   const sortFields = useMemo(() => {
     const opts = fieldSortOptions(columns, fields);
@@ -256,6 +257,20 @@ export function ItemsPage() {
         return next;
       },
       { replace: k !== "item" },
+    );
+  };
+  /** The calendar shows a month or a week, never both. */
+  const setCalendar = (cal: string | null, week: string | null) => {
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [k, v] of [["cal", cal], ["week", week]] as const) {
+          if (v) next.set(k, v);
+          else next.delete(k);
+        }
+        return next;
+      },
+      { replace: true },
     );
   };
   /** Replaces the page state, keeping ?item and (unless given) ?saved. */
@@ -611,6 +626,10 @@ export function ItemsPage() {
     };
   }, [yearOverlay, fields, toggleYear, yearCount, yearsScope]);
   // Calendar cards show the view's select fields as chips (ADR-0087).
+  const detailFields = useMemo(() => state.columns.flatMap((c) => {
+    const f = c.startsWith("field.") ? fields.get(c.slice("field.".length)) : undefined;
+    return f && !f.archived ? [f] : [];
+  }), [state.columns, fields]);
   const chipFields = useMemo(() => cardFields(state.columns, fields), [state.columns, fields]);
   const chipPicker = (inline: boolean) => <CardFieldsPicker inline={inline} columns={state.columns} fields={fields} onChange={(c) => { applyState({ columns: c }); }} />;
   const columnPicker = (inline: boolean) => <ColumnPicker inline={inline} columns={columns} fields={fields} canReorder={isAdmin} onChange={(c) => { applyState({ columns: c }); }} />;
@@ -868,7 +887,10 @@ export function ItemsPage() {
                 today={today}
                 dateField={dateFields.find((f) => f.key === state.date)}
                 cardFields={chipFields}
-                onMonth={(m) => { setParam("cal", m === monthOf(today) ? null : m); }}
+                detailFields={detailFields}
+                week={parseDay(params.get("week"))}
+                onMonth={(m) => { setCalendar(m === monthOf(today) ? null : m, null); }}
+                onWeek={(d) => { setCalendar(null, d); }}
                 members={memberById}
                 canEdit={canEdit}
                 compact={compact}

@@ -146,6 +146,8 @@ export interface RuleAction {
   from?: string;
   /** copy_fields: create the target item when none matches. */
   create?: boolean;
+  /** copy_fields: fields that in the target always hold the source's value (ADR-0160). */
+  follow?: string[];
   /** send_email: mail the recipients right away instead of the workspace's
    * notification address and daily mail (ADR-0096). */
   direct?: boolean;

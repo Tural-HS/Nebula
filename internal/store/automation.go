@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,6 +91,9 @@ type Action struct {
 	// Create (copy_fields): when no target item matches, create one in the
 	// target project with the source's title, match value and fields.
 	Create bool `json:"create,omitempty"`
+	// Follow (copy_fields, ADR-0160): the copied fields that in the target
+	// always hold the source's value; people cannot change them there.
+	Follow []string `json:"follow,omitempty"`
 	// issue_document (ADR-0097): the template, the trigger item's link to
 	// its source (Match, empty: the trigger item is the source), whose
 	// documents (Holders: source or all) and whether they are approved on
@@ -230,6 +234,19 @@ func (s *Store) validateRule(ctx context.Context, q querier, wsID uuid.UUID, in 
 		seen[dup] = true
 		if a.Create && a.Type != ActionCopyFields {
 			return invalid(path+".create", "is only allowed on copy_fields")
+		}
+		if len(a.Follow) > 0 {
+			if a.Type != ActionCopyFields {
+				return invalid(path+".follow", "is only allowed on copy_fields")
+			}
+			for j, k := range a.Follow {
+				if !slices.Contains(a.Fields, k) || slices.Index(a.Follow, k) != j {
+					return invalid(fmt.Sprintf("%s.follow[%d]", path, j), "must be one of the copied fields, listed once")
+				}
+			}
+			if !slices.ContainsFunc(in.Conditions, func(c Condition) bool { return c.Field == "project" && c.Op == "eq" }) {
+				return invalid(path+".follow", "needs a condition that names the source project")
+			}
 		}
 		switch a.Type {
 		case ActionSetStatus:

@@ -202,6 +202,7 @@ export const ta = {
   copyProject: "Target project",
   copyMatch: "Match field",
   copyFields: "Fields to copy",
+  copyFollow: "Fields that only change here (not editable in the target)",
   copyCreate: "Create it in the target when missing (same title and fields)",
   setFrom: "Value source",
   setFixed: "Fixed value",
