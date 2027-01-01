@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, path } from "./client";
+import { keys } from "./hooks";
 import type { Item } from "./types";
 
 export interface PaymentRevertSkip {
@@ -48,6 +49,17 @@ export const useLastPayment = (ws: string, project: string, n: number, enabled: 
       }
     },
   });
+
+/** Corrects what is left of one closed month (ADR-0159). */
+export function useSetArrear(ws: string, project: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ n, day, amount }: { n: number; day: string; amount: number }) =>
+      api<Item>("PUT", path`/workspaces/${ws}/projects/${project}/items/${n}/arrears/${day}`, { amount }),
+    onSuccess: (item) => { qc.setQueryData(keys.item(ws, project, item.number), item); },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: keys.items(ws, project) }); },
+  });
+}
 
 /** A revert touches other projects too (the risk entry, the documents): every list is refreshed. */
 export function useRevertLastPayment(ws: string, project: string) {

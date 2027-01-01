@@ -18,6 +18,7 @@ import { LinksSection } from "../components/Links";
 import { PeriodTabs } from "../components/Periods";
 import { PassiveBadge } from "../components/PassiveBadge";
 import { PassiveDialog } from "../components/PassiveDialog";
+import { Arrears } from "../components/Arrears";
 import { KeyFacts } from "../components/KeyFacts";
 import { CallOutcome } from "../components/CallOutcome";
 import { isPhoneField } from "../lib/phone";
@@ -599,11 +600,12 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav, pay, t
     </div>
   );
 
+  const planDef = pay ? defs.get(pay.plan) : undefined;
+  const money = (v: number) => withUnit(amountText(v, planDef), planDef).replace(/[.,]00(?=\D|$)/, "");
+
   if (phone) {
     const has = (k: string | null | undefined) => k != null && boundFields.some((b) => b.key === k);
     const payment = pay && has(pay.plan) ? paymentOf(item, pay) : null;
-    const planDef = pay ? defs.get(pay.plan) : undefined;
-    const money = (v: number) => withUnit(amountText(v, planDef), planDef).replace(/[.,]00(?=\D|$)/, "");
     const closed = item.status.category === "canceled";
     const paidField = pay?.paid;
     const canPay = canEditContent && payment !== null && !payment.paid && !closed && !item.approval && paidField != null && has(paidField);
@@ -662,6 +664,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav, pay, t
             <div className="flex flex-wrap items-center gap-2 [&_select]:w-auto [&_select]:rounded-full [&_select]:pl-3">{statusControl}</div>
           </div>
           {payment && !closed && <PayPanel pay={payment} money={money} />}
+          <Arrears ws={ws} project={project} item={item} canEdit={canEdit} money={money} />
           {lockedNote}
           {approvals}
         </div>
@@ -780,6 +783,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav, pay, t
         <WorkflowSteps statuses={workflow} item={item} />
         {/* Above the two columns: first on phones, full width on desktop. */}
         <KeyFacts keys={boundFields.map((b) => b.key)} defs={defs} values={item.fields} members={memberMap} />
+        <Arrears ws={ws} project={project} item={item} canEdit={canEdit} money={money} />
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-4 md:p-5 @2xl:grid-cols-[minmax(0,1fr)_16.5rem] @2xl:gap-6">

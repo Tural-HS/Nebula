@@ -50,6 +50,9 @@ type Item struct {
 	// (YYYY-MM-DD, workspace time zone) it was last switched on, from the
 	// audit log (ADR-0105). Only list responses with TickedOn fill it in.
 	TickedOn map[string]string `json:"ticked_on,omitempty"`
+	// Debt: what a late payment item owes by month (ADR-0159). Lists and the
+	// single item fill it in.
+	Debt *ItemDebt `json:"debt,omitempty"`
 	// SLA is the SLA clock (ADR-0045); nil when the project has no policy.
 	SLA *ItemSLA `json:"sla"`
 	// Passive: the item is out of the working lists and of every scheduled
@@ -290,9 +293,13 @@ func requireProjectAccess(ctx context.Context, q querier, wsID, projectID, userI
 
 // GetItem returns a live item by its project number.
 func (s *Store) GetItem(ctx context.Context, wsID, projectID uuid.UUID, number int64) (Item, error) {
-	return scanItem(s.pool.QueryRow(ctx, itemSelect+`
+	it, err := scanItem(s.pool.QueryRow(ctx, itemSelect+`
 		WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.number = $3 AND i.deleted_at IS NULL`,
 		wsID, projectID, number))
+	if err != nil {
+		return it, err
+	}
+	return s.WithDebt(ctx, it, wsID)
 }
 
 // ListItemsParams filter and paginate ListItems.
@@ -402,6 +409,9 @@ func (s *Store) ListItems(ctx context.Context, p ListItemsParams) (items []Item,
 	}
 	if p.TickedOn {
 		if err := fillTickedOn(ctx, s.pool, p.WorkspaceID, items); err != nil {
+			return nil, nil, err
+		}
+		if err := fillDebts(ctx, s.pool, p.WorkspaceID, p.ProjectID, items); err != nil {
 			return nil, nil, err
 		}
 	}

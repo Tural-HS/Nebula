@@ -58,6 +58,10 @@ test("the cycle page names the lease project, and a closed lease leaves the comi
 });
 
 test("two unpaid months are added up, and hover lists them", async ({ page }) => {
+  // The month closes: what is left of it is kept apart (409: a retry of this test).
+  const alice = await apiAs("alice");
+  expect([201, 409]).toContain((await alice.post(`workspaces/${seed.ws}/projects/QA/cycle/close`, { data: {} })).status());
+  await alice.dispose();
   await page.goto(`${seed.url}?view=calendar&cal=${month(-1)}`);
   const card = page.locator(`[data-day="${month(-1)}-01"]`).getByRole("button", { name: /Gecikən Müştəri/ }).first();
   await expect(card).toContainText("1 050 · 2 ay");
@@ -74,6 +78,8 @@ test("two unpaid months are added up, and hover lists them", async ({ page }) =>
   await page.goto(`${seed.url}?view=table&cols=title,due_date,field.monthly,field.balance`);
   const cell = page.getByTestId("cell-debt").filter({ hasText: "2 ay" });
   await expect(cell).toContainText("1 050");
+  // The balance is this month's whole payment, not the partly paid month's (ADR-0159).
+  await expect(cell).toContainText("600");
   await cell.hover();
   await expect(page.getByRole("tooltip")).toContainText("Cəmi borc1 050");
   if (shot) await page.screenshot({ path: `${shot}/debt-table.png` });

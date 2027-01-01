@@ -6,4 +6,10 @@ export const tdb: Messages["debt"] = {
   partly: "kısmen ödendi",
   total: "Toplam borç",
   months: (n) => `${String(n)} ay`,
+  late: "Geciken",
+  closedTitle: "Eski ayların kalanı",
+  closedHint: "Her ayın kalanı ayrı tutulur. Ay tamamen ödendiyse ödendi işaretini koyun: en eski ay kapanır.",
+  saved: "Kalan düzeltildi",
+  saveFailed: "Kalan düzeltilmedi",
+  monthOf: (day) => `Kalan, ${day}`,
 };

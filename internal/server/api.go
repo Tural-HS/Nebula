@@ -787,6 +787,10 @@ func (a *api) updateItem(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if item, err = a.store.WithDebt(r.Context(), item, workspaceFrom(r).ID); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, item)
 }
 

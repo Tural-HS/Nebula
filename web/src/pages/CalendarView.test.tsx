@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Item } from "../api/types";
+import type { Debt } from "../lib/debt";
 import { nextDues } from "../lib/calendar";
 import { CalendarView } from "./CalendarView";
 
@@ -53,11 +54,14 @@ describe("nextDues (ADR-0148)", () => {
 
 describe("CalendarView", () => {
   const late = item("2031-11-25", { pay_day: "2031-01-25", monthly: 1315, balance: 665 });
+  const november = { day: "2031-11-25", amount: 665, partly: true, closed: true };
+  let debt: Debt = { total: 665, months: [november] };
   beforeEach(() => {
+    debt = { total: 665, months: [november] };
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       const body = url.includes("/cycle") ? cycle
         : url.includes("/rules") ? { report: { plan_field: "monthly", remaining_field: "balance" } }
-        : url.includes("/items") ? { items: url.includes("due=overdue") ? [late] : [], next_cursor: null }
+        : url.includes("/items") ? { items: url.includes("due=overdue") ? [{ ...late, debt }] : [], next_cursor: null }
         : {};
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
     }));
@@ -86,6 +90,7 @@ describe("CalendarView", () => {
   });
 
   it("adds up two unpaid months and explains them on hover (ADR-0157)", async () => {
+    debt = { total: 1980, months: [november, { day: "2031-12-25", amount: 1315, partly: false, closed: false }] };
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today="2031-12-26" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />

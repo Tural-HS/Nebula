@@ -79,11 +79,10 @@ function dueAmount(item: Item, by: { plan: string; paid: string } | null): strin
 }
 
 /** How to add up a late customer's unpaid months (ADR-0157); null: no debts. */
-const DebtRule = createContext<{ fields: DebtFields; today: string } | null>(null);
+const DebtRule = createContext<DebtFields | null>(null);
 
 const useDebt = (item: Item): Debt | null => {
-  const rule = use(DebtRule);
-  return rule ? debtOf(item, rule.fields, rule.today) : null;
+  return debtOf(item, use(DebtRule));
 };
 
 /** The whole debt and, past the first month, how many months it is for. A
@@ -214,8 +213,8 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const plan = report?.plan_field;
   const paid = cycle.data?.paid_field;
   const amountBy = useMemo(() => (plan && paid ? { plan, paid } : null), [plan, paid]);
-  const debtRule = useMemo(() => (showNext && cycle.data && report
-    ? { fields: { plan: report.plan_field, remaining: report.remaining_field, cycle: cycle.data }, today } : null), [showNext, cycle.data, report, today]);
+  const debtRule = useMemo(() => (showNext && paid && report
+    ? { remaining: report.remaining_field, paid } : null), [showNext, paid, report]);
   const lateQ = useItems(ws, project, { ...filters, due: "overdue", sort: "due" }, showLate || showNext);
   // Coming months hold the expected payments of every customer, so they need
   // the items of the months before too.
@@ -508,9 +507,9 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
   // A coming month says it is only expected, unless an earlier one is still owed.
   const owed = item.overdue && item.due_date;
   const amount = amountOf(item, report?.plan_field);
-  const about = owed ? tc.nextPaymentTitle(amount, formatDate(owed), amountOf(item, report?.remaining_field)) : tc.plannedPaymentTitle(amount);
-  // Once the day has passed, the whole debt is what counts.
   const owes = useDebt(item);
+  const about = owed ? tc.nextPaymentTitle(amount, formatDate(owed), owes ? formatDecimal(owes.total) : amountOf(item, report?.remaining_field)) : tc.plannedPaymentTitle(amount);
+  // Once the day has passed, the whole debt is what counts.
   const debt = missed ? owes : null;
   const title = `${item.key} ${item.title}. ${debt ? debtText(debt, formatDecimal) : about}`;
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);

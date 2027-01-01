@@ -10,6 +10,7 @@ import { tl } from "../i18n-links";
 import { tps } from "../i18n-passive";
 import { tpm } from "../i18n-payments";
 import { ts } from "../i18n-subtasks";
+import { tdb } from "../i18n-debt";
 import { formatDate } from "./format";
 import { formatMoney, isMoneyValue } from "./money";
 
@@ -153,6 +154,8 @@ export function describe(a: Activity, lookup: Lookup): Line[] {
             if (k.startsWith("fields.")) {
               const key = k.slice("fields.".length);
               lines.push({ text: t.act.changedField(lookup.field(key) ?? key) });
+            } else if (k.startsWith("arrears.")) {
+              lines.push({ text: tdb.monthOf(formatDate(k.slice("arrears.".length))), from: str(c.from), to: str(c.to) });
             } else {
               lines.push({ text: t.act.other(k) });
             }

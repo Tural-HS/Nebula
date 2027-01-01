@@ -15,6 +15,7 @@ import (
 // made.
 func (a *api) paymentRoutes(r chi.Router) {
 	r.With(requireRole(store.RoleMember)).Post("/items/{number}/payments/{event}/undo", a.undoPayment)
+	r.With(requireRole(store.RoleMember)).Put("/items/{number}/arrears/{day}", a.setArrear)
 	admin := r.With(requireRole(store.RoleAdmin))
 	admin.Get("/items/{number}/payments/last", a.lastPayment)
 	admin.Post("/items/{number}/payments/last/revert", a.revertLastPayment)
@@ -52,6 +53,31 @@ func (a *api) revertPayment(w http.ResponseWriter, r *http.Request, n, event int
 	a.logger.InfoContext(r.Context(), "payment reverted", "project", pr.Key, "number", n,
 		"payment_event_id", out.PaymentEventID, "already", out.AlreadyReverted, "actor_id", principal(r).UserID)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// setArrear corrects what is left of one closed month (ADR-0159).
+func (a *api) setArrear(w http.ResponseWriter, r *http.Request) {
+	n, ok := itemNumber(r)
+	if !ok {
+		a.fail(w, r, store.ErrNotFound)
+		return
+	}
+	var in struct {
+		Amount *float64 `json:"amount"`
+	}
+	if !a.decode(w, r, &in) {
+		return
+	}
+	if in.Amount == nil {
+		a.fail(w, r, &store.ValidationError{Field: "amount", Message: "is required"})
+		return
+	}
+	item, err := a.store.SetArrear(r.Context(), workspaceFrom(r).ID, projectFrom(r).ID, principal(r).UserID, n, chi.URLParam(r, "day"), *in.Amount)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
 }
 
 func (a *api) lastPayment(w http.ResponseWriter, r *http.Request) {

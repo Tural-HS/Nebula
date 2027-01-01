@@ -167,7 +167,7 @@ func (s *Store) EmitCycleDueDates(ctx context.Context, now time.Time) (int, erro
 		JOIN projects p ON p.id = c.project_id AND p.archived_at IS NULL AND p.deletion_requested_at IS NULL
 		WHERE c.is_enabled AND c.due_day_field IS NOT NULL
 		  AND (c.end_project_id IS NOT NULL OR EXISTS (SELECT 1 FROM items i JOIN statuses s ON s.id = i.status_id
-			WHERE i.workspace_id = c.workspace_id AND i.project_id = c.project_id AND `+dueCandidates+`))
+			WHERE i.workspace_id = c.workspace_id AND i.project_id = c.project_id AND (`+dueCandidates+` OR `+unkeptLate+`)))
 		ORDER BY c.project_id LIMIT $2`, now, cycleBatch)
 	if err != nil {
 		return 0, err
@@ -187,6 +187,12 @@ func (s *Store) EmitCycleDueDates(ctx context.Context, now time.Time) (int, erro
 			errs = append(errs, fmt.Errorf("project %s: %w", id, err))
 			continue
 		}
+		total += n
+	}
+	// The late items' copies in other projects carry the whole debt (ADR-0159).
+	if n, err := s.syncLateCopies(ctx); err != nil {
+		errs = append(errs, err)
+	} else {
 		total += n
 	}
 	return total, errors.Join(errs...)
@@ -234,6 +240,15 @@ func (s *Store) runCycleDueDates(ctx context.Context, projectID uuid.UUID, now t
 		if err != nil {
 			return err
 		}
+		debts, err := debtFieldsOf(ctx, tx, projectID, c)
+		if err != nil {
+			return err
+		}
+		kept, err := keepLate(ctx, tx, wsID, projectID, c, today, ended, limit)
+		if err != nil {
+			return err
+		}
+		n += kept
 		rows, err := tx.Query(ctx, `SELECT `+cycleItemCols+`
 			FROM items i JOIN statuses s ON s.id = i.status_id
 			JOIN period_cycles c ON c.project_id = i.project_id
@@ -249,7 +264,12 @@ func (s *Store) runCycleDueDates(ctx context.Context, projectID uuid.UUID, now t
 		}
 		month := periodStart(today)
 		for _, it := range items {
-			if _, over := ended[it.number]; over {
+			// A late payment settles one month: the next unpaid one follows.
+			next, err := nextArrear(ctx, tx, it.id)
+			if err != nil {
+				return err
+			}
+			if _, over := ended[it.number]; over && next == nil {
 				continue
 			}
 			var u UpdateItemParams
@@ -270,6 +290,20 @@ func (s *Store) runCycleDueDates(ctx context.Context, projectID uuid.UUID, now t
 				var ok bool
 				if u, in, ok = c.resetUpdate(it, month); !ok {
 					continue
+				}
+				if next != nil {
+					u.DueDate, in.due = opt.Of(*next), next
+				}
+				if _, over := ended[it.number]; over && debts != nil && u.Fields.Value != nil {
+					u.Fields.Value[debts.rest] = json.RawMessage("null") // no new month after the lease
+				} else if debts != nil && u.Fields.Value != nil {
+					rest, err := debts.keptRest(ctx, tx, it)
+					if err != nil {
+						return err
+					}
+					if rest != nil {
+						u.Fields.Value[debts.rest] = rest
+					}
 				}
 				extra = map[string]any{"cycle": map[string]any{"roll": true, "period": (*it.due)[:7]}}
 			}

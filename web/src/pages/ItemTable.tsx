@@ -36,7 +36,7 @@ import { bandOf } from "../lib/bands";
 import { groupIds, pickedGroups, statusGroups } from "../lib/statusNames";
 import { DebtHint } from "../components/DebtHint";
 import { tdb } from "../i18n-debt";
-import { debtOf, type DebtFields } from "../lib/debt";
+import { beyondBalance, debtOf, type DebtFields } from "../lib/debt";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
@@ -203,7 +203,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   /** Field keys whose cells, like the title, take an overdue item's band colour (ADR-0061). */
   lateFields?: ReadonlySet<string> | undefined;
   /** Adds up a late customer's unpaid months in the balance column (ADR-0157). */
-  debts?: { fields: DebtFields; today: string } | null | undefined;
+  debts?: DebtFields | null | undefined;
   /** Reminder date fields with a renewal status (ADR-0072), by date field key. */
   renewals?: ReadonlyMap<string, RenewalWatch> | undefined;
   /** Shown after the last row once all rows are loaded: the add row. */
@@ -383,15 +383,17 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         <span className="sr-only">{t.no}</span>
       );
     }
-    const debt = debts && def?.key === debts.fields.remaining ? debtOf(it, debts.fields, debts.today) : null;
-    if (debt) {
-      // The whole debt, not only the first unpaid month's; editing still
-      // changes that month's balance, which the note lists.
+    const debt = debts && def?.key === debts.remaining ? debtOf(it, debts) : null;
+    if (debt && beyondBalance(debt)) {
+      // The balance stays the current month's, so the column adds up to the
+      // plan on the first day; what is overdue stands beside it (ADR-0159).
       const money = (n: number) => withUnit(amountText(n, def), def);
       return (
         <DebtHint debt={debt} money={money} data-testid="cell-debt" className="flex min-w-0 flex-1 items-center justify-end gap-1 text-right tabular-nums">
-          {debt.months.length > 1 && <span className="shrink-0 rounded bg-zinc-950/10 px-1 text-2xs font-medium dark:bg-white/15">{tdb.months(debt.months.length)}</span>}
-          <span className="truncate">{money(debt.total)}</span>
+          <span className="min-w-0 truncate rounded bg-red-700 px-1 text-2xs font-medium text-white dark:bg-red-300 dark:text-red-950">
+            <span className="sr-only">{tdb.late}: </span>{amountText(debt.total, def)} · {tdb.months(debt.months.length)}
+          </span>
+          <span className="shrink-0">{formatFieldValue(def, raw, members)}</span>
         </DebtHint>
       );
     }

@@ -76,12 +76,14 @@ func endedDates(ctx context.Context, q querier, wsID, projectID uuid.UUID) (map[
 // endedCandidates selects, from the ended items x (joined to i, s and c), the
 // ones with nothing left to do; $3 is today:
 //   - no due date, or one after the lease closed and not paid: nothing is owed;
-//   - paid (or closed), in a month already closed, so its snapshot has it.
+//   - paid (or closed), in a month already closed, so its snapshot has it,
+//     with no later month still owed (ADR-0159).
 const endedCandidates = `(i.due_date IS NULL
 	OR (i.due_date > x.ended_on AND s.category NOT IN ('done', 'canceled')
 		AND (c.paid_field IS NULL OR i.fields -> c.paid_field IS DISTINCT FROM 'true'::jsonb))
 	OR (i.due_date < date_trunc('month', $3::date)::date
 		AND (s.category IN ('done', 'canceled') OR (c.paid_field IS NOT NULL AND i.fields -> c.paid_field = 'true'::jsonb))
+		AND NOT EXISTS (SELECT 1 FROM item_arrears a WHERE a.item_id = i.id AND a.due_date > i.due_date AND a.amount > 0)
 		AND EXISTS (SELECT 1 FROM period_closes pc WHERE pc.project_id = c.project_id
 			AND pc.period >= date_trunc('month', i.due_date::timestamp)::date)))`
 
