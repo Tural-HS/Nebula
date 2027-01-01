@@ -209,6 +209,37 @@ describe("CalendarView", () => {
     size.mockRestore();
   });
 
+  it.each([false, true])("shows a closed month from its snapshot, not the cards still on it (ADR-0162, phone: %s)", async (compact) => {
+    debt = { total: 1980, months: [november, { day: "2031-12-25", amount: 1315, partly: false, closed: false }] };
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      const rows = [1, 2].map((n) => ({ number: n, title: `Ada ${String(n)}`, status_id: "s", status_name: "Open", assignee_id: null, fields: { pay_day: "2031-01-25", monthly: 1315, balance: n === 1 ? 665 : 0, paid: n !== 1 } }));
+      const body = url.includes("/closes/2031-11") ? { close: {}, items: rows }
+        : url.includes("/closes") ? { closes: [{ period: "2031-11" }] }
+        : url.includes("/cycle") ? cycle
+        : url.includes("/rules") ? { report: { plan_field: "monthly", remaining_field: "balance" } }
+        : url.includes("/items") ? { items: url.includes("due=none") ? [] : [{ ...late, debt }], next_cursor: null } : {};
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    }));
+    const onOpen = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-11" today="2031-12-26" onMonth={vi.fn()} members={new Map()} canEdit compact={compact} onOpen={onOpen} />
+      </QueryClientProvider>,
+    );
+    const lines = await screen.findAllByTestId(compact ? "week-card" : "calendar-closed");
+    expect(lines.map((l) => l.dataset.state)).toEqual(["partly", "paid"]);
+    expect(lines[0]?.textContent).toMatch(/Ada 1.*665/);
+    expect(screen.queryByTestId("calendar-item")).toBeNull();
+    expect(screen.getByTestId("calendar-week-sum").textContent).toMatch(/2.?630.*1.?965.*665/);
+    expect(screen.getAllByRole("status").some((el) => el.textContent.includes("2031"))).toBe(true);
+    // The whole debt: written on the phone card, in the note of the line.
+    if (compact) expect(screen.getByTestId("week-debt").textContent).toMatch(/1.?980/);
+    fireEvent.pointerEnter(lines[0]?.parentElement as HTMLElement);
+    expect(screen.getByRole("tooltip").textContent).toMatch(/1.?980/);
+    fireEvent.click(lines[1] as HTMLElement);
+    expect(onOpen).toHaveBeenCalledWith(2);
+  });
+
   it("shows a closed week from the month's snapshot, with every column (ADR-0161)", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       const rows = [1, 2, 3].map((n) => ({ number: n, title: `Ada ${String(n)}`, status_id: "s", status_name: "Open", assignee_id: null, fields: { pay_day: "2031-01-25", monthly: 1315, balance: n === 1 ? 665 : 0, paid: n !== 1, phone: "000 00 00" } }));

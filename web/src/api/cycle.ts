@@ -1,5 +1,5 @@
 // Monthly period close of a project (ADR-0051).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, apiGetFile, path } from "./client";
 import { saveBlob } from "./evidence";
@@ -98,12 +98,17 @@ export const useCloses = (ws: string, project: string, enabled = true) =>
     queryFn: async () => (await api<{ closes: PeriodClose[] }>("GET", base(ws, project) + "/closes")).closes,
   });
 
+const snapshotQuery = (ws: string, project: string, period: string | null) => ({
+  queryKey: [...cycleKey(ws, project), "closes", period],
+  queryFn: () => api<{ close: PeriodClose; items: SnapshotRow[] }>("GET", base(ws, project) + path`/closes/${period ?? ""}`),
+});
+
 export const useSnapshot = (ws: string, project: string, period: string | null) =>
-  useQuery({
-    enabled: period !== null,
-    queryKey: [...cycleKey(ws, project), "closes", period],
-    queryFn: () => api<{ close: PeriodClose; items: SnapshotRow[] }>("GET", base(ws, project) + path`/closes/${period ?? ""}`),
-  });
+  useQuery({ enabled: period !== null, ...snapshotQuery(ws, project, period) });
+
+/** Several closed months at once, in the order given. */
+export const useSnapshots = (ws: string, project: string, periods: readonly string[]) =>
+  useQueries({ queries: periods.map((p) => snapshotQuery(ws, project, p)) });
 
 export const useCyclePreview = (ws: string, project: string, period: string, enabled: boolean) =>
   useQuery({

@@ -64,7 +64,8 @@ test("two unpaid months are added up, and hover lists them", async ({ page }) =>
   await alice.dispose();
   await page.goto(`${seed.url}?view=calendar&cal=${month(-1)}`);
   const card = page.locator(`[data-day="${month(-1)}-01"]`).getByRole("button", { name: /Gecikən Müştəri/ }).first();
-  await expect(card).toContainText("1 050 · 2 ay");
+  // The line says what that month lacks (ADR-0162), the note the whole debt.
+  await expect(card).toContainText("450");
   await card.hover();
   const note = page.getByRole("tooltip");
   await expect(note).toContainText("2 ay ödənilməyib");
@@ -72,6 +73,7 @@ test("two unpaid months are added up, and hover lists them", async ({ page }) =>
   await expect(note).toContainText(/1 \S+ \d{4}600/);
   await expect(note).toContainText("Cəmi borc1 050");
   if (shot) await page.screenshot({ path: `${shot}/debt-calendar.png` });
+  await expect(page.locator(`[data-day="${month(-1)}-02"]`).getByTestId("calendar-late").first()).toContainText("1 050 · 2 ay");
   await page.mouse.move(0, 0);
   await expect(note).toHaveCount(0);
 
