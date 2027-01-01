@@ -17,6 +17,7 @@ ADR-0161 bağlanmış ayları yalnız həftədə göstərirdi. Ay görünüşün
 | Hər müştəri bir sətirdir: ad və məbləğ; ödəyib ✓, qismən ½, ödəməyib ! | Ay ekrana sığmağa davam edir, vəziyyət yalnız rəngdən asılı deyil |
 | Ödəyəndə aylıq məbləğ, ödəməyəndə qalıq yazılır; ödəməyənlər əvvəl gəlir | Kimin borcu qaldığı dərhal görünür |
 | Ayın başında plan, yığılan və qalıq | Ayın nəticəsi bir baxışda görünür |
+| Ödəməyənin üstünə gələndə bu günə qədərki bütün borcu çıxır | Aydakı qalıqla cəmi borc qarışmır, izah itmir |
 | Gecikmə zolaqları qalır | Onlar indiki borcu göstərir |
 
 Saxlanmış məlumatı olmayan keçmiş ayda "məlumat yoxdur" yazılır.

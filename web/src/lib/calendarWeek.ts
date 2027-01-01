@@ -69,8 +69,8 @@ export function liveEntry(item: Item, day: string, keys: PayKeys | null, today: 
 
 type Days = Pick<CycleInput, "due_day_field" | "due_start_field"> & { ended?: readonly EndedItem[] };
 
-/** A closed month's customers by payment day. */
-export function closedEntries(rows: readonly SnapshotRow[], month: Month, project: string, cycle: Days, keys: PayKeys): Map<string, WeekEntry[]> {
+/** A closed month's customers by payment day; `debts`: what each owes today. */
+export function closedEntries(rows: readonly SnapshotRow[], month: Month, project: string, cycle: Days, keys: PayKeys, debts?: ReadonlyMap<number, Debt>): Map<string, WeekEntry[]> {
   const out = new Map<string, WeekEntry[]>();
   for (const r of rows) {
     const day = payDayIn(r, { due_day_field: cycle.due_day_field, due_start_field: cycle.due_start_field ?? null })?.(month);
@@ -82,8 +82,9 @@ export function closedEntries(rows: readonly SnapshotRow[], month: Month, projec
     const ended = cycle.ended?.find((e) => e.number === r.number)?.on;
     if (ended && day > ended) continue;
     const a = amounts(r.fields, keys);
+    const owed = r.fields[keys.paid] === true ? undefined : debts?.get(r.number);
     const entry: WeekEntry = {
-      number: r.number, key: `${project}-${String(r.number)}`, title: r.title, status: r.status_name, days: 0, debt: null, fields: r.fields, ...a,
+      number: r.number, key: `${project}-${String(r.number)}`, title: r.title, status: r.status_name, days: 0, debt: owed && owed.total > a.rest ? owed : null, fields: r.fields, ...a,
       state: r.fields[keys.paid] === true ? "paid" : a.paid > 0 ? "partly" : "unpaid",
     };
     const list = out.get(day);

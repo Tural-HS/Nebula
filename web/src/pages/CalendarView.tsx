@@ -278,10 +278,15 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const isClosed = (m: Month) => past && m < monthOf(today) && closes.data?.some((c) => c.period === m) === true;
   const shut = months.filter(isClosed);
   const snapshots = useSnapshots(ws, project, shut);
+  // What a customer owes today, for the hover note of an unpaid past month.
+  const debts = new Map(flattenPages(lateQ.data?.pages ?? []).flatMap((it) => {
+    const d = debtOf(it, debtRule);
+    return d ? [[it.number, d] as const] : [];
+  }));
   const closed = new Map<Month, ReturnType<typeof closedEntries>>();
   shut.forEach((m, i) => {
     const rows = snapshots[i]?.data?.items;
-    if (rows && cycle.data && payKeys) closed.set(m, closedEntries(rows, m, project, cycle.data, payKeys));
+    if (rows && cycle.data && payKeys) closed.set(m, closedEntries(rows, m, project, cycle.data, payKeys, debts));
   });
   const weekList = weekDays && weekEntries(weekDays, { dated, next, closed, keys: payKeys, today });
   /** A day of a closed month: who was due then; undefined on any other day. */

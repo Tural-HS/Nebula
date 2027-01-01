@@ -128,19 +128,21 @@ const MARK: Record<PayState, string> = { paid: "✓", partly: "½", late: "!", u
 export function ClosedLine({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: number) => void }) {
   const amount = formatDecimal(e.state === "paid" ? e.plan : e.rest);
   return (
-    <button
-      type="button"
-      data-testid="calendar-closed"
-      data-state={e.state}
-      title={`${e.title}. ${stateText(e)}: ${amount}`}
-      aria-label={`${e.title}. ${stateText(e)}: ${amount}`}
-      onClick={() => { onOpen(e.number); }}
-      className={cn("flex h-[1.375rem] w-full min-w-0 shrink-0 items-center gap-1.5 rounded-md border px-1.5 text-left text-xs font-medium focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none", TONE[e.state].head, TONE[e.state].border)}
-    >
-      <span aria-hidden className="w-2.5 shrink-0 text-center font-bold">{MARK[e.state]}</span>
-      <span className="min-w-0 flex-1 truncate">{e.title}</span>
-      <span className="shrink-0 tabular-nums">{amount}</span>
-    </button>
+    <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
+      <button
+        type="button"
+        data-testid="calendar-closed"
+        data-state={e.state}
+        title={e.debt ? undefined : `${e.title}. ${stateText(e)}: ${amount}`}
+        aria-label={`${e.title}. ${stateText(e)}: ${amount}`}
+        onClick={() => { onOpen(e.number); }}
+        className={cn("flex h-[1.375rem] w-full min-w-0 shrink-0 items-center gap-1.5 rounded-md border px-1.5 text-left text-xs font-medium focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none", TONE[e.state].head, TONE[e.state].border)}
+      >
+        <span aria-hidden className="w-2.5 shrink-0 text-center font-bold">{MARK[e.state]}</span>
+        <span className="min-w-0 flex-1 truncate">{e.title}</span>
+        <span className="shrink-0 tabular-nums">{amount}</span>
+      </button>
+    </DebtHint>
   );
 }
 
@@ -200,6 +202,12 @@ export function ShortCard({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: 
           <span className="min-w-0 truncate">{stateText(e)}</span>
           {e.state !== "none" && <span className="shrink-0 font-semibold tabular-nums">{formatDecimal(e.state === "paid" ? e.plan : e.rest)}</span>}
         </span>
+        {e.debt && (
+          <span data-testid="week-debt" className="flex justify-between gap-2">
+            <span className="min-w-0 truncate">{tdb.total}, {tdb.months(e.debt.months.length)}</span>
+            <span className="shrink-0 font-semibold tabular-nums">{formatDecimal(e.debt.total)}</span>
+          </span>
+        )}
       </button>
     </DebtHint>
   );
