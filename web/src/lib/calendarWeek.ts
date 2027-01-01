@@ -75,9 +75,10 @@ export function closedEntries(rows: readonly SnapshotRow[], month: Month, projec
   for (const r of rows) {
     const day = payDayIn(r, { due_day_field: cycle.due_day_field, due_start_field: cycle.due_start_field ?? null })?.(month);
     if (!day) continue;
-    // Nothing falls due in or before the start month, or after the lease closed.
+    // Nothing falls due in or before the start month (what was paid all the
+    // same is shown), or after the lease closed.
     const start = cycle.due_start_field ? r.fields[cycle.due_start_field] : undefined;
-    if (typeof start === "string" && start !== "" && monthOf(start) >= month) continue;
+    if (r.fields[keys.paid] !== true && typeof start === "string" && start !== "" && monthOf(start) >= month) continue;
     const ended = cycle.ended?.find((e) => e.number === r.number)?.on;
     if (ended && day > ended) continue;
     const a = amounts(r.fields, keys);
@@ -94,6 +95,10 @@ export function closedEntries(rows: readonly SnapshotRow[], month: Month, projec
 
 const ORDER: Record<PayState, number> = { late: 0, unpaid: 1, partly: 2, expected: 3, none: 4, paid: 5 };
 
+/** Who still owes first. */
+export const sortEntries = (list: readonly WeekEntry[]): WeekEntry[] =>
+  [...list].sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.number - b.number);
+
 /**
  * The entries of each day. Days of a closed month come from its snapshot
  * only: an unpaid item still on such a day is in the snapshot too.
@@ -107,7 +112,7 @@ export function weekEntries(days: readonly string[], src: {
       ...(src.dated.get(d) ?? []).map((it) => liveEntry(it, d, src.keys, src.today)),
       ...(src.next.get(d) ?? []).map((n) => liveEntry(n.item, d, src.keys, src.today, n.planned)),
     ];
-    return [d, list.sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.number - b.number)];
+    return [d, sortEntries(list)];
   }));
 }
 

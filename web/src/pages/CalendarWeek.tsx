@@ -59,18 +59,7 @@ export function CalendarWeek({ days, entries, today, compact, fields, keys, memb
   const rows = rest.filter((f) => f.type !== "boolean");
   return (
     <div data-testid="calendar-week" className="flex min-h-0 flex-1 flex-col">
-      {(keys !== null || note) && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800 md:px-4">
-          {keys && (
-            <p data-testid="calendar-week-sum" className="flex flex-wrap gap-x-5 tabular-nums">
-              <span>{tc.weekPlan} <b>{formatDecimal(all.plan)}</b></span>
-              <span>{tc.weekPaid} <b className="text-emerald-800 dark:text-emerald-300">{formatDecimal(all.paid)}</b></span>
-              <span>{tc.weekRest} <b className="text-red-800 dark:text-red-300">{formatDecimal(all.rest)}</b></span>
-            </p>
-          )}
-          {note && <p role="status" className="text-zinc-600 dark:text-zinc-400">{note}</p>}
-        </div>
-      )}
+      <PaySums sum={keys && all} note={note} />
       <div className={cn("min-h-0 flex-1 overflow-auto", !compact && "grid grid-cols-[repeat(7,minmax(10.5rem,1fr))]")}>
         {compact && shown.length === 0 && <p className="px-4 py-6 text-center text-sm text-zinc-600 dark:text-zinc-400">{tc.weekEmpty}</p>}
         {shown.map((d) => {
@@ -112,6 +101,46 @@ export function CalendarWeek({ days, entries, today, compact, fields, keys, memb
         })}
       </div>
     </div>
+  );
+}
+
+/** The plan, what came in and what is left, with a note on the month. */
+export function PaySums({ sum, note }: { sum: { plan: number; paid: number; rest: number } | null; note: string | null }) {
+  if (!sum && !note) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800 md:px-4">
+      {sum && (
+        <p data-testid="calendar-week-sum" className="flex flex-wrap gap-x-5 tabular-nums">
+          <span>{tc.weekPlan} <b>{formatDecimal(sum.plan)}</b></span>
+          <span>{tc.weekPaid} <b className="text-emerald-800 dark:text-emerald-300">{formatDecimal(sum.paid)}</b></span>
+          <span>{tc.weekRest} <b className="text-red-800 dark:text-red-300">{formatDecimal(sum.rest)}</b></span>
+        </p>
+      )}
+      {note && <p role="status" className="text-zinc-600 dark:text-zinc-400">{note}</p>}
+    </div>
+  );
+}
+
+/** Shape beside the colour, so the state does not hang on colour alone. */
+const MARK: Record<PayState, string> = { paid: "✓", partly: "½", late: "!", unpaid: "!", expected: "", none: "" };
+
+/** A closed month's customer as one line of a day cell (ADR-0162). */
+export function ClosedLine({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: number) => void }) {
+  const amount = formatDecimal(e.state === "paid" ? e.plan : e.rest);
+  return (
+    <button
+      type="button"
+      data-testid="calendar-closed"
+      data-state={e.state}
+      title={`${e.title}. ${stateText(e)}: ${amount}`}
+      aria-label={`${e.title}. ${stateText(e)}: ${amount}`}
+      onClick={() => { onOpen(e.number); }}
+      className={cn("flex h-[1.375rem] w-full min-w-0 shrink-0 items-center gap-1.5 rounded-md border px-1.5 text-left text-xs font-medium focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none", TONE[e.state].head, TONE[e.state].border)}
+    >
+      <span aria-hidden className="w-2.5 shrink-0 text-center font-bold">{MARK[e.state]}</span>
+      <span className="min-w-0 flex-1 truncate">{e.title}</span>
+      <span className="shrink-0 tabular-nums">{amount}</span>
+    </button>
   );
 }
 
@@ -162,7 +191,7 @@ function Flag({ name, on }: { name: string; on: boolean }) {
   );
 }
 
-function ShortCard({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: number) => void }) {
+export function ShortCard({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: number) => void }) {
   return (
     <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
       <button type="button" data-testid="week-card" data-state={e.state} onClick={() => { onOpen(e.number); }} className={cn(cardClass, TONE[e.state].border, TONE[e.state].head, "px-2 py-1 text-xs")}>

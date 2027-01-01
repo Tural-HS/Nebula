@@ -8,7 +8,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useState, type CSS
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
 import { api, path } from "../api/client";
-import { useCloses, useCycle, useSnapshot } from "../api/cycle";
+import { useCloses, useCycle, useSnapshots } from "../api/cycle";
 import { itemsQueryString, keys, useItems, useProjectRules, type ItemFilters, type ReportConfig } from "../api/hooks";
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
@@ -22,14 +22,14 @@ import { tw } from "../i18n-workdays";
 import { debtOf, debtText, type Debt, type DebtFields } from "../lib/debt";
 import { itemLateLevel, LATE_CHIP, LATE_DOT, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
 import { addDays, byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, weekTitle, type Month, type NextDue } from "../lib/calendar";
-import { closedEntries, weekEntries, weekOf } from "../lib/calendarWeek";
+import { closedEntries, sortEntries, sumEntries, weekEntries, weekOf, type WeekEntry } from "../lib/calendarWeek";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
 import { formatDecimal } from "../lib/views";
 import { dayLookup, type DayInfo } from "../lib/workdays";
-import { CalendarWeek } from "./CalendarWeek";
+import { CalendarWeek, ClosedLine, PaySums, ShortCard } from "./CalendarWeek";
 import { itemSaveErrorText } from "../lib/approvals";
 
 // ---------------------------------------------------------------------------
@@ -271,20 +271,21 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
 
   // A closed month is shown from its snapshot: its items are on the next one.
   const payKeys = useMemo(() => (!byField && report && paid ? { plan: report.plan_field, remaining: report.remaining_field, paid } : null), [byField, report, paid]);
-  const past = week !== null && payKeys !== null && cycle.data?.enabled === true && monthOf(from) < monthOf(today);
+  const past = payKeys !== null && cycle.data?.enabled === true && monthOf(from) < monthOf(today);
   const closes = useCloses(ws, project, past);
+  const months: Month[] = [];
+  for (let m = monthOf(from); m <= monthOf(to); m = shiftMonth(m, 1)) months.push(m);
   const isClosed = (m: Month) => past && m < monthOf(today) && closes.data?.some((c) => c.period === m) === true;
-  const months = monthOf(from) === monthOf(to) ? [monthOf(from)] : [monthOf(from), monthOf(to)];
-  const snapA = useSnapshot(ws, project, isClosed(monthOf(from)) ? monthOf(from) : null);
-  const snapB = useSnapshot(ws, project, months.length > 1 && isClosed(monthOf(to)) ? monthOf(to) : null);
-  const weekList = useMemo(() => {
-    if (!weekDays) return null;
-    const closed = new Map<Month, ReturnType<typeof closedEntries>>();
-    for (const [m, s] of [[monthOf(to), snapB.data], [monthOf(from), snapA.data]] as const) {
-      if (s && cycle.data && payKeys) closed.set(m, closedEntries(s.items, m, project, cycle.data, payKeys));
-    }
-    return weekEntries(weekDays, { dated, next, closed, keys: payKeys, today });
-  }, [weekDays, from, to, snapA.data, snapB.data, cycle.data, payKeys, project, dated, next, today]);
+  const shut = months.filter(isClosed);
+  const snapshots = useSnapshots(ws, project, shut);
+  const closed = new Map<Month, ReturnType<typeof closedEntries>>();
+  shut.forEach((m, i) => {
+    const rows = snapshots[i]?.data?.items;
+    if (rows && cycle.data && payKeys) closed.set(m, closedEntries(rows, m, project, cycle.data, payKeys));
+  });
+  const weekList = weekDays && weekEntries(weekDays, { dated, next, closed, keys: payKeys, today });
+  /** A day of a closed month: who was due then; undefined on any other day. */
+  const closedDay = (d: string) => (closed.has(monthOf(d)) ? sortEntries(closed.get(monthOf(d))?.get(d) ?? []) : undefined);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -353,33 +354,42 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   if (range.query.isPending) return <div className="flex h-full flex-col">{header}<Spinner /></div>;
   if (range.query.isError) return <div className="flex h-full flex-col">{header}<ErrorState error={range.query.error} onRetry={() => void range.query.refetch()} /></div>;
 
-  if (weekList && weekDays) {
-    const stored = [cycle, closes, snapA, snapB];
-    const failed = stored.find((q) => q.isError && q.fetchStatus === "idle");
-    if (failed) return <div className="flex h-full flex-col">{header}<ErrorState error={failed.error} onRetry={() => void failed.refetch()} /></div>;
-    // Not the live items first and the closed month's a moment later.
-    if (stored.some((q) => q.isLoading)) return <div className="flex h-full flex-col">{header}<Spinner /></div>;
-    const shut = months.filter(isClosed);
-    const filtered = filters.q !== "" || filters.assignee !== "" || Object.entries(filters).some(([k, v]) => !["q", "assignee", "sort", "due"].includes(k) && (typeof v === "object" ? Object.keys(v as object).length > 0 : Boolean(v)));
-    const note = [
-      ...shut.map((m) => tc.weekClosed(monthTitle(m))),
-      ...(shut.length > 0 && filtered ? [tc.weekNoFilter] : []),
-      ...(past ? months.filter((m) => m < monthOf(today) && !isClosed(m)).map((m) => tc.weekNoData(monthTitle(m))) : []),
-    ].join(" ");
+  const stored = [cycle, closes, ...snapshots];
+  const failed = stored.find((q) => q.isError && q.fetchStatus === "idle");
+  // Not the live items first and the closed month's a moment later. The month
+  // itself is worth showing without them, a guest or a failed read included.
+  const waiting = stored.some((q) => q.isLoading);
+  if (weekDays && failed) return <div className="flex h-full flex-col">{header}<ErrorState error={failed.error} onRetry={() => void failed.refetch()} /></div>;
+  if (waiting && monthOf(from) < monthOf(today)) return <div className="flex h-full flex-col">{header}<Spinner /></div>;
+  const filtered = filters.q !== "" || filters.assignee !== "" || Object.entries(filters).some(([k, v]) => !["q", "assignee", "sort", "due"].includes(k) && (typeof v === "object" ? Object.keys(v as object).length > 0 : Boolean(v)));
+  /** What to know about these months: closed, or nothing was kept. */
+  const noteOf = (list: readonly Month[]) => [
+    ...list.filter((m) => closed.has(m)).map((m) => tc.weekClosed(monthTitle(m))),
+    ...(filtered && list.some((m) => closed.has(m)) ? [tc.weekNoFilter] : []),
+    ...(past && closes.data ? list.filter((m) => m < monthOf(today) && !isClosed(m)).map((m) => tc.weekNoData(monthTitle(m))) : []),
+  ].join(" ") || null;
+
+  if (weekList) {
     return (
       <div className="flex h-full flex-col">
         {header}
-        <CalendarWeek days={weekDays} entries={weekList} today={today} compact={compact} fields={detailFields} keys={payKeys} members={members} info={lookup.info} note={note || null} onOpen={onOpen} />
+        <CalendarWeek days={weekDays} entries={weekList} today={today} compact={compact} fields={detailFields} keys={payKeys} members={members} info={lookup.info} note={noteOf(months)} onOpen={onOpen} />
       </div>
     );
   }
 
+  const monthNote = failed && past ? t.errorGeneric : noteOf([month]);
+  const sums = monthNote && (
+    <PaySums note={monthNote} sum={closed.has(month) ? sumEntries([...(closed.get(month)?.values() ?? [])].flat()) : null} />
+  );
+
   if (compact) {
-    const days = monthDays(month).filter((d) => dated.has(d) || next.has(d));
+    const days = monthDays(month).filter((d) => closedDay(d)?.length ?? (dated.has(d) || next.has(d)));
     return (
       <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}>
       <div className="flex h-full flex-col">
         {header}
+        {sums}
         <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
           {days.length === 0 && <p className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">{words.agendaEmpty}</p>}
           {days.map((d) => (
@@ -389,12 +399,13 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                 <DayNote info={lookup.info(d)} />
               </h3>
               <ul>
-                {(dated.get(d) ?? []).map((it) => (
+                {closedDay(d)?.map((e) => <li key={"closed:" + String(e.number)} className="px-3 py-1.5"><ShortCard entry={e} onOpen={onOpen} /></li>)}
+                {(closed.has(month) ? [] : dated.get(d) ?? []).map((it) => (
                   <li key={it.id}>
                     <AgendaRow item={it} members={members} onOpen={onOpen} />
                   </li>
                 ))}
-                {(next.get(d) ?? []).map((n) => (
+                {(closed.has(month) ? [] : next.get(d) ?? []).map((n) => (
                   <li key={"next:" + n.item.id} className="px-3 py-1.5">
                     <NextCard today={today} next={n} report={report} members={members} onOpen={onOpen} className="min-h-11 text-sm" />
                   </li>
@@ -425,14 +436,16 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
     );
   }
 
-  const dayList = dayOpen ? (dated.get(dayOpen) ?? []) : [];
-  const dayNext = dayOpen ? (next.get(dayOpen) ?? []) : [];
+  const dayClosed = dayOpen ? closedDay(dayOpen) : undefined;
+  const dayList = dayOpen && !dayClosed ? (dated.get(dayOpen) ?? []) : [];
+  const dayNext = dayOpen && !dayClosed ? (next.get(dayOpen) ?? []) : [];
   const dayLate = dayOpen ? (late.get(dayOpen) ?? []) : [];
   return (
     <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}>
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragCancel={() => { setDrag(null); }} onDragEnd={onDragEnd}>
       <div className="flex h-full flex-col">
         {header}
+        {sums}
         <div className="flex min-h-0 flex-1">
           <div role="grid" aria-label={monthTitle(month)} data-testid="calendar-grid" className="flex min-w-0 flex-1 flex-col overflow-auto">
             {/* The weekday names and the weeks are rows of one grid (WAI-ARIA). */}
@@ -464,6 +477,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                       today={d === today}
                       info={lookup.info(d)}
                       perDay={perDay}
+                      closed={closedDay(d)}
                       items={dated.get(d) ?? []}
                       late={late.get(d) ?? []}
                       next={next.get(d) ?? []}
@@ -496,6 +510,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
       <DragOverlay dropAnimation={null}>{drag ? <CardBody item={drag} members={members} className="shadow-lg ring-2 ring-brand-500" /> : null}</DragOverlay>
       <Dialog open={dayOpen !== null} onClose={() => { setDayOpen(null); }} title={dayOpen ? `${tc.weekdaysLong[weekday(dayOpen)]}, ${formatDate(dayOpen)}` : ""}>
         <ul className="flex flex-col gap-1.5">
+          {dayClosed?.map((e) => <li key={"closed:" + String(e.number)}><ShortCard entry={e} onOpen={(n) => { setDayOpen(null); onOpen(n); }} /></li>)}
           {dayList.map((it) => (
             <li key={it.id}>
               <button type="button" className="w-full text-left" onClick={() => { setDayOpen(null); onOpen(it.number); }}>
@@ -596,8 +611,8 @@ function MoreButton({ tone, onClick, children }: { tone: keyof typeof MORE_TONE;
   );
 }
 
-function DayCell({ day, inMonth, today, info, perDay, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
-  day: string; inMonth: boolean; today: boolean; info: DayInfo; perDay: number; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
+function DayCell({ day, inMonth, today, info, perDay, closed: past, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
+  day: string; inMonth: boolean; today: boolean; info: DayInfo; perDay: number; closed: WeekEntry[] | undefined; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
   onOpen: (n: number) => void; onMore: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "day:" + day, disabled: !canEdit });
@@ -605,9 +620,12 @@ function DayCell({ day, inMonth, today, info, perDay, items, late, next, todayDa
   // is not behind "+n"), then next payments, then late strips; one button
   // opens whatever has no room.
   const closed = (it: Item) => it.status.category === "done" || it.status.category === "canceled";
+  // A day of a closed month shows what was kept of it instead (ADR-0162).
   const entries = [
-    ...[...items].sort((a, b) => Number(closed(a)) - Number(closed(b))).map((it) => ({ kind: "item" as const, it })),
-    ...next.map((n) => ({ kind: "next" as const, n })),
+    ...(past ? past.map((c) => ({ kind: "closed" as const, c })) : [
+      ...[...items].sort((a, b) => Number(closed(a)) - Number(closed(b))).map((it) => ({ kind: "item" as const, it })),
+      ...next.map((n) => ({ kind: "next" as const, n })),
+    ]),
     ...late.map((l) => ({ kind: "late" as const, l })),
   ];
   const { shown, more } = overflow(entries, perDay);
@@ -618,7 +636,7 @@ function DayCell({ day, inMonth, today, info, perDay, items, late, next, todayDa
     <div
       ref={setNodeRef}
       role="gridcell"
-      aria-label={tc.dayItems(label, items.length)}
+      aria-label={tc.dayItems(label, past?.length ?? items.length)}
       data-day={day}
       data-nonworking={info.working ? undefined : (info.kind ?? undefined)}
       title={info.name ?? undefined}
@@ -640,12 +658,14 @@ function DayCell({ day, inMonth, today, info, perDay, items, late, next, todayDa
           {Number(day.slice(8))}
         </span>
       </span>
-      {shown.map((e) => (e.kind === "item"
+      {shown.map((e) => (e.kind === "closed"
+        ? <ClosedLine key={"closed:" + String(e.c.number)} entry={e.c} onOpen={onOpen} />
+        : e.kind === "item"
         ? <DraggableCard key={e.it.id} item={e.it} members={members} canEdit={canEdit} onOpen={onOpen} compact />
         : e.kind === "next"
         ? <NextCard key={"next:" + e.n.item.id} compact today={todayDate} next={e.n} report={report} members={members} onOpen={onOpen} />
         : <LateStrip key={"late:" + e.l.item.id} late={e.l} onOpen={onOpen} />))}
-      {more > 0 && (hidden.size > 1 || hidden.has("item")
+      {more > 0 && (hidden.size > 1 || hidden.has("item") || hidden.has("closed")
         ? <MoreButton tone="brand" onClick={onMore}>{tc.more(more)}</MoreButton>
         : hidden.has("next")
         ? <MoreButton tone="neutral" onClick={onMore}>{tc.moreNext(more)}</MoreButton>

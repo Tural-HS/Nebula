@@ -50,12 +50,13 @@ describe("the calendar's week (ADR-0161)", () => {
       row(3, { loan: "2031-11-24", monthly: 500, balance: 500 }), // starts this month: nothing due yet
       row(4, { pay_day: "2031-01-24", monthly: 500, balance: 500 }), // the lease closed before
       row(5, { monthly: 500 }), // no day
+      row(6, { loan: "2031-11-24", monthly: 300, balance: 0, paid: true }), // starts this month, but has paid
     ];
     const nov = closedEntries(rows, "2031-11", "PAY", cycle, keys);
     expect([...nov.keys()]).toEqual(["2031-11-24"]);
     const dated = new Map([["2031-11-24", [item({ monthly: 700, balance: 700 }, { number: 2, overdue: true })]]]);
     const list = weekEntries(weekOf("2031-11-24"), { dated, next: new Map(), closed: new Map([["2031-11", nov]]), keys, today: "2031-12-27" }).get("2031-11-24") ?? [];
-    expect(list.map((e) => [e.key, e.state])).toEqual([["PAY-2", "unpaid"], ["PAY-1", "paid"]]);
-    expect(sumEntries(list)).toEqual({ plan: 1600, paid: 900, rest: 700 });
+    expect(list.map((e) => [e.key, e.state])).toEqual([["PAY-2", "unpaid"], ["PAY-1", "paid"], ["PAY-6", "paid"]]);
+    expect(sumEntries(list)).toEqual({ plan: 1900, paid: 1200, rest: 700 });
   });
 });

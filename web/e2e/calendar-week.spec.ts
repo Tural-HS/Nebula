@@ -31,6 +31,16 @@ test.beforeAll(async () => {
   await alice.dispose();
 });
 
+test("a closed month shows who paid in the month too (ADR-0162)", async ({ page }) => {
+  await page.goto(`${seed.url}?view=calendar&cal=${month(-1)}`);
+  const lines = page.locator(`[data-day="${month(-1)}-10"]`).getByTestId("calendar-closed");
+  await expect(lines).toHaveCount(2);
+  await expect(lines.first()).toContainText("150");
+  await expect(lines.last()).toContainText("Ödəyən Müştəri");
+  await expect(page.getByTestId("calendar-week-sum")).toContainText("650");
+  if (shot) await page.screenshot({ path: `${shot}/past-month.png` });
+});
+
 test("a closed month's week shows who paid, in full", async ({ page }) => {
   await page.goto(`${seed.url}?view=calendar&cal=${month(-1)}&cols=key,title,field.phone`);
   await page.getByRole("button", { name: "Həftə", exact: true }).click();
