@@ -69,7 +69,7 @@ export function BulkBar({ ws, project, projectKey, selected, types, assignable, 
   const [passiveFor, setPassiveFor] = useState<boolean | null>(null);
   const toPassive = selected.filter((it) => !it.passive);
   const toActive = selected.filter((it) => it.passive);
-  const editable = [...fields.values()].filter((f) => !f.archived && f.next_number == null && BULK_FIELD_TYPES.has(f.type));
+  const editable = [...fields.values()].filter((f) => !f.archived && f.next_number == null && f.follows === undefined && BULK_FIELD_TYPES.has(f.type));
   const def = fields.get(fieldKey);
   const statusNames = commonStatusNames(types, selected);
   const setStatus = (name: string) => {

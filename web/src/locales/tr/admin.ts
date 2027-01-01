@@ -201,6 +201,7 @@ export const ta = {
   copyProject: "Hedef proje",
   copyMatch: "Eşleştirme alanı",
   copyFields: "Kopyalanacak alanlar",
+  copyFollow: "Yalnızca buradan değişen alanlar (hedefte elle değiştirilemez)",
   copyCreate: "Hedefte yoksa oluştur (aynı başlık ve alanlarla)",
   setFrom: "Değer kaynağı",
   setFixed: "Sabit değer",

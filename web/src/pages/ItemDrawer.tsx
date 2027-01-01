@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ApiError } from "../api/client";
-import { keys, useAddChoice, useAssignable, useDeleteItem, useMe, useFields, useItem, useItemTypes, useMembers, useProjects, useTransitions, useUpdateItem, type ItemPatch } from "../api/hooks";
+import { keys, useAddChoice, useAssignable, useDeleteItem, useMe, useFields, useItem, useItemTypes, useMembers, useProjectRules, useProjects, useTransitions, useUpdateItem, type ItemPatch } from "../api/hooks";
 import type { FieldValue, Item } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ApprovalBadge, ApprovalPanel, RequestApprovalDialog } from "../components/Approvals";
@@ -34,6 +34,7 @@ import { tap } from "../i18n-approvals";
 import { tps } from "../i18n-passive";
 import { approvalErrorCode, approvalErrorText, isLocked } from "../lib/approvals";
 import { cn } from "../lib/cn";
+import { withFollowed } from "../lib/formula";
 import { formatDateTime } from "../lib/format";
 import { inlineLink, phoneRows } from "./phoneRows";
 import { callHref, paymentOf, type PayFields } from "../lib/phoneCards";
@@ -219,6 +220,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav, pay, t
   const assignable = useAssignable(ws, project);
   const types = useItemTypes(ws);
   const fields = useFields(ws);
+  const rules = useProjectRules(ws, project);
   const addChoice = useAddChoice(ws);
   const transitions = useTransitions(ws, project, item.number);
   const me = useMe();
@@ -323,7 +325,7 @@ function ItemDetails({ ws, project, item, canEdit, isAdmin, onClose, nav, pay, t
 
   const type = types.data?.find((x) => x.id === item.type.id);
   const boundFields = [...(type?.fields ?? [])].sort((a, b) => a.position - b.position);
-  const defs = new Map((fields.data ?? []).map((f) => [f.key, f]));
+  const defs = new Map(withFollowed(fields.data ?? [], rules.data?.followed).map((f) => [f.key, f]));
   const memberMap = new Map((members.data ?? []).map((m) => [m.user_id, m]));
   // A strict project removes items only with the red "Sil" above the table
   // (the bulk bar), which moves them to the hidden

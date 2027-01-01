@@ -852,6 +852,9 @@ func updateItemTx(ctx context.Context, tx pgx.Tx, p UpdateItemParams, in checked
 			maps.Copy(changes, fieldChanges)
 		}
 		if !p.revert && p.ActorID != uuid.Nil {
+			if err := checkFollowed(ctx, tx, p.WorkspaceID, p.ProjectID, changes, newFields); err != nil {
+				return err
+			}
 			if err := checkDocumentPeriod(ctx, tx, id, p.Admin, changes, newFields); err != nil {
 				return err
 			}

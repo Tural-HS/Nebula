@@ -233,3 +233,81 @@ func TestCopyFieldsAction(t *testing.T) {
 		t.Fatalf("unfinished or failed jobs: %d", n)
 	}
 }
+
+// Followed fields (ADR-0160): the target's value always is the source's.
+func TestCopyFieldsFollow(t *testing.T) {
+	e := newP1Env(t)
+	e.setup()
+	base := "/api/v1/workspaces/acme/automations"
+	e.must(201, "alice", "POST", "/api/v1/workspaces/acme/projects", map[string]any{"key": "MAH", "name": "Monthly"})
+	for _, f := range []map[string]any{
+		{"key": "nv_number", "name": "NV", "type": "text"},
+		{"key": "sent", "name": "Sent", "type": "boolean"},
+		{"key": "amount", "name": "Amount", "type": "number"},
+	} {
+		e.must(201, "alice", "POST", fieldsPath, f)
+		e.must(200, "alice", "PUT", bindPath("task", f["key"].(string)), map[string]any{})
+	}
+	rule := func(follow []string, conds ...any) map[string]any {
+		return map[string]any{"name": "REY to MAH", "trigger": "item.updated", "conditions": conds,
+			"actions": []any{map[string]any{"type": "copy_fields", "project": "MAH", "match": "nv_number",
+				"fields": []string{"sent", "amount"}, "follow": follow}}}
+	}
+	source := map[string]any{"field": "project", "op": "eq", "value": "ACME"}
+	for name, c := range map[string]struct {
+		body  map[string]any
+		field string
+	}{
+		"not copied":     {rule([]string{"nv_number"}, source), "actions[0].follow[0]"},
+		"listed twice":   {rule([]string{"sent", "sent"}, source), "actions[0].follow[1]"},
+		"source unnamed": {rule([]string{"sent"}), "actions[0].follow"},
+	} {
+		if r := e.call("alice", "POST", base, c.body); r.Status != 422 || errField(r) != c.field {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	e.must(201, "alice", "POST", base, rule([]string{"sent"}, source))
+
+	nv := map[string]any{"nv_number": "NV-1", "amount": 10}
+	e.must(201, "alice", "POST", items, map[string]any{"title": "Lease", "fields": nv})
+	e.must(201, "alice", "POST", mahItems, map[string]any{"title": "Customer", "fields": nv})
+	e.must(201, "alice", "POST", mahItems, map[string]any{"title": "No lease", "fields": map[string]any{"nv_number": "NV-2"}})
+	e.drain()
+	version := func(path string) any { return e.must(200, "alice", "GET", path, nil).Body["version"] }
+	patch := func(path string, fields map[string]any) map[string]any {
+		return map[string]any{"version": version(path), "fields": fields}
+	}
+	sent := func() any {
+		return e.must(200, "alice", "GET", mahItems+"/1", nil).Body["fields"].(map[string]any)["sent"]
+	}
+
+	got := e.must(200, "carol", "GET", "/api/v1/workspaces/acme/projects/MAH/rules", nil).Body["followed"]
+	if l, ok := got.([]any); !ok || len(l) != 1 || l[0].(map[string]any)["key"] != "sent" || l[0].(map[string]any)["project"] != "ACME" {
+		t.Fatalf("followed: %v", got)
+	}
+
+	// Nobody ticks it in the target, not even an admin; other fields are free.
+	for _, who := range []string{"alice", "carol"} {
+		if r := e.call(who, "PATCH", mahItems+"/1", patch(mahItems+"/1", map[string]any{"sent": true})); r.Status != 409 {
+			t.Fatalf("%s changed a followed field: %d %s", who, r.Status, r.Raw)
+		}
+	}
+	e.must(200, "carol", "PATCH", mahItems+"/1", patch(mahItems+"/1", map[string]any{"amount": 11}))
+	// Without a source item there is nothing to follow.
+	e.must(200, "carol", "PATCH", mahItems+"/2", patch(mahItems+"/2", map[string]any{"sent": true}))
+
+	e.must(200, "carol", "PATCH", items+"/1", patch(items+"/1", map[string]any{"sent": true}))
+	e.drain()
+	if sent() != true {
+		t.Fatalf("not copied: %v", sent())
+	}
+
+	// The source's monthly reset empties the target's field too, and only it.
+	e.must(200, "alice", "PUT", cyclePath, map[string]any{"enabled": true, "day_of_month": 1, "clear_fields": []string{"sent", "amount"}})
+	e.must(201, "alice", "POST", cyclePath+"/close", map[string]any{})
+	e.drain()
+	f := e.must(200, "alice", "GET", mahItems+"/1", nil).Body["fields"].(map[string]any)
+	if f["sent"] != nil || f["amount"] != 10.0 {
+		t.Fatalf("after the source's reset: %v", f)
+	}
+}

@@ -116,6 +116,8 @@ interface CondRow { field: string; op: ConditionOp; text: string }
 interface ActRow {
   type: RuleAction["type"]; status_id: string; user_id: string; key: string; text: string; to: string; subject: string; body: string;
   project: string; match: string; fields: string[]; create: boolean;
+  /** copy_fields: the copied fields the target may not change (ADR-0160). */
+  follow: string[];
   /** send_email: to the recipients right away, not the daily mail (ADR-0096). */
   direct: boolean;
   /** set_field: copy this field of the item instead of a fixed value (ADR-0062). */
@@ -130,7 +132,7 @@ interface ActRow {
 
 const emptyAction = (): ActRow => ({
   type: "set_assignee", status_id: "", user_id: "", key: "", text: "", to: "assignee", subject: "[{{item.key}}] {{item.title}}", body: "{{item.key}}: {{item.status}}",
-  project: "", match: "", fields: [], create: false, from: "", direct: false,
+  project: "", match: "", fields: [], create: false, follow: [], from: "", direct: false,
   template_id: "", holders: "source", approve: false, start_on: "", start_from: "", exclusive: false,
 });
 
@@ -152,6 +154,7 @@ function toRows(r: Rule | null): { conds: CondRow[]; acts: ActRow[] } {
       match: a.match ?? "",
       fields: a.fields ?? [],
       create: a.create ?? false,
+      follow: a.follow ?? [],
       direct: a.direct ?? false,
       from: a.from ?? "",
       template_id: a.template_id ?? "",
@@ -199,7 +202,7 @@ function RuleEditor({ ws, ctx, rule, onDone }: { ws: string; ctx: Ctx; rule: Rul
         case "send_email":
           return { type: "send_email", to: recipients(a.to), subject: a.subject, body: a.body, ...(a.direct ? { direct: true } : {}) };
         case "copy_fields":
-          return { type: "copy_fields", project: a.project, match: a.match, fields: a.fields.filter((k) => k !== a.match), ...(a.create ? { create: true } : {}) };
+          return { type: "copy_fields", project: a.project, match: a.match, fields: a.fields.filter((k) => k !== a.match), ...(a.create ? { create: true } : {}), ...(a.follow.some((k) => a.fields.includes(k)) ? { follow: a.follow.filter((k) => a.fields.includes(k) && k !== a.match) } : {}) };
         case "create_linked":
           // Without a fixed field (ADR-0120): one live linked item in the project.
           return a.key
@@ -414,6 +417,19 @@ function CopyFieldsEditor({ row, ctx, onChange }: { row: ActRow; ctx: Ctx; onCha
         <input type="checkbox" className="accent-brand-600" checked={row.create} onChange={(e) => { onChange({ create: e.target.checked }); }} />
         {ta.copyCreate}
       </label>
+      {row.fields.length > 0 && (
+        <fieldset>
+          <legend className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">{ta.copyFollow}</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {copyable.filter((f) => row.fields.includes(f.key)).map((f) => (
+              <label key={f.key} className="flex items-center gap-1.5 text-sm">
+                <input type="checkbox" className="accent-brand-600" checked={row.follow.includes(f.key)} onChange={() => { onChange({ follow: toggleKey(row.follow, f.key) }); }} />
+                {f.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{ta.copyHint}</p>
     </div>
   );

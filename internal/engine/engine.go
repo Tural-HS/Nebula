@@ -862,8 +862,15 @@ func (e *Engine) runAutomation(ctx context.Context, j store.Job) error {
 	// trigger only opted-in rules, one level deep (ADR-0093). A monthly close (ADR-0051) resets a whole
 	// project at once; that reset is not copied into another project.
 	for _, a := range rule.Actions {
-		if a.Type != store.ActionCopyFields || isCycleReset(ev) {
+		if a.Type != store.ActionCopyFields {
 			continue
+		}
+		if isCycleReset(ev) {
+			// But a field that follows the source is emptied with it (ADR-0160).
+			if len(a.Follow) == 0 {
+				continue
+			}
+			a.Fields, a.Create = a.Follow, false
 		}
 		if err := e.copyFields(actx, log, wsID, item, a); err != nil {
 			return err

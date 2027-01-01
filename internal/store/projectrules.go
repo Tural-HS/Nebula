@@ -166,6 +166,9 @@ type ProjectRules struct {
 	// CardFields (ADR-0153): the fields a phone's list card shows, in
 	// order; empty = the view's first columns.
 	CardFields []string `json:"card_fields"`
+	// Followed (ADR-0160): the fields whose values come from another
+	// project's rule. Read-only: ignored when the rules are saved.
+	Followed []FollowedField `json:"followed,omitempty"`
 }
 
 // ReportConfig names the fields of the report panel: the plan (e.g. monthly
@@ -187,9 +190,10 @@ func (s *Store) GetProjectRules(ctx context.Context, wsID, projectID uuid.UUID) 
 	err := s.pool.QueryRow(ctx, `SELECT complete_fields, late_fields, summary, queues, report, reminders, remind_project, queue_scope, remind_email, periods, grace_days, mail_only, flag_reminder, card_fields
 		FROM project_rules WHERE workspace_id = $1 AND project_id = $2`,
 		wsID, projectID).Scan(&out.CompleteFields, &out.LateFields, &out.Summary, &out.Queues, &out.Report, &out.Reminders, &out.RemindProject, &out.QueueScope, &out.RemindEmail, &out.Periods, &out.GraceDays, &out.MailOnly, &out.FlagReminder, &out.CardFields)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return out, err
 	}
+	out.Followed, err = followedFields(ctx, s.pool, wsID, projectID)
 	return out, err
 }
 
