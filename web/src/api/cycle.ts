@@ -91,8 +91,9 @@ const cycleKey = (ws: string, project: string) => [...keys.items(ws, project), "
 export const useCycle = (ws: string, project: string, enabled = true) =>
   useQuery({ enabled, queryKey: cycleKey(ws, project), queryFn: () => api<Cycle>("GET", base(ws, project)) });
 
-export const useCloses = (ws: string, project: string) =>
+export const useCloses = (ws: string, project: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: [...cycleKey(ws, project), "closes"],
     queryFn: async () => (await api<{ closes: PeriodClose[] }>("GET", base(ws, project) + "/closes")).closes,
   });

@@ -8,7 +8,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useState, type CSS
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
 import { api, path } from "../api/client";
-import { useCycle } from "../api/cycle";
+import { useCloses, useCycle, useSnapshot } from "../api/cycle";
 import { itemsQueryString, keys, useItems, useProjectRules, type ItemFilters, type ReportConfig } from "../api/hooks";
 import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
@@ -21,13 +21,15 @@ import { tdb } from "../i18n-debt";
 import { tw } from "../i18n-workdays";
 import { debtOf, debtText, type Debt, type DebtFields } from "../lib/debt";
 import { itemLateLevel, LATE_CHIP, LATE_DOT, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
-import { byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, type Month, type NextDue } from "../lib/calendar";
+import { addDays, byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, weekTitle, type Month, type NextDue } from "../lib/calendar";
+import { closedEntries, weekEntries, weekOf } from "../lib/calendarWeek";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
 import { formatDecimal } from "../lib/views";
 import { dayLookup, type DayInfo } from "../lib/workdays";
+import { CalendarWeek } from "./CalendarWeek";
 import { itemSaveErrorText } from "../lib/approvals";
 
 // ---------------------------------------------------------------------------
@@ -164,7 +166,7 @@ function useRangeItems(ws: string, project: string, filters: ItemFilters, from: 
   return { query: q, truncated: loaded >= CALENDAR_CAP && hasNextPage };
 }
 
-export function CalendarView({ ws, project, filters, dateField, cardFields = [], month, today, onMonth, members, canEdit, compact, onOpen }: {
+export function CalendarView({ ws, project, filters, dateField, cardFields = [], detailFields = [], month, week = null, today, onMonth, onWeek, members, canEdit, compact, onOpen }: {
   ws: string;
   project: string;
   filters: ItemFilters;
@@ -172,10 +174,15 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   dateField?: FieldDefinition | undefined;
   /** Select fields shown on cards as coloured chips (ADR-0087). */
   cardFields?: readonly FieldDefinition[];
+  /** The view's columns: what a card of the week lists (ADR-0161). */
+  detailFields?: readonly FieldDefinition[];
   month: Month;
+  /** A day of the week to show instead of the month (ADR-0161). */
+  week?: string | null;
   /** Today in the workspace's time zone, YYYY-MM-DD. */
   today: string;
   onMonth: (m: Month) => void;
+  onWeek?: (day: string) => void;
   members: Map<string, Member>;
   canEdit: boolean;
   compact: boolean;
@@ -184,8 +191,9 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const toast = useToast();
   const grid = useMemo(() => monthGrid(month), [month]);
   const weeks = useMemo(() => Array.from({ length: grid.days.length / 7 }, (_, i) => grid.days.slice(i * 7, i * 7 + 7)), [grid]);
-  const from = compact ? month + "-01" : grid.first;
-  const to = compact ? (monthDays(month).at(-1) ?? grid.last) : grid.last;
+  const weekDays = useMemo(() => (week ? weekOf(week) : null), [week]);
+  const from = weekDays?.[0] ?? (compact ? month + "-01" : grid.first);
+  const to = weekDays?.[6] ?? (compact ? (monthDays(month).at(-1) ?? grid.last) : grid.last);
   const byField = dateField !== undefined;
   const range = useRangeItems(ws, project, filters, from, to, byField);
   const words = byField
@@ -203,7 +211,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   // longest overdue first) is enough for a month view. "month" is due by the
   // end of this month, earlier months included, so its late items show too.
   const lateFilter = !byField && (!filters.due || filters.due === "overdue" || filters.due === "month");
-  const showLate = !compact && lateFilter;
+  const showLate = !compact && !week && lateFilter;
   // A late item stays on its unpaid month's date; its payment days since
   // then show as cards too (ADR-0148), on phones too. Guests cannot read
   // the cycle.
@@ -261,6 +269,23 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
     [showNext, plansAhead, lateQ.data, planQ.query.data, cycle.data, from, to, today],
   );
 
+  // A closed month is shown from its snapshot: its items are on the next one.
+  const payKeys = useMemo(() => (!byField && report && paid ? { plan: report.plan_field, remaining: report.remaining_field, paid } : null), [byField, report, paid]);
+  const past = week !== null && payKeys !== null && cycle.data?.enabled === true && monthOf(from) < monthOf(today);
+  const closes = useCloses(ws, project, past);
+  const isClosed = (m: Month) => past && m < monthOf(today) && closes.data?.some((c) => c.period === m) === true;
+  const months = monthOf(from) === monthOf(to) ? [monthOf(from)] : [monthOf(from), monthOf(to)];
+  const snapA = useSnapshot(ws, project, isClosed(monthOf(from)) ? monthOf(from) : null);
+  const snapB = useSnapshot(ws, project, months.length > 1 && isClosed(monthOf(to)) ? monthOf(to) : null);
+  const weekList = useMemo(() => {
+    if (!weekDays) return null;
+    const closed = new Map<Month, ReturnType<typeof closedEntries>>();
+    for (const [m, s] of [[monthOf(to), snapB.data], [monthOf(from), snapA.data]] as const) {
+      if (s && cycle.data && payKeys) closed.set(m, closedEntries(s.items, m, project, cycle.data, payKeys));
+    }
+    return weekEntries(weekDays, { dated, next, closed, keys: payKeys, today });
+  }, [weekDays, from, to, snapA.data, snapB.data, cycle.data, payKeys, project, dated, next, today]);
+
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
@@ -302,24 +327,52 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   };
 
   const header = (
-    <div className="flex items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900 md:px-4">
-      <Button aria-label={tc.prevMonth} className="pointer-coarse:min-w-11" onClick={() => { onMonth(shiftMonth(month, -1)); }}>
+    <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900 md:px-4">
+      <Button aria-label={week ? tc.prevWeek : tc.prevMonth} className="pointer-coarse:min-w-11" onClick={() => { if (week) onWeek?.(addDays(from, -7)); else onMonth(shiftMonth(month, -1)); }}>
         <span aria-hidden>‹</span>
       </Button>
       <h2 className="min-w-36 text-center text-sm font-semibold" aria-live="polite" data-testid="calendar-month">
-        {monthTitle(month)}
+        {week ? weekTitle(from, to) : monthTitle(month)}
       </h2>
-      <Button aria-label={tc.nextMonth} className="pointer-coarse:min-w-11" onClick={() => { onMonth(shiftMonth(month, 1)); }}>
+      <Button aria-label={week ? tc.nextWeek : tc.nextMonth} className="pointer-coarse:min-w-11" onClick={() => { if (week) onWeek?.(addDays(from, 7)); else onMonth(shiftMonth(month, 1)); }}>
         <span aria-hidden>›</span>
       </Button>
-      {monthOf(today) !== month && <Button onClick={() => { onMonth(monthOf(today)); }}>{tc.thisMonth}</Button>}
+      {week ? (today < from || today > to) && <Button onClick={() => { onWeek?.(today); }}>{tc.thisWeek}</Button>
+        : monthOf(today) !== month && <Button onClick={() => { onMonth(monthOf(today)); }}>{tc.thisMonth}</Button>}
       {(range.query.isFetching || undatedQ.isFetching || planQ.query.isFetching) && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.loading}</span>}
       {(range.truncated || planQ.truncated) && <span role="status" className="text-xs text-amber-700 dark:text-amber-400">{tc.truncated(CALENDAR_CAP)}</span>}
+      {onWeek && (
+        <span role="group" aria-label={tc.modeLabel} className="ml-auto flex shrink-0 gap-1">
+          <Button aria-pressed={!week} variant={week ? "secondary" : "primary"} onClick={() => { if (week) onMonth(monthOf(from <= today && today <= to ? today : from)); }}>{tc.modeMonth}</Button>
+          <Button aria-pressed={week !== null} variant={week ? "primary" : "secondary"} onClick={() => { if (!week) onWeek(monthOf(today) === month ? today : month + "-01"); }}>{tc.modeWeek}</Button>
+        </span>
+      )}
     </div>
   );
 
   if (range.query.isPending) return <div className="flex h-full flex-col">{header}<Spinner /></div>;
   if (range.query.isError) return <div className="flex h-full flex-col">{header}<ErrorState error={range.query.error} onRetry={() => void range.query.refetch()} /></div>;
+
+  if (weekList && weekDays) {
+    const stored = [cycle, closes, snapA, snapB];
+    const failed = stored.find((q) => q.isError && q.fetchStatus === "idle");
+    if (failed) return <div className="flex h-full flex-col">{header}<ErrorState error={failed.error} onRetry={() => void failed.refetch()} /></div>;
+    // Not the live items first and the closed month's a moment later.
+    if (stored.some((q) => q.isLoading)) return <div className="flex h-full flex-col">{header}<Spinner /></div>;
+    const shut = months.filter(isClosed);
+    const filtered = filters.q !== "" || filters.assignee !== "" || Object.entries(filters).some(([k, v]) => !["q", "assignee", "sort", "due"].includes(k) && (typeof v === "object" ? Object.keys(v as object).length > 0 : Boolean(v)));
+    const note = [
+      ...shut.map((m) => tc.weekClosed(monthTitle(m))),
+      ...(shut.length > 0 && filtered ? [tc.weekNoFilter] : []),
+      ...(past ? months.filter((m) => m < monthOf(today) && !isClosed(m)).map((m) => tc.weekNoData(monthTitle(m))) : []),
+    ].join(" ");
+    return (
+      <div className="flex h-full flex-col">
+        {header}
+        <CalendarWeek days={weekDays} entries={weekList} today={today} compact={compact} fields={detailFields} keys={payKeys} members={members} info={lookup.info} note={note || null} onOpen={onOpen} />
+      </div>
+    );
+  }
 
   if (compact) {
     const days = monthDays(month).filter((d) => dated.has(d) || next.has(d));

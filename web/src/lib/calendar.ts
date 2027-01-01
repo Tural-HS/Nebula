@@ -104,6 +104,18 @@ export function overdueOn(it: Pick<Item, "status">, due: string | null, today: s
   return due !== null && due < today && (it.status.category === "todo" || it.status.category === "in_progress");
 }
 
+/** A real day in the URL (?week=YYYY-MM-DD), else null. */
+export function parseDay(v: string | null | undefined): string | null {
+  return v && DAY.test(v) && parseMonth(v.slice(0, 7)) && !Number.isNaN(utc(v).getTime()) && iso(utc(v)) === v ? v : null;
+}
+
+/** "21–27 Dekabr 2026"; over a month's end "28 Dekabr 2026 – 3 Yanvar 2027". */
+export function weekTitle(first: string, last: string): string {
+  const d = (x: string) => String(Number(x.slice(8)));
+  return monthOf(first) === monthOf(last) ? `${d(first)}–${d(last)} ${monthTitle(monthOf(first))}`
+    : `${d(first)} ${monthTitle(monthOf(first))} – ${d(last)} ${monthTitle(monthOf(last))}`;
+}
+
 /** "Dekabr 2026". */
 export function monthTitle(m: Month): string {
   const [y, mo] = m.split("-").map(Number);
