@@ -11,7 +11,7 @@ export const tc = {
   moreLate: (n: number) => `+${String(n)} gecikən`,
   nextPaymentTitle: (amount: string, since: string, debt: string) => `Növbəti ödəniş${amount && `: ${amount}`}. ${since} ödənişi hələ bağlanmayıb${debt && ` (qalıq ${debt})`}.`,
   plannedPaymentTitle: (amount: string) => `Gözlənilən ödəniş${amount && `: ${amount}`}.`,
-  moreNext: (n: number) => `+${String(n)} növbəti ödəniş`,
+  moreNext: (n: number) => `+${String(n)} növbəti`,
   dayItems: (day: string, n: number) => `${day}: ${String(n)} tapşırıq`,
   noDue: "Son tarixi yoxdur",
   noDueHint: "Tapşırığı günə sürükləyin ki, son tarix təyin olunsun.",

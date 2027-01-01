@@ -3,7 +3,7 @@ import {
   type CollisionDetection, type DragEndEvent, type DragStartEvent,
 } from "@dnd-kit/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { createContext, use, useEffect, useMemo, useState, type CSSProperties, type HTMLAttributes, type Ref } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useState, type CSSProperties, type HTMLAttributes, type Ref } from "react";
 
 import { useOptimisticUpdate } from "../api/bulk";
 import { useWorkCalendar } from "../api/calendar";
@@ -37,6 +37,8 @@ import { itemSaveErrorText } from "../lib/approvals";
 // without a due date are listed beside the grid. Drag a card to another day
 // (or onto the side list) to change or clear its due date. Phones get an
 // agenda list of the month instead of the grid (ADR-0019).
+// The whole month fits the window (ADR-0158): the weeks share the height,
+// every entry is one line, and a day shows as many as its height holds.
 // A calendar may use a date field instead (ADR-0084): then the project's
 // items load page by page up to the same cap, sit on their field's day,
 // a drop sets the field, and nothing is late (a plan has no due date, so
@@ -46,6 +48,12 @@ import { itemSaveErrorText } from "../lib/approvals";
 const PAGE = 200;
 /** Items one month loads at most (5 requests); more shows a hint to filter. */
 const CALENDAR_CAP = 1000;
+/** Sizes of a day cell in rem: its least height, the day number with the
+ *  padding and border, and one entry with the gap below it. */
+const DAY_MIN = 4.25;
+const DAY_HEAD = 1.625;
+const DAY_LINE = 1.5;
+/** Entries a day shows until its height is measured. */
 const PER_DAY = 3;
 const NO_DUE = "nodue";
 /** Chips a card in a day cell shows before "+n" (the dialog and side list show all). */
@@ -78,8 +86,14 @@ const useDebt = (item: Item): Debt | null => {
   return rule ? debtOf(item, rule.fields, rule.today) : null;
 };
 
-/** The whole debt and, past the first month, how many months it is for. */
-const debtAmount = (d: Debt) => formatDecimal(d.total) + (d.months.length > 1 ? ` · ${tdb.months(d.months.length)}` : "");
+/** The whole debt and, past the first month, how many months it is for. A
+ *  narrow day cell leaves the months to the hover note. */
+const debtAmount = (d: Debt) => (
+  <>
+    {formatDecimal(d.total)}
+    {d.months.length > 1 && <span className="@max-[13rem]:hidden">{` · ${tdb.months(d.months.length)}`}</span>}
+  </>
+);
 
 /** The debt on an overdue strip; without the rule, the month's amount. */
 function LateAmount({ item }: { item: Item }) {
@@ -96,6 +110,26 @@ const STATUS_DOT: Record<Item["status"]["category"], string> = {
   done: "bg-emerald-600 dark:bg-emerald-500",
   canceled: "bg-zinc-300 dark:bg-zinc-600",
 };
+
+/** How many one-line entries fit in a day of this height (at least "+n"). */
+const linesIn = (height: number, rem: number) => Math.max(1, Math.floor((height / rem - DAY_HEAD) / DAY_LINE));
+
+/** The entries a day cell has room for, following the grid's size. */
+function useDayLines(weeks: number) {
+  const [lines, setLines] = useState(PER_DAY);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setLines(linesIn(el.clientHeight / weeks, rem));
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => { seen.disconnect(); };
+  }, [weeks]);
+  return [lines, ref] as const;
+}
 
 const collision: CollisionDetection = (args) => {
   const under = pointerWithin(args);
@@ -190,6 +224,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
+  const [perDay, weeksRef] = useDayLines(weeks.length);
 
   // An item moved by a drop is optimistically updated in whichever list
   // holds it, so sort both lists by their current due date.
@@ -361,7 +396,12 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                 </span>
               ))}
             </div>
-            <div role="rowgroup" className="grid flex-1 auto-rows-[minmax(7rem,1fr)] grid-cols-7">
+            <div
+              ref={weeksRef}
+              role="rowgroup"
+              className="grid flex-1 grid-cols-7"
+              style={{ gridTemplateRows: `repeat(${String(weeks.length)}, minmax(0, 1fr))`, minHeight: `${String(weeks.length * DAY_MIN)}rem` }}
+            >
               {weeks.map((week) => (
                 <div key={week[0]} role="row" className="contents">
                   {week.map((d) => (
@@ -371,6 +411,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                       inMonth={monthOf(d) === month}
                       today={d === today}
                       info={lookup.info(d)}
+                      perDay={perDay}
                       items={dated.get(d) ?? []}
                       late={late.get(d) ?? []}
                       next={next.get(d) ?? []}
@@ -497,20 +538,28 @@ const MORE_TONE = {
 /** Opens the whole day. As wide as the cards above it, so the hidden ones are not missed. */
 function MoreButton({ tone, onClick, children }: { tone: keyof typeof MORE_TONE; onClick: () => void; children: string }) {
   return (
-    <button type="button" onClick={onClick} className={cn("w-full rounded-md border px-2 py-1 text-center text-sm font-semibold", MORE_TONE[tone])}>
+    <button type="button" onClick={onClick} className={cn("flex h-[1.375rem] w-full min-w-0 shrink-0 items-center justify-center rounded-md border px-1 text-xs font-semibold whitespace-nowrap", MORE_TONE[tone])}>
       {children}
     </button>
   );
 }
 
-function DayCell({ day, inMonth, today, info, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
-  day: string; inMonth: boolean; today: boolean; info: DayInfo; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
+function DayCell({ day, inMonth, today, info, perDay, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
+  day: string; inMonth: boolean; today: boolean; info: DayInfo; perDay: number; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
   onOpen: (n: number) => void; onMore: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "day:" + day, disabled: !canEdit });
-  const { shown, more } = overflow(items, PER_DAY);
-  const lateShown = overflow(late, PER_DAY);
-  const nextShown = overflow(next, PER_DAY);
+  // The day's own cards come first (open ones before done, so an unpaid one
+  // is not behind "+n"), then next payments, then late strips; one button
+  // opens whatever has no room.
+  const closed = (it: Item) => it.status.category === "done" || it.status.category === "canceled";
+  const entries = [
+    ...[...items].sort((a, b) => Number(closed(a)) - Number(closed(b))).map((it) => ({ kind: "item" as const, it })),
+    ...next.map((n) => ({ kind: "next" as const, n })),
+    ...late.map((l) => ({ kind: "late" as const, l })),
+  ];
+  const { shown, more } = overflow(entries, perDay);
+  const hidden = new Set(entries.slice(shown.length).map((e) => e.kind));
   const note = dayNote(info);
   const label = `${tc.weekdaysLong[weekday(day)]}, ${formatDate(day)}${note ? ` (${note})` : ""}`;
   return (
@@ -522,14 +571,14 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
       data-nonworking={info.working ? undefined : (info.kind ?? undefined)}
       title={info.name ?? undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-1 border-r border-b border-zinc-200 p-1 dark:border-zinc-800",
+        "@container flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b border-zinc-200 px-1 pt-0.5 dark:border-zinc-800",
         !info.working && "bg-zinc-100/60 dark:bg-zinc-900/60",
         info.kind === "holiday" && "bg-amber-50/80 dark:bg-amber-950/30",
         !inMonth && "bg-zinc-50/70 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-900/40",
         isOver && "bg-brand-50 ring-2 ring-brand-500 ring-inset dark:bg-brand-950/40",
       )}
     >
-      <span aria-hidden className="flex min-w-0 items-baseline gap-1">
+      <span aria-hidden className="flex h-5 min-w-0 shrink-0 items-center gap-1">
         {(info.kind === "holiday" || info.kind === "workday") && (
           <span className={cn("min-w-0 flex-1 truncate text-2xs", info.kind === "holiday" ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300")}>
             {info.name}
@@ -539,20 +588,16 @@ function DayCell({ day, inMonth, today, info, items, late, next, todayDate, repo
           {Number(day.slice(8))}
         </span>
       </span>
-      {shown.map((it) => (
-        <DraggableCard key={it.id} item={it} members={members} canEdit={canEdit} onOpen={onOpen} compact />
-      ))}
-      {more > 0 && (
-        <MoreButton tone="brand" onClick={onMore}>{tc.more(more)}</MoreButton>
-      )}
-      {nextShown.shown.map((n) => <NextCard compact today={todayDate} key={"next:" + n.item.id} next={n} report={report} members={members} onOpen={onOpen} />)}
-      {nextShown.more > 0 && (
-        <MoreButton tone="neutral" onClick={onMore}>{tc.moreNext(nextShown.more)}</MoreButton>
-      )}
-      {lateShown.shown.map((l) => <LateStrip key={"late:" + l.item.id} late={l} onOpen={onOpen} />)}
-      {lateShown.more > 0 && (
-        <MoreButton tone="late" onClick={onMore}>{tc.moreLate(lateShown.more)}</MoreButton>
-      )}
+      {shown.map((e) => (e.kind === "item"
+        ? <DraggableCard key={e.it.id} item={e.it} members={members} canEdit={canEdit} onOpen={onOpen} compact />
+        : e.kind === "next"
+        ? <NextCard key={"next:" + e.n.item.id} compact today={todayDate} next={e.n} report={report} members={members} onOpen={onOpen} />
+        : <LateStrip key={"late:" + e.l.item.id} late={e.l} onOpen={onOpen} />))}
+      {more > 0 && (hidden.size > 1 || hidden.has("item")
+        ? <MoreButton tone="brand" onClick={onMore}>{tc.more(more)}</MoreButton>
+        : hidden.has("next")
+        ? <MoreButton tone="neutral" onClick={onMore}>{tc.moreNext(more)}</MoreButton>
+        : <MoreButton tone="late" onClick={onMore}>{tc.moreLate(more)}</MoreButton>)}
     </div>
   );
 }
@@ -568,14 +613,12 @@ function LateStrip({ late: l, onOpen }: { late: LateDay<Item>; onOpen: (n: numbe
         data-late={l.level}
         title={debt ? undefined : `${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
         onClick={() => { onOpen(l.item.number); }}
-        className={cn("flex w-full min-w-0 flex-col rounded px-1 py-0.5 text-left text-2xs", LATE_CHIP[l.level])}
+        className={cn("flex h-[1.375rem] w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-xs", LATE_CHIP[l.level])}
       >
-        <span className="flex w-full min-w-0 items-center gap-1">
-          <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
-          <span className="shrink-0 tabular-nums">{l.days}</span>
-          <span className="sr-only">{t.lateBy(l.days)}</span>
-        </span>
+        <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
         <LateAmount item={l.item} />
+        <span className="shrink-0 rounded bg-black/10 px-1 text-2xs tabular-nums dark:bg-white/15">{l.days}</span>
+        <span className="sr-only">{t.lateBy(l.days)}</span>
       </button>
     </DebtHint>
   );
@@ -586,6 +629,21 @@ function UndatedList({ words, items, hasMore, loadingMore, loadMore, members, ca
   items: Item[]; hasMore: boolean; loadingMore: boolean; loadMore: () => void; members: Map<string, Member>; canEdit: boolean; onOpen: (n: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: NO_DUE, disabled: !canEdit });
+  // Empty, it only is a place to drop on: a narrow strip, so the days get
+  // the room. It keeps its width while a card is dragged.
+  if (items.length === 0 && !hasMore) {
+    return (
+      <aside
+        ref={setNodeRef}
+        aria-label={words.none}
+        title={canEdit ? `${words.empty}. ${words.hint}` : words.empty}
+        data-testid="calendar-undated"
+        className={cn("flex w-9 shrink-0 justify-center border-l border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400", isOver && "bg-brand-50 dark:bg-brand-950/40")}
+      >
+        <span className="[writing-mode:vertical-rl]">{words.empty}</span>
+      </aside>
+    );
+  }
   return (
     <aside
       ref={setNodeRef}
@@ -596,7 +654,6 @@ function UndatedList({ words, items, hasMore, loadingMore, loadMore, members, ca
       <h3 className="border-b border-zinc-200 px-3 py-2 text-sm font-medium dark:border-zinc-800">{words.none}</h3>
       {canEdit && <p className="px-3 pt-2 text-xs text-zinc-500 dark:text-zinc-400">{words.hint}</p>}
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2">
-        {items.length === 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">{words.empty}</p>}
         {items.map((it) => <DraggableCard key={it.id} item={it} members={members} canEdit={canEdit} onOpen={onOpen} />)}
         {hasMore && <Button onClick={loadMore} disabled={loadingMore}>{tc.loadMore}</Button>}
       </div>
@@ -664,7 +721,8 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
       {...rest}
       style={accent ? { ...style, "--accent": accent } as CSSProperties : style}
       className={cn(
-        "flex min-w-0 flex-col justify-center gap-1 rounded-md px-1.5 py-1 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
+        "flex min-w-0 rounded-md px-1.5 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
+        compact ? "h-[1.375rem] shrink-0 items-center gap-1.5" : "flex-col justify-center gap-1 py-1",
         // A late card is filled like the strips of its late days.
         level ? LATE_CHIP[level] : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
         accent && "border-l-[3px] border-l-(--accent)",
@@ -672,18 +730,18 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
         className,
       )}
     >
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className={cn("flex min-w-0 items-center gap-1.5", compact && "flex-1")}>
         {/* The status colour, or how late the item is (ADR-0057 bands). */}
         <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
         {!compact && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-600 dark:text-zinc-300")}>{item.key}</span>}
-        <span className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
+        <span title={compact && !debt ? item.title : undefined} className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
         <span className="sr-only">{item.status.name}</span>
         {item.overdue && <span className="sr-only">{t.overdue}</span>}
         {name && !compact && <Avatar name={name} />}
       </span>
-      {amount && <span data-testid="calendar-amount" className={cn("truncate text-2xs tabular-nums", !level && "text-zinc-600 dark:text-zinc-400")}>{amount}</span>}
+      {amount && <span data-testid="calendar-amount" className={cn("tabular-nums", compact ? "shrink-0" : "truncate text-2xs", !level && "text-zinc-600 dark:text-zinc-400")}>{amount}</span>}
       {shownChips.length > 0 && (
-        <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="calendar-chips">
+        <span className={cn("flex min-w-0 items-center gap-1", compact ? "max-w-[45%] shrink-0 overflow-hidden" : "flex-wrap")} data-testid="calendar-chips">
           {shownChips.map((c) => (c.badge
             ? (
               <span key={c.key} title={c.title} data-testid="calendar-badge" className="max-w-full truncate rounded bg-emerald-600 px-1 text-2xs font-medium text-white dark:bg-emerald-500 dark:text-emerald-950">
