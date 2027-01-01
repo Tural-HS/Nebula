@@ -16,7 +16,7 @@ export const tc = {
   moreLate: (n: number) => `+${String(n)} overdue`,
   nextPaymentTitle: (amount: string, since: string, debt: string) => `Next payment${amount && `: ${amount}`}. The ${since} payment is still open${debt && ` (${debt} left)`}.`,
   plannedPaymentTitle: (amount: string) => `Expected payment${amount && `: ${amount}`}.`,
-  moreNext: (n: number) => `+${String(n)} next payments`,
+  moreNext: (n: number) => `+${String(n)} upcoming`,
   dayItems: (day: string, n: number) => `${day}: ${items(n)}`,
   noDue: "No due date",
   noDueHint: "Drag an item onto a day to set its due date.",

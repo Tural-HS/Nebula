@@ -58,10 +58,19 @@ test.describe("calendar", () => {
     await expect(page.getByRole("gridcell").first()).toHaveAttribute("data-day", "2031-02-24");
     await expect(day(page, "2031-03-10")).toContainText("Mart hesabatı");
 
-    // Four items on one day: two shown and "+2 daha", which lists all four.
+    // The whole month (six weeks here) is in view: nothing to scroll (ADR-0158).
+    const grid = page.getByTestId("calendar-grid");
+    expect(await grid.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(page.getByRole("gridcell").last()).toBeInViewport({ ratio: 0.9 });
+
+    // Four items on one day: as many as fit and "+n daha", which lists all four.
     const busy = day(page, "2031-03-12");
-    await expect(busy.getByTestId("calendar-item")).toHaveCount(2);
-    await busy.getByRole("button", { name: "+2 daha" }).click();
+    const more = busy.getByRole("button", { name: /^\+[23] daha$/ });
+    await expect(more).toBeInViewport({ ratio: 0.9 });
+    const shown = await busy.getByTestId("calendar-item").count();
+    expect(shown).toBeGreaterThan(0);
+    await expect(more).toHaveText(`+${String(4 - shown)} daha`);
+    await more.click();
     const list = page.getByRole("dialog", { name: /12 mar 2031/i });
     await expect(list.getByTestId("calendar-item")).toHaveCount(4);
     await list.getByText("Sıx gün 4").click();

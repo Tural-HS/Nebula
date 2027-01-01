@@ -424,6 +424,7 @@ func jsonEqual(a, b json.RawMessage) bool {
 }
 
 type cycleItem struct {
+	id      uuid.UUID
 	number  int64
 	version int
 	open    bool
@@ -463,7 +464,7 @@ func loadCycleItems(ctx context.Context, q querier, wsID, projectID uuid.UUID) (
 }
 
 // cycleItemCols are the columns scanCycleItems reads (items i, statuses s).
-const cycleItemCols = `i.number, i.version, s.category NOT IN ('done', 'canceled'), i.status_id, i.due_date::text, i.fields`
+const cycleItemCols = `i.id, i.number, i.version, s.category NOT IN ('done', 'canceled'), i.status_id, i.due_date::text, i.fields`
 
 func scanCycleItems(rows pgx.Rows) ([]cycleItem, error) {
 	defer rows.Close()
@@ -471,7 +472,7 @@ func scanCycleItems(rows pgx.Rows) ([]cycleItem, error) {
 	for rows.Next() {
 		var it cycleItem
 		var raw []byte
-		if err := rows.Scan(&it.number, &it.version, &it.open, &it.status, &it.due, &raw); err != nil {
+		if err := rows.Scan(&it.id, &it.number, &it.version, &it.open, &it.status, &it.due, &raw); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(raw, &it.fields); err != nil {
@@ -639,12 +640,30 @@ func closePeriodTx(ctx context.Context, tx pgx.Tx, wsID, projectID, actorID uuid
 	}
 	extra := map[string]any{"cycle": map[string]any{"close_id": out.ID, "period": out.Period}}
 	month := period.AddDate(0, 1, 0)
+	debts, err := debtFieldsOf(ctx, tx, projectID, c)
+	if err != nil {
+		return PeriodClose{}, err
+	}
 	for _, it := range items {
-		if _, over := ended[it.number]; over || !c.inScope(it) {
+		endedOn, over := ended[it.number]
+		if c.inScope(it) && c.carries(it, today) {
+			// What is left of the month moves to the arrears and the balance
+			// opens the new month (ADR-0159); all else stays as it is.
+			if debts != nil {
+				ie, err := carryMonth(ctx, tx, wsID, projectID, actorID, *debts, c, it, period, endedOn, extra)
+				if err != nil {
+					return PeriodClose{}, err
+				}
+				if ie != nil {
+					out.Failed = append(out.Failed, *ie)
+				}
+			}
+			if !over {
+				out.Carried++
+			}
 			continue
 		}
-		if c.carries(it, today) {
-			out.Carried++
+		if over || !c.inScope(it) {
 			continue
 		}
 		u, in, ok := c.resetUpdate(it, month)

@@ -1,3 +1,5 @@
+import type { Debt } from "../lib/debt";
+
 // Types mirror the Go API (internal/store). Keep in sync when the API changes.
 
 export type Role = "guest" | "member" | "admin" | "owner";
@@ -210,6 +212,8 @@ export interface Item {
   blocked?: boolean;
   /** Day (YYYY-MM-DD) each true yes/no field was last ticked, from the audit log (ADR-0105); list responses only. */
   ticked_on?: Record<string, string>;
+  /** What a late payment item owes by month (ADR-0159); absent when nothing is late. */
+  debt?: Debt | null;
   /** SLA clock (ADR-0045); null when the project has no SLA policy. */
   sla?: ItemSla | null;
   /** Out of the working lists and the scheduler (ADR-0131). */

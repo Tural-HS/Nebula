@@ -347,8 +347,8 @@ export function ItemsPage() {
     : undefined;
   const assignable = useAssignable(ws, project);
   const today = todayIn(workspace.data?.timezone);
-  const debts = useMemo(() => (rules.data?.report && cycle.data
-    ? { fields: { plan: rules.data.report.plan_field, remaining: rules.data.report.remaining_field, cycle: cycle.data }, today } : null), [rules.data, cycle.data, today]);
+  const debts = useMemo(() => (rules.data?.report && cycle.data?.enabled && cycle.data.paid_field
+    ? { remaining: rules.data.report.remaining_field, paid: cycle.data.paid_field } : null), [rules.data, cycle.data]);
   // Strict projects list removed items nowhere but in the admins' archive (ADR-0121).
   const archiveView = Boolean(projectData?.strict_cancel) && state.category === "canceled";
   // Any other project's archive lists soft-deleted items (ADR-0132), admins only.

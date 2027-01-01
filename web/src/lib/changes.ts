@@ -1,6 +1,7 @@
 import type { ChangeField } from "../api/admin";
 import type { FieldDefinition } from "../api/types";
 import { ta } from "../i18n-admin";
+import { tdb } from "../i18n-debt";
 import { formatDate } from "./format";
 
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
@@ -25,5 +26,6 @@ export function show(ch: ChangeField, side: "from" | "to", byKey: Map<string, Fi
 /** A changed key as people read it: the field's name, or the base column's. */
 export function fieldName(key: string, byKey: Map<string, FieldDefinition>): string {
   if (key.startsWith("fields.")) return byKey.get(key.slice(7))?.name ?? key.slice(7);
+  if (key.startsWith("arrears.")) return tdb.monthOf(formatDate(key.slice(8)));
   return (ta.changes.base as Record<string, string>)[key] ?? key;
 }

@@ -19,7 +19,7 @@ export const tc = {
   moreLate: (n: number) => `+${String(n)} просроч.`,
   nextPaymentTitle: (amount: string, since: string, debt: string) => `Следующий платёж${amount && `: ${amount}`}. Платёж за ${since} ещё не закрыт${debt && ` (остаток ${debt})`}.`,
   plannedPaymentTitle: (amount: string) => `Ожидаемый платёж${amount && `: ${amount}`}.`,
-  moreNext: (n: number) => `+${String(n)} след. платежей`,
+  moreNext: (n: number) => `+${String(n)} след.`,
   dayItems: (day: string, n: number) => `${day}: ${String(n)} ${items(n)}`,
   noDue: "Без срока",
   noDueHint: "Перетащите задачу на день, чтобы назначить срок.",

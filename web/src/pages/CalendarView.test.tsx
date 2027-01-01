@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Item } from "../api/types";
+import type { Debt } from "../lib/debt";
 import { nextDues } from "../lib/calendar";
 import { CalendarView } from "./CalendarView";
 
@@ -53,11 +54,14 @@ describe("nextDues (ADR-0148)", () => {
 
 describe("CalendarView", () => {
   const late = item("2031-11-25", { pay_day: "2031-01-25", monthly: 1315, balance: 665 });
+  const november = { day: "2031-11-25", amount: 665, partly: true, closed: true };
+  let debt: Debt = { total: 665, months: [november] };
   beforeEach(() => {
+    debt = { total: 665, months: [november] };
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       const body = url.includes("/cycle") ? cycle
         : url.includes("/rules") ? { report: { plan_field: "monthly", remaining_field: "balance" } }
-        : url.includes("/items") ? { items: url.includes("due=overdue") ? [late] : [], next_cursor: null }
+        : url.includes("/items") ? { items: url.includes("due=overdue") ? [{ ...late, debt }] : [], next_cursor: null }
         : {};
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
     }));
@@ -80,12 +84,13 @@ describe("CalendarView", () => {
     expect(title).toMatch(/1.?315/);
     expect(title).toContain("665");
     // The overdue strips carry what is owed so far (the agenda has none).
-    if (!compact) expect(screen.getAllByTestId("calendar-late").every((s) => /(^|\D)665$/.test(s.textContent))).toBe(true);
+    if (!compact) expect(screen.getAllByTestId("calendar-late-amount").every((s) => s.textContent === "665")).toBe(true);
     fireEvent.click(card);
     expect(onOpen).toHaveBeenCalledWith(1);
   });
 
   it("adds up two unpaid months and explains them on hover (ADR-0157)", async () => {
+    debt = { total: 1980, months: [november, { day: "2031-12-25", amount: 1315, partly: false, closed: false }] };
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today="2031-12-26" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
@@ -175,5 +180,31 @@ describe("CalendarView", () => {
     expect(cards.map((c) => c.textContent.includes("420"))).toEqual([true, false, false]);
     // Nothing late here: the dots keep the status colour.
     expect(cards.every((c) => within(c).getByTestId("calendar-dot").getAttribute("data-late") === null)).toBe(true);
+  });
+
+  it.each([[134, 4], [82, 2], [60, 1], [400, 7]])("shows as many entries as a %spx day holds, open ones first (ADR-0158)", async (height, lines) => {
+    vi.stubGlobal("ResizeObserver", class { observe() { /* sized once */ } disconnect() { /* nothing to stop */ } });
+    const size = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height * 5); // December 2031: five weeks
+    const many = Array.from({ length: 7 }, (_, n) => ({
+      ...item("2031-12-10", {}, n + 1), overdue: false, title: `Customer ${String(n + 1)}`,
+      status: n === 6 ? { id: "t", name: "Open", category: "todo" } : { id: "d", name: "Done", category: "done" },
+    }) as unknown as Item);
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(new Response(
+      JSON.stringify(url.includes("/items") ? { items: url.includes("due_from") ? many : [], next_cursor: null } : {}),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ))));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today="2031-12-22" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findAllByText(lines === 1 ? "+7 daha" : "Customer 7");
+    const cards = screen.queryAllByTestId("calendar-item");
+    // "+n" takes one of the lines, unless everything fits.
+    const shown = lines >= many.length ? many.length : lines - 1;
+    expect(cards.length).toBe(shown);
+    if (shown > 0) expect(cards[0]?.textContent).toContain("Customer 7");
+    expect(screen.queryByText(/^\+\d+ daha$/)?.textContent).toBe(shown < many.length ? `+${String(many.length - shown)} daha` : undefined);
+    size.mockRestore();
   });
 });

@@ -36,7 +36,7 @@ import { bandOf } from "../lib/bands";
 import { groupIds, pickedGroups, statusGroups } from "../lib/statusNames";
 import { DebtHint } from "../components/DebtHint";
 import { tdb } from "../i18n-debt";
-import { debtOf, type DebtFields } from "../lib/debt";
+import { beyondBalance, debtOf, type DebtFields } from "../lib/debt";
 import { DUE_TODAY_CELL, isDueToday, itemLateLevel, LATE_CELL, renewalMark, type RenewalWatch } from "../lib/overdue";
 
 // ---------------------------------------------------------------------------
@@ -203,7 +203,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   /** Field keys whose cells, like the title, take an overdue item's band colour (ADR-0061). */
   lateFields?: ReadonlySet<string> | undefined;
   /** Adds up a late customer's unpaid months in the balance column (ADR-0157). */
-  debts?: { fields: DebtFields; today: string } | null | undefined;
+  debts?: DebtFields | null | undefined;
   /** Reminder date fields with a renewal status (ADR-0072), by date field key. */
   renewals?: ReadonlyMap<string, RenewalWatch> | undefined;
   /** Shown after the last row once all rows are loaded: the add row. */
@@ -273,6 +273,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
   const resizable = widthScope !== undefined && !compact;
   const [widths, setWidth] = useColumnWidths(resizable ? widthScope : undefined);
   const baseOf = useCallback((c: string) => alias?.base(c) ?? c, [alias]);
+  const owing = debts && items.some((it) => { const d = debtOf(it, debts); return d && beyondBalance(d); }) ? debts.remaining : null;
   const { grid, firstWidth, colWidths } = useMemo(() => {
     const tracks = columns.map((c): [string, number] => {
       if (alias?.group(c)?.open === false) return ["2rem", 2] as [string, number];
@@ -280,6 +281,8 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
       // A dragged width is the width, the title's too: as a minimum the
       // title kept filling the free room and could not be made narrower.
       if (w !== undefined && c !== columns[0]) return [`${String(w)}rem`, w];
+      // Room for what is overdue beside the balance (ADR-0159).
+      if (owing && baseOf(c) === "field." + owing) return ["9.5rem", 9.5];
       return track(baseOf(c), isFieldColumn(baseOf(c)) ? fields.get(fieldKey(baseOf(c))) : undefined, compact);
     });
     const base = tracks.map(([, w]) => w);
@@ -292,7 +295,7 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
     const rem = tracks.reduce((n, [, w]) => n + w, 0) + 0.375 * (tracks.length - 1) + 1; // gaps and padding
     const g: CSSProperties = { gridTemplateColumns: tracks.map(([t]) => t).join(" "), minWidth: `${String(rem)}rem` };
     return { grid: g, firstWidth: tracks[0]?.[1] ?? 0, colWidths: base };
-  }, [columns, fields, compact, select, resizable, widths, baseOf, alias]);
+  }, [columns, fields, compact, select, resizable, widths, baseOf, alias, owing]);
   // Desktop: the key and the title both stay while the table scrolls sideways
   // (phones already pin the title, which carries the key).
   const pinTitle = columns[0] === "key" && columns[1] === "title";
@@ -383,15 +386,19 @@ export function ItemTable({ items, columns: chosen, fields, members, sums, count
         <span className="sr-only">{t.no}</span>
       );
     }
-    const debt = debts && def?.key === debts.fields.remaining ? debtOf(it, debts.fields, debts.today) : null;
-    if (debt) {
-      // The whole debt, not only the first unpaid month's; editing still
-      // changes that month's balance, which the note lists.
+    const debt = debts && def?.key === debts.remaining ? debtOf(it, debts) : null;
+    if (debt && beyondBalance(debt)) {
+      // The balance stays the current month's, so the column adds up to the
+      // plan on the first day; what is overdue stands beside it (ADR-0159).
       const money = (n: number) => withUnit(amountText(n, def), def);
       return (
         <DebtHint debt={debt} money={money} data-testid="cell-debt" className="flex min-w-0 flex-1 items-center justify-end gap-1 text-right tabular-nums">
-          {debt.months.length > 1 && <span className="shrink-0 rounded bg-zinc-950/10 px-1 text-2xs font-medium dark:bg-white/15">{tdb.months(debt.months.length)}</span>}
-          <span className="truncate">{money(debt.total)}</span>
+          {/* A narrow column drops the months first, never a digit of the amount. */}
+          <span className="flex gap-1 rounded bg-red-700 px-1 text-2xs font-medium text-white dark:bg-red-300 dark:text-red-950">
+            <span className="whitespace-nowrap"><span className="sr-only">{tdb.late}: </span>{amountText(debt.total, def)}</span>
+            <span className="min-w-0 overflow-hidden whitespace-nowrap">· {tdb.months(debt.months.length)}</span>
+          </span>
+          <span className="shrink-0">{formatFieldValue(def, raw, members)}</span>
         </DebtHint>
       );
     }
