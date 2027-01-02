@@ -183,9 +183,7 @@ describe("CalendarView", () => {
     expect(cards.every((c) => within(c).getByTestId("calendar-dot").getAttribute("data-late") === null)).toBe(true);
   });
 
-  it.each([[134, 4], [82, 2], [60, 1], [400, 7]])("shows as many entries as a %spx day holds, open ones first (ADR-0158)", async (height, lines) => {
-    vi.stubGlobal("ResizeObserver", class { observe() { /* sized once */ } disconnect() { /* nothing to stop */ } });
-    const size = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height * 5); // December 2031: five weeks
+  it("shows everyone of a day, open ones first (ADR-0163)", async () => {
     const many = Array.from({ length: 7 }, (_, n) => ({
       ...item("2031-12-10", {}, n + 1), overdue: false, title: `Customer ${String(n + 1)}`,
       status: n === 6 ? { id: "t", name: "Open", category: "todo" } : { id: "d", name: "Done", category: "done" },
@@ -199,14 +197,11 @@ describe("CalendarView", () => {
         <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-12" today="2031-12-22" onMonth={vi.fn()} members={new Map()} canEdit compact={false} onOpen={vi.fn()} />
       </QueryClientProvider>,
     );
-    await screen.findAllByText(lines === 1 ? "+7 daha" : "Customer 7");
-    const cards = screen.queryAllByTestId("calendar-item");
-    // "+n" takes one of the lines, unless everything fits.
-    const shown = lines >= many.length ? many.length : lines - 1;
-    expect(cards.length).toBe(shown);
-    if (shown > 0) expect(cards[0]?.textContent).toContain("Customer 7");
-    expect(screen.queryByText(/^\+\d+ daha$/)?.textContent).toBe(shown < many.length ? `+${String(many.length - shown)} daha` : undefined);
-    size.mockRestore();
+    await screen.findByText("Customer 7");
+    const cards = screen.getAllByTestId("calendar-item");
+    expect(cards.length).toBe(7);
+    expect(cards[0]?.textContent).toContain("Customer 7");
+    expect(screen.queryByText(/^\+\d+/)).toBeNull();
   });
 
   it.each([false, true])("shows a closed month from its snapshot, not the cards still on it (ADR-0162, phone: %s)", async (compact) => {
@@ -226,14 +221,14 @@ describe("CalendarView", () => {
         <CalendarView ws="acme" project="PAY" filters={{ q: "", assignee: "" }} month="2031-11" today="2031-12-26" onMonth={vi.fn()} members={new Map()} canEdit compact={compact} onOpen={onOpen} />
       </QueryClientProvider>,
     );
-    const lines = await screen.findAllByTestId(compact ? "week-card" : "calendar-closed");
+    const lines = await screen.findAllByTestId("calendar-closed");
     expect(lines.map((l) => l.dataset.state)).toEqual(["partly", "paid"]);
     expect(lines[0]?.textContent).toMatch(/Ada 1.*665/);
     expect(screen.queryByTestId("calendar-item")).toBeNull();
     expect(screen.getByTestId("calendar-week-sum").textContent).toMatch(/2.?630.*1.?965.*665/);
     expect(screen.getAllByRole("status").some((el) => el.textContent.includes("2031"))).toBe(true);
-    // The whole debt: written on the phone card, in the note of the line.
-    if (compact) expect(screen.getByTestId("week-debt").textContent).toMatch(/1.?980/);
+    // The whole debt: on the card, month by month in its note.
+    expect(lines[0]?.textContent).toMatch(/1.?980/);
     fireEvent.pointerEnter(lines[0]?.parentElement as HTMLElement);
     expect(screen.getByRole("tooltip").textContent).toMatch(/1.?980/);
     fireEvent.click(lines[1] as HTMLElement);
@@ -262,10 +257,8 @@ describe("CalendarView", () => {
     const cards = await screen.findAllByTestId("week-card");
     expect(cards.map((c) => c.dataset.state)).toEqual(["partly", "paid", "paid"]);
     expect(cards[0]?.textContent).toMatch(/Ada 1.*650.*665.*Phone.*000 00 00.*Sent/);
-    expect(cards[2]?.textContent).not.toContain("000 00 00"); // two lines only, until the day is opened
     const day = cards[0]?.closest("section");
     if (!day) throw new Error("no day");
-    fireEvent.click(within(day).getByRole("button", { expanded: false }));
     expect(screen.getAllByTestId("week-card")[2]?.textContent).toContain("000 00 00");
     expect(screen.getByRole("status").textContent).toContain("2031");
     fireEvent.click(cards[0] as HTMLElement);

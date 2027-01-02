@@ -14,22 +14,23 @@ import type { FieldDefinition, Item, ItemPage, Member } from "../api/types";
 import { useToast } from "../components/toast-context";
 import { ChoiceChip } from "../components/ChoiceChip";
 import { DebtHint } from "../components/DebtHint";
-import { Avatar, Button, Dialog, ErrorState, Spinner } from "../components/ui";
+import { Avatar, Button, ErrorState, Spinner } from "../components/ui";
 import { t } from "../i18n";
 import { tc } from "../i18n-calendar";
 import { tdb } from "../i18n-debt";
 import { tw } from "../i18n-workdays";
 import { debtOf, debtText, type Debt, type DebtFields } from "../lib/debt";
 import { itemLateLevel, LATE_CHIP, LATE_DOT, lateDays, lateLevel, daysLate, localToday, type LateDay, type LateLevel } from "../lib/overdue";
-import { addDays, byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, overflow, shiftMonth, weekday, weekTitle, type Month, type NextDue } from "../lib/calendar";
-import { closedEntries, sortEntries, sumEntries, weekEntries, weekOf, type WeekEntry } from "../lib/calendarWeek";
+import { addDays, byDay, monthDays, monthGrid, monthOf, monthTitle, nextDues, overdueOn, shiftMonth, weekday, weekTitle, type Month, type NextDue } from "../lib/calendar";
+import { closedEntries, liveEntry, sortEntries, sumEntries, weekEntries, weekOf, type PayKeys, type WeekEntry } from "../lib/calendarWeek";
 import { flattenPages } from "../lib/board";
 import { cardChips } from "../lib/cardChips";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
-import { formatDecimal } from "../lib/views";
+import { stateText, TONE } from "../lib/payState";
+import { formatDecimal, formatFieldValue } from "../lib/views";
 import { dayLookup, type DayInfo } from "../lib/workdays";
-import { CalendarWeek, ClosedLine, PaySums, ShortCard } from "./CalendarWeek";
+import { CalendarWeek, Flag, PaySums } from "./CalendarWeek";
 import { itemSaveErrorText } from "../lib/approvals";
 
 // ---------------------------------------------------------------------------
@@ -39,8 +40,8 @@ import { itemSaveErrorText } from "../lib/approvals";
 // without a due date are listed beside the grid. Drag a card to another day
 // (or onto the side list) to change or clear its due date. Phones get an
 // agenda list of the month instead of the grid (ADR-0019).
-// The whole month fits the window (ADR-0158): the weeks share the height,
-// every entry is one line, and a day shows as many as its height holds.
+// A day shows everyone due on it, with the payment and the view's columns: a
+// week is as tall as its fullest day and the month scrolls (ADR-0163).
 // A calendar may use a date field instead (ADR-0084): then the project's
 // items load page by page up to the same cap, sit on their field's day,
 // a drop sets the field, and nothing is late (a plan has no due date, so
@@ -50,23 +51,21 @@ import { itemSaveErrorText } from "../lib/approvals";
 const PAGE = 200;
 /** Items one month loads at most (5 requests); more shows a hint to filter. */
 const CALENDAR_CAP = 1000;
-/** Sizes of a day cell in rem: its least height, the day number with the
- *  padding and border, and one entry with the gap below it. */
+/** Least height of a week and least width of the month, in rem. */
 const DAY_MIN = 4.25;
-const DAY_HEAD = 1.625;
-const DAY_LINE = 1.5;
-/** Entries a day shows until its height is measured. */
-const PER_DAY = 3;
+const GRID_MIN = 60;
 const NO_DUE = "nodue";
-/** Chips a card in a day cell shows before "+n" (the dialog and side list show all). */
-const CELL_CHIPS = 2;
-
 /** The select fields cards show as chips (ADR-0087). */
 const CardFields = createContext<readonly FieldDefinition[]>([]);
 
 /** The fields behind a card's payment amount (ADR-0148): the report's plan
  *  field, and the cycle's paid field that hides it. Null: no amounts. */
 const CardAmount = createContext<{ plan: string; paid: string } | null>(null);
+
+/** What a customer's card says besides the name (ADR-0163): the payment and
+ *  the view's columns. Null: the project has no payments. */
+interface Detail { keys: PayKeys; rows: readonly FieldDefinition[]; flags: readonly FieldDefinition[]; today: string }
+const CardDetail = createContext<Detail | null>(null);
 
 /** A numeric field as text, "" when empty. */
 function amountOf(item: Item, key: string | undefined): string {
@@ -87,12 +86,11 @@ const useDebt = (item: Item): Debt | null => {
   return debtOf(item, use(DebtRule));
 };
 
-/** The whole debt and, past the first month, how many months it is for. A
- *  narrow day cell leaves the months to the hover note. */
+/** The whole debt and, past the first month, how many months it is for. */
 const debtAmount = (d: Debt) => (
   <>
     {formatDecimal(d.total)}
-    {d.months.length > 1 && <span className="@max-[13rem]:hidden">{` · ${tdb.months(d.months.length)}`}</span>}
+    {d.months.length > 1 && ` · ${tdb.months(d.months.length)}`}
   </>
 );
 
@@ -111,26 +109,6 @@ const STATUS_DOT: Record<Item["status"]["category"], string> = {
   done: "bg-emerald-600 dark:bg-emerald-500",
   canceled: "bg-zinc-300 dark:bg-zinc-600",
 };
-
-/** How many one-line entries fit in a day of this height (at least "+n"). */
-const linesIn = (height: number, rem: number) => Math.max(1, Math.floor((height / rem - DAY_HEAD) / DAY_LINE));
-
-/** The entries a day cell has room for, following the grid's size. */
-function useDayLines(weeks: number) {
-  const [lines, setLines] = useState(PER_DAY);
-  const ref = useCallback((el: HTMLDivElement | null) => {
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setLines(linesIn(el.clientHeight / weeks, rem));
-    };
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(el);
-    return () => { seen.disconnect(); };
-  }, [weeks]);
-  return [lines, ref] as const;
-}
 
 const collision: CollisionDetection = (args) => {
   const under = pointerWithin(args);
@@ -230,8 +208,11 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   const planQ = useRangeItems(ws, project, filters, "", to, false, plansAhead);
   const update = useOptimisticUpdate(ws, project);
   const [drag, setDrag] = useState<Item | null>(null);
-  const [dayOpen, setDayOpen] = useState<string | null>(null);
-  const [perDay, weeksRef] = useDayLines(weeks.length);
+  // A tall month opens at today's week. Set by hand: scrollIntoView would move the page too.
+  const gridRef = useCallback((el: HTMLDivElement | null) => {
+    const cell = el?.querySelector<HTMLElement>("[data-today]");
+    if (el && cell) el.scrollTop = cell.offsetTop - (el.querySelector<HTMLElement>('[role="row"]')?.offsetHeight ?? 0);
+  }, []);
 
   // An item moved by a drop is optimistically updated in whichever list
   // holds it, so sort both lists by their current due date.
@@ -271,6 +252,13 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
 
   // A closed month is shown from its snapshot: its items are on the next one.
   const payKeys = useMemo(() => (!byField && report && paid ? { plan: report.plan_field, remaining: report.remaining_field, paid } : null), [byField, report, paid]);
+  // A date says little inside its month, and a formula follows the rest.
+  const detail = useMemo<Detail | null>(() => {
+    if (!payKeys) return null;
+    const own = new Set([payKeys.plan, payKeys.remaining, payKeys.paid]);
+    const rest = detailFields.filter((f) => !own.has(f.key));
+    return { keys: payKeys, today, flags: rest.filter((f) => f.type === "boolean"), rows: rest.filter((f) => !["boolean", "date", "formula", "long_text"].includes(f.type)) };
+  }, [payKeys, detailFields, today]);
   const past = payKeys !== null && cycle.data?.enabled === true && monthOf(from) < monthOf(today);
   const closes = useCloses(ws, project, past);
   const months: Month[] = [];
@@ -391,7 +379,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
   if (compact) {
     const days = monthDays(month).filter((d) => closedDay(d)?.length ?? (dated.has(d) || next.has(d)));
     return (
-      <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}>
+      <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}><CardDetail value={detail}>
       <div className="flex h-full flex-col">
         {header}
         {sums}
@@ -404,7 +392,7 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                 <DayNote info={lookup.info(d)} />
               </h3>
               <ul>
-                {closedDay(d)?.map((e) => <li key={"closed:" + String(e.number)} className="px-3 py-1.5"><ShortCard entry={e} onOpen={onOpen} /></li>)}
+                {closedDay(d)?.map((e) => <li key={"closed:" + String(e.number)} className="px-3 py-1.5"><ClosedCard entry={e} members={members} onOpen={onOpen} /></li>)}
                 {(closed.has(month) ? [] : dated.get(d) ?? []).map((it) => (
                   <li key={it.id}>
                     <AgendaRow item={it} members={members} onOpen={onOpen} />
@@ -437,24 +425,21 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
           )}
         </div>
       </div>
-      </DebtRule></CardAmount></CardFields>
+      </CardDetail></DebtRule></CardAmount></CardFields>
     );
   }
 
-  const dayClosed = dayOpen ? closedDay(dayOpen) : undefined;
-  const dayList = dayOpen && !dayClosed ? (dated.get(dayOpen) ?? []) : [];
-  const dayNext = dayOpen && !dayClosed ? (next.get(dayOpen) ?? []) : [];
-  const dayLate = dayOpen ? (late.get(dayOpen) ?? []) : [];
   return (
-    <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}>
+    <CardFields value={cardFields}><CardAmount value={amountBy}><DebtRule value={debtRule}><CardDetail value={detail}>
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragCancel={() => { setDrag(null); }} onDragEnd={onDragEnd}>
       <div className="flex h-full flex-col">
         {header}
         {sums}
         <div className="flex min-h-0 flex-1">
-          <div role="grid" aria-label={monthTitle(month)} data-testid="calendar-grid" className="flex min-w-0 flex-1 flex-col overflow-auto">
+          <div role="grid" aria-label={monthTitle(month)} data-testid="calendar-grid" key={month} ref={gridRef} className="relative min-w-0 flex-1 overflow-auto">
+            <div className="flex min-h-full flex-col" style={{ minWidth: `${String(GRID_MIN)}rem` }}>
             {/* The weekday names and the weeks are rows of one grid (WAI-ARIA). */}
-            <div role="row" className="grid grid-cols-7 border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:text-zinc-400 dark:border-zinc-800">
+            <div role="row" className="sticky top-0 z-10 grid grid-cols-7 border-b border-zinc-200 bg-white text-xs dark:bg-zinc-950 font-medium text-zinc-500 dark:text-zinc-400 dark:border-zinc-800">
               {tc.weekdays.map((w, i) => (
                 <span
                   key={w}
@@ -467,10 +452,9 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
               ))}
             </div>
             <div
-              ref={weeksRef}
               role="rowgroup"
               className="grid flex-1 grid-cols-7"
-              style={{ gridTemplateRows: `repeat(${String(weeks.length)}, minmax(0, 1fr))`, minHeight: `${String(weeks.length * DAY_MIN)}rem` }}
+              style={{ gridTemplateRows: `repeat(${String(weeks.length)}, minmax(${String(DAY_MIN)}rem, auto))` }}
             >
               {weeks.map((week) => (
                 <div key={week[0]} role="row" className="contents">
@@ -481,7 +465,6 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                       inMonth={monthOf(d) === month}
                       today={d === today}
                       info={lookup.info(d)}
-                      perDay={perDay}
                       closed={closedDay(d)}
                       items={dated.get(d) ?? []}
                       late={late.get(d) ?? []}
@@ -491,11 +474,11 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
                       members={members}
                       canEdit={canEdit}
                       onOpen={onOpen}
-                      onMore={() => { setDayOpen(d); }}
                     />
                   ))}
                 </div>
               ))}
+            </div>
             </div>
           </div>
           {showUndated && (
@@ -513,39 +496,8 @@ export function CalendarView({ ws, project, filters, dateField, cardFields = [],
         </div>
       </div>
       <DragOverlay dropAnimation={null}>{drag ? <CardBody item={drag} members={members} className="shadow-lg ring-2 ring-brand-500" /> : null}</DragOverlay>
-      <Dialog open={dayOpen !== null} onClose={() => { setDayOpen(null); }} title={dayOpen ? `${tc.weekdaysLong[weekday(dayOpen)]}, ${formatDate(dayOpen)}` : ""}>
-        <ul className="flex flex-col gap-1.5">
-          {dayClosed?.map((e) => <li key={"closed:" + String(e.number)}><ShortCard entry={e} onOpen={(n) => { setDayOpen(null); onOpen(n); }} /></li>)}
-          {dayList.map((it) => (
-            <li key={it.id}>
-              <button type="button" className="w-full text-left" onClick={() => { setDayOpen(null); onOpen(it.number); }}>
-                <CardBody item={it} members={members} />
-              </button>
-            </li>
-          ))}
-          {dayNext.map((n) => (
-            <li key={"next:" + n.item.id}>
-              <NextCard today={today} next={n} report={report} members={members} onOpen={(num) => { setDayOpen(null); onOpen(num); }} />
-            </li>
-          ))}
-          {dayLate.map((l) => (
-            <li key={"late:" + l.item.id}>
-              <button
-                type="button"
-                className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs", LATE_CHIP[l.level])}
-                onClick={() => { setDayOpen(null); onOpen(l.item.number); }}
-              >
-                <span className="shrink-0 font-mono text-2xs">{l.item.key}</span>
-                <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
-                <LateAmount item={l.item} />
-                <span className="shrink-0">{t.lateBy(l.days)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Dialog>
     </DndContext>
-    </DebtRule></CardAmount></CardFields>
+    </CardDetail></DebtRule></CardAmount></CardFields>
   );
 }
 
@@ -572,10 +524,11 @@ function DayNote({ info }: { info: DayInfo }) {
  *  day has passed unpaid it is red: a second month is now owed. Until then
  *  only its dot says how late the customer already is. What it stands for is
  *  in the tooltip and the accessible name. */
-function NextCard({ next, today, report, members, onOpen, compact = false, className }: {
-  next: NextDue; today: string; report: ReportConfig | null; members: Map<string, Member>; onOpen: (n: number) => void; compact?: boolean; className?: string;
+function NextCard({ next, today, report, members, onOpen, className }: {
+  next: NextDue; today: string; report: ReportConfig | null; members: Map<string, Member>; onOpen: (n: number) => void; className?: string;
 }) {
   const { item } = next;
+  const detail = use(CardDetail);
   const missed = next.day < today;
   // A coming month says it is only expected, unless an earlier one is still owed.
   const owed = item.overdue && item.due_date;
@@ -595,35 +548,19 @@ function NextCard({ next, today, report, members, onOpen, compact = false, class
       onClick={() => { onOpen(item.number); }}
       className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
     >
-      <CardBody data-testid="calendar-next" item={{ ...item, overdue: missed }} level={missed ? 3 : 0} dot={missed ? 3 : itemLateLevel(item, today)} members={members} compact={compact} className={className} />
+      <CardBody data-testid="calendar-next" item={{ ...item, overdue: missed }} level={missed ? 3 : 0} dot={missed ? 3 : itemLateLevel(item, today)} members={members} entry={detail && liveEntry(item, next.day, detail.keys, today, next.planned)} ahead className={className} />
     </button>
     </DebtHint>
   );
 }
 
-const MORE_TONE = {
-  brand: "border-brand-300 bg-brand-100 text-brand-800 hover:bg-brand-200 dark:border-brand-800 dark:bg-brand-950 dark:text-brand-200 dark:hover:bg-brand-900",
-  neutral: "border-zinc-300 bg-zinc-100 text-zinc-800 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700",
-  late: "border-red-300 bg-red-100 text-red-800 hover:bg-red-200 dark:border-red-800 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900",
-};
-
-/** Opens the whole day. As wide as the cards above it, so the hidden ones are not missed. */
-function MoreButton({ tone, onClick, children }: { tone: keyof typeof MORE_TONE; onClick: () => void; children: string }) {
-  return (
-    <button type="button" onClick={onClick} className={cn("flex h-[1.375rem] w-full min-w-0 shrink-0 items-center justify-center rounded-md border px-1 text-xs font-semibold whitespace-nowrap", MORE_TONE[tone])}>
-      {children}
-    </button>
-  );
-}
-
-function DayCell({ day, inMonth, today, info, perDay, closed: past, items, late, next, todayDate, report, members, canEdit, onOpen, onMore }: {
-  day: string; inMonth: boolean; today: boolean; info: DayInfo; perDay: number; closed: WeekEntry[] | undefined; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
-  onOpen: (n: number) => void; onMore: () => void;
+function DayCell({ day, inMonth, today, info, closed: past, items, late, next, todayDate, report, members, canEdit, onOpen }: {
+  day: string; inMonth: boolean; today: boolean; info: DayInfo; closed: WeekEntry[] | undefined; items: Item[]; late: LateDay<Item>[]; next: NextDue[]; todayDate: string; report: ReportConfig | null; members: Map<string, Member>; canEdit: boolean;
+  onOpen: (n: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "day:" + day, disabled: !canEdit });
-  // The day's own cards come first (open ones before done, so an unpaid one
-  // is not behind "+n"), then next payments, then late strips; one button
-  // opens whatever has no room.
+  // The day's own cards come first (open ones before done), then next
+  // payments, then late strips.
   const closed = (it: Item) => it.status.category === "done" || it.status.category === "canceled";
   // A day of a closed month shows what was kept of it instead (ADR-0162).
   const entries = [
@@ -633,8 +570,6 @@ function DayCell({ day, inMonth, today, info, perDay, closed: past, items, late,
     ]),
     ...late.map((l) => ({ kind: "late" as const, l })),
   ];
-  const { shown, more } = overflow(entries, perDay);
-  const hidden = new Set(entries.slice(shown.length).map((e) => e.kind));
   const note = dayNote(info);
   const label = `${tc.weekdaysLong[weekday(day)]}, ${formatDate(day)}${note ? ` (${note})` : ""}`;
   return (
@@ -643,10 +578,11 @@ function DayCell({ day, inMonth, today, info, perDay, closed: past, items, late,
       role="gridcell"
       aria-label={tc.dayItems(label, past?.length ?? items.length)}
       data-day={day}
+      data-today={(today && inMonth) || undefined}
       data-nonworking={info.working ? undefined : (info.kind ?? undefined)}
       title={info.name ?? undefined}
       className={cn(
-        "@container flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b border-zinc-200 px-1 pt-0.5 dark:border-zinc-800",
+        "flex min-w-0 flex-col gap-1 border-r border-b border-zinc-200 px-1 pt-0.5 pb-1 dark:border-zinc-800",
         !info.working && "bg-zinc-100/60 dark:bg-zinc-900/60",
         info.kind === "holiday" && "bg-amber-50/80 dark:bg-amber-950/30",
         !inMonth && "bg-zinc-50/70 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-900/40",
@@ -663,19 +599,64 @@ function DayCell({ day, inMonth, today, info, perDay, closed: past, items, late,
           {Number(day.slice(8))}
         </span>
       </span>
-      {shown.map((e) => (e.kind === "closed"
-        ? <ClosedLine key={"closed:" + String(e.c.number)} entry={e.c} onOpen={onOpen} />
+      {entries.map((e) => (e.kind === "closed"
+        ? <ClosedCard key={"closed:" + String(e.c.number)} entry={e.c} members={members} onOpen={onOpen} />
         : e.kind === "item"
-        ? <DraggableCard key={e.it.id} item={e.it} members={members} canEdit={canEdit} onOpen={onOpen} compact />
+        ? <DraggableCard key={e.it.id} item={e.it} members={members} canEdit={canEdit} onOpen={onOpen} />
         : e.kind === "next"
-        ? <NextCard key={"next:" + e.n.item.id} compact today={todayDate} next={e.n} report={report} members={members} onOpen={onOpen} />
+        ? <NextCard key={"next:" + e.n.item.id} today={todayDate} next={e.n} report={report} members={members} onOpen={onOpen} />
         : <LateStrip key={"late:" + e.l.item.id} late={e.l} onOpen={onOpen} />))}
-      {more > 0 && (hidden.size > 1 || hidden.has("item") || hidden.has("closed")
-        ? <MoreButton tone="brand" onClick={onMore}>{tc.more(more)}</MoreButton>
-        : hidden.has("next")
-        ? <MoreButton tone="neutral" onClick={onMore}>{tc.moreNext(more)}</MoreButton>
-        : <MoreButton tone="late" onClick={onMore}>{tc.moreLate(more)}</MoreButton>)}
     </div>
+  );
+}
+
+/** A customer's details side by side, so a card stays short: an amount with
+ *  its name, a column's value alone (its name is in the tooltip). */
+function Facts({ money, values, flags }: {
+  money: readonly (readonly [string, string])[]; values: readonly (readonly [string, string, string])[]; flags: readonly (readonly [string, boolean])[];
+}) {
+  if (money.length + values.length + flags.length === 0) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs leading-4 text-zinc-700 dark:text-zinc-300">
+      {money.map(([name, v]) => <span key={name} className="tabular-nums">{name} <b className="text-zinc-900 dark:text-zinc-100">{v}</b></span>)}
+      {values.map(([k, name, v]) => <span key={k} title={`${name}: ${v}`} className="max-w-full truncate tabular-nums"><span className="sr-only">{name}: </span>{v}</span>)}
+      {flags.map(([name, on]) => <Flag key={name} name={name} on={on} />)}
+    </span>
+  );
+}
+
+/** A customer of a closed month (ADR-0162), with the same details. */
+function ClosedCard({ entry: e, members, onOpen }: { entry: WeekEntry; members: Map<string, Member>; onOpen: (n: number) => void }) {
+  const detail = use(CardDetail);
+  const values = (detail?.rows ?? []).map((f) => [f.key, f.name, formatFieldValue(f, e.fields[f.key], members)] as const).filter(([, , v]) => v !== "");
+  return (
+    <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
+      <button
+        type="button"
+        data-testid="calendar-closed"
+        data-state={e.state}
+        onClick={() => { onOpen(e.number); }}
+        className={cn("block w-full min-w-0 overflow-hidden rounded-md border bg-white text-left text-xs hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900", TONE[e.state].border)}
+      >
+        <span className={cn("block px-1.5 py-0.5", TONE[e.state].head)}>
+          <span className="block leading-tight font-semibold wrap-break-word">{e.title}</span>
+          <span className="flex flex-wrap justify-between gap-x-2">
+            <span>{stateText(e)}</span>
+            <span className="font-semibold tabular-nums">{formatDecimal(e.state === "paid" ? e.plan : e.rest)}</span>
+          </span>
+        </span>
+        <span className="block px-1.5 py-1 empty:hidden">
+          <Facts
+            money={[
+              ...(e.state === "partly" ? [[tc.weekPaidOne, formatDecimal(e.paid)] as const] : []),
+              ...(e.debt ? [[tdb.total, formatDecimal(e.debt.total)] as const] : []),
+            ]}
+            values={values}
+            flags={(detail?.flags ?? []).map((f) => [f.name, e.fields[f.key] === true])}
+          />
+        </span>
+      </button>
+    </DebtHint>
   );
 }
 
@@ -688,9 +669,9 @@ function LateStrip({ late: l, onOpen }: { late: LateDay<Item>; onOpen: (n: numbe
         type="button"
         data-testid="calendar-late"
         data-late={l.level}
-        title={debt ? undefined : `${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
+        title={`${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
         onClick={() => { onOpen(l.item.number); }}
-        className={cn("flex h-[1.375rem] w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-xs", LATE_CHIP[l.level])}
+        className={cn("flex h-5 w-full min-w-0 items-center gap-1 rounded px-1 text-left text-2xs", LATE_CHIP[l.level])}
       >
         <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
         <LateAmount item={l.item} />
@@ -738,8 +719,8 @@ function UndatedList({ words, items, hasMore, loadingMore, loadMore, members, ca
   );
 }
 
-function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
-  item: Item; members: Map<string, Member>; canEdit: boolean; onOpen: (n: number) => void; compact?: boolean;
+function DraggableCard({ item, members, canEdit, onOpen }: {
+  item: Item; members: Map<string, Member>; canEdit: boolean; onOpen: (n: number) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id, data: { item }, disabled: !canEdit });
   const chips = cardChips(item, use(CardFields)).map((c) => c.title ?? c.label);
@@ -754,7 +735,6 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
       {...attributes}
       item={item}
       members={members}
-      compact={compact}
       aria-roledescription={canEdit ? tc.dragHint : undefined}
       aria-label={[`${item.key} ${item.title}`, item.status.name, ...(amount ? [amount] : []), ...chips].join(", ")}
       onClick={() => { onOpen(item.number); }}
@@ -769,8 +749,12 @@ function DraggableCard({ item, members, canEdit, onOpen, compact = false }: {
   );
 }
 
-function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixedDot, className, style, ref, ...rest }: {
-  item: Item; members: Map<string, Member>; compact?: boolean;
+function CardBody({ item, members, entry: given, ahead = false, level: fixedLevel, dot: fixedDot, className, style, ref, ...rest }: {
+  item: Item; members: Map<string, Member>;
+  /** The payment to show; by default the one of the due date. */
+  entry?: WeekEntry | null;
+  /** A later payment day: the yes/no columns are not about that month. */
+  ahead?: boolean;
   /** Lateness band to show; by default it follows the item's due date. */
   level?: LateLevel;
   /** Lateness band of the dot; by default the card's own. */
@@ -781,7 +765,12 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
   const plan = dueAmount(item, use(CardAmount));
   const debt = useDebt(item);
   const amount = debt ? debtAmount(debt) : plan;
-  const shownChips = compact ? chips.slice(0, CELL_CHIPS) : chips;
+  const detail = use(CardDetail);
+  const found = given === undefined ? (detail && item.due_date ? liveEntry(item, item.due_date, detail.keys, detail.today) : null) : given;
+  const entry = found && found.state !== "none" ? found : null;
+  const onChips = new Set(defs.map((f) => f.key));
+  const values = detail && entry ? detail.rows.filter((f) => !onChips.has(f.key)).map((f) => [f.key, f.name, formatFieldValue(f, item.fields[f.key], members)] as const).filter(([, , v]) => v !== "") : [];
+  const flags = detail && entry && !ahead ? detail.flags.filter((f) => !onChips.has(f.key)) : [];
   const name = item.assignee_id ? (members.get(item.assignee_id)?.display_name ?? "…") : null;
   const level = fixedLevel ?? (item.overdue && item.due_date ? lateLevel(Math.max(1, daysLate(item.due_date, localToday()))) : 0);
   const dot = fixedDot ?? level;
@@ -799,27 +788,44 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
       style={accent ? { ...style, "--accent": accent } as CSSProperties : style}
       className={cn(
         "flex min-w-0 rounded-md px-1.5 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
-        compact ? "h-[1.375rem] shrink-0 items-center gap-1.5" : "flex-col justify-center gap-1 py-1",
+        "flex-col justify-center gap-0.5 py-0.5",
         // A late card is filled like the strips of its late days.
-        level ? LATE_CHIP[level] : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
+        level ? LATE_CHIP[level] : entry?.state === "paid" ? cn("border", TONE.paid.head, TONE.paid.border) : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
         accent && "border-l-[3px] border-l-(--accent)",
-        done && "opacity-85",
+        done && !entry && "opacity-85",
         className,
       )}
     >
-      <span className={cn("flex min-w-0 items-center gap-1.5", compact && "flex-1")}>
+      <span className="flex min-w-0 items-start gap-1.5">
         {/* The status colour, or how late the item is (ADR-0057 bands). */}
-        <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
-        {!compact && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-600 dark:text-zinc-300")}>{item.key}</span>}
-        <span title={compact && !debt ? item.title : undefined} className={cn("min-w-0 flex-1 truncate font-medium", item.status.category === "done" && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
+        <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("mt-0.5 size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
+        {!entry && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-600 dark:text-zinc-300")}>{item.key}</span>}
+        <span className={cn("min-w-0 flex-1 leading-tight font-medium wrap-break-word", entry && "font-semibold", item.status.category === "done" && !entry && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
         <span className="sr-only">{item.status.name}</span>
         {item.overdue && <span className="sr-only">{t.overdue}</span>}
-        {name && !compact && <Avatar name={name} />}
+        {name && <Avatar name={name} />}
       </span>
-      {amount && <span data-testid="calendar-amount" className={cn("tabular-nums", compact ? "shrink-0" : "truncate text-2xs", !level && "text-zinc-600 dark:text-zinc-400")}>{amount}</span>}
-      {shownChips.length > 0 && (
-        <span className={cn("flex min-w-0 items-center gap-1", compact ? "max-w-[45%] shrink-0 overflow-hidden" : "flex-wrap")} data-testid="calendar-chips">
-          {shownChips.map((c) => (c.badge
+      {(amount || entry) && (
+        <span className={cn("flex flex-wrap justify-between gap-x-2", !level && entry?.state !== "paid" && "text-zinc-600 dark:text-zinc-400")}>
+          {entry && <span>{stateText(entry)}</span>}
+          {amount && <span data-testid="calendar-amount" className="font-semibold tabular-nums">{amount}</span>}
+        </span>
+      )}
+      {entry && (
+        <span className="-mx-1.5 -mb-0.5 block rounded-b-md bg-white px-1.5 py-1 font-normal empty:hidden dark:bg-zinc-900" data-testid="calendar-detail">
+          <Facts
+            money={entry.state === "paid" || (debt === null && entry.paid === 0) ? [] : [
+              ...(entry.plan === entry.rest && debt?.total === entry.rest ? [] : [[tc.weekRest, formatDecimal(entry.rest)] as const]),
+              ...(entry.paid > 0 ? [[tc.weekPaidOne, formatDecimal(entry.paid)] as const] : []),
+            ]}
+            values={values}
+            flags={flags.map((f) => [f.name, item.fields[f.key] === true])}
+          />
+        </span>
+      )}
+      {chips.length > 0 && (
+        <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="calendar-chips">
+          {chips.map((c) => (c.badge
             ? (
               <span key={c.key} title={c.title} data-testid="calendar-badge" className="max-w-full truncate rounded bg-emerald-600 px-1 text-2xs font-medium text-white dark:bg-emerald-500 dark:text-emerald-950">
                 {c.title ? <><span aria-hidden>{c.label}</span><span className="sr-only">{c.title}</span></> : c.label}
@@ -828,12 +834,6 @@ function CardBody({ item, members, compact = false, level: fixedLevel, dot: fixe
             : c.color
             ? <ChoiceChip key={c.key} color={c.color} text={c.label} className="max-w-full truncate px-1 py-0 text-2xs" />
             : <span key={c.key} className="max-w-full truncate rounded bg-zinc-100 px-1 text-2xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{c.label}</span>))}
-          {chips.length > shownChips.length && (
-            <span className="text-2xs text-zinc-500 dark:text-zinc-400" title={chips.slice(shownChips.length).map((c) => c.label).join(", ")}>
-              +{chips.length - shownChips.length}
-              <span className="sr-only">: {chips.slice(shownChips.length).map((c) => c.label).join(", ")}</span>
-            </span>
-          )}
         </span>
       )}
     </div>

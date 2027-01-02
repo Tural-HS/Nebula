@@ -87,14 +87,6 @@ export function byDay(items: readonly Item[]): Map<string, Item[]> {
   return out;
 }
 
-/** Splits a day's items into the ones shown and how many are left for "+N more". */
-export function overflow<T>(list: readonly T[], max: number): { shown: T[]; more: number } {
-  if (list.length <= max) return { shown: [...list], more: 0 };
-  // "+1 more" takes the place of an item, so it never hides just one.
-  const keep = Math.max(0, max - 1);
-  return { shown: list.slice(0, keep), more: list.length - keep };
-}
-
 /**
  * Whether an item would be overdue on a new due date, as the server decides
  * (ADR-0009): past due and not done or canceled. Used for the optimistic

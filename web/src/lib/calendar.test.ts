@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Item } from "../api/types";
-import { addDays, byDay, monthDays, monthGrid, overdueOn, overflow, parseMonth, shiftMonth, todayIn, weekday } from "./calendar";
+import { addDays, byDay, monthDays, monthGrid, overdueOn, parseMonth, shiftMonth, todayIn, weekday } from "./calendar";
 
 const item = (n: number, due: string | null, category: Item["status"]["category"] = "todo") =>
   ({ number: n, due_date: due, status: { id: "s", name: "S", category } }) as Item;
@@ -49,8 +49,6 @@ describe("calendar", () => {
     const m = byDay([item(1, "2026-12-01"), item(2, null), item(3, "2026-12-01"), item(4, "2026-12-02")]);
     expect(m.get("2026-12-01")?.map((i) => i.number)).toEqual([1, 3]);
     expect(m.size).toBe(2);
-    expect(overflow([1, 2, 3], 3)).toEqual({ shown: [1, 2, 3], more: 0 });
-    expect(overflow([1, 2, 3, 4], 3)).toEqual({ shown: [1, 2], more: 2 });
   });
 
   it("predicts overdue like the server", () => {
