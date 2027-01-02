@@ -1,6 +1,6 @@
 # ADR-0158: Təqvimdə bir ay ekrana tam sığır
 
-- Status: qəbul edilib
+- Status: əvəz olunub: [ADR-0163](0163-everyone-of-a-day-in-detail.md)
 - Tarix: 2027-01-01
 - Əsas: [ADR-0023](0023-calendar-bulk-inline.md) (təqvim), [ADR-0057](0057-overdue-bands.md) (gecikmə zolaqları),
   [ADR-0148](0148-next-payment-days-in-the-calendar.md) (növbəti ödəniş)

@@ -1,37 +1,14 @@
-import { useState } from "react";
-
 import type { FieldDefinition, Member } from "../api/types";
 import { DebtHint } from "../components/DebtHint";
 import { tc } from "../i18n-calendar";
 import { tdb } from "../i18n-debt";
 import { weekday } from "../lib/calendar";
-import { sumEntries, type PayKeys, type PayState, type WeekEntry } from "../lib/calendarWeek";
+import { sumEntries, type PayKeys, type WeekEntry } from "../lib/calendarWeek";
 import { cn } from "../lib/cn";
 import { formatDate } from "../lib/format";
+import { stateText, TONE } from "../lib/payState";
 import { formatDecimal, formatFieldValue } from "../lib/views";
 import type { DayInfo } from "../lib/workdays";
-
-/** Customers of a day shown in full; the rest are two lines until opened. */
-const FULL = 2;
-
-const TONE: Record<PayState, { head: string; border: string }> = {
-  paid: { head: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200", border: "border-emerald-300 dark:border-emerald-800" },
-  partly: { head: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200", border: "border-amber-400 dark:border-amber-700" },
-  late: { head: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200", border: "border-red-300 dark:border-red-800" },
-  unpaid: { head: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200", border: "border-red-300 dark:border-red-800" },
-  expected: { head: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200", border: "border-zinc-300 dark:border-zinc-700" },
-  none: { head: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200", border: "border-zinc-300 dark:border-zinc-700" },
-};
-
-function stateText(e: WeekEntry): string {
-  const late = e.days > 0 ? tc.weekLate(e.days) : "";
-  switch (e.state) {
-    case "late": return late;
-    case "partly": return late ? `${tc.weekState.partly}, ${late}` : tc.weekState.partly;
-    case "none": return late ? `${e.status}, ${late}` : e.status;
-    default: return tc.weekState[e.state];
-  }
-}
 
 /**
  * Seven days side by side (on a phone, below each other), each customer with
@@ -51,7 +28,6 @@ export function CalendarWeek({ days, entries, today, compact, fields, keys, memb
   note: string | null;
   onOpen: (n: number) => void;
 }) {
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const all = sumEntries([...entries.values()].flat());
   const shown = compact ? days.filter((d) => (entries.get(d) ?? []).length > 0) : days;
   const rest = fields.filter((f) => !keys || (f.key !== keys.plan && f.key !== keys.remaining && f.key !== keys.paid));
@@ -66,9 +42,6 @@ export function CalendarWeek({ days, entries, today, compact, fields, keys, memb
           const list = entries.get(d) ?? [];
           const sum = sumEntries(list);
           const day = info(d);
-          const open = compact || opened.has(d);
-          const full = open ? list : list.slice(0, FULL);
-          const short = open ? [] : list.slice(FULL);
           return (
             <section
               key={d}
@@ -84,18 +57,7 @@ export function CalendarWeek({ days, entries, today, compact, fields, keys, memb
               <p className="text-xs text-zinc-600 tabular-nums dark:text-zinc-400">
                 {list.length === 0 ? tc.weekNobody : keys ? `${tc.weekCount(list.length)}, ${formatDecimal(sum.paid)} / ${formatDecimal(sum.plan)}` : tc.weekCount(list.length)}
               </p>
-              {full.map((e) => <FullCard key={e.number} entry={e} rows={rows} flags={flags} keys={keys} members={members} onOpen={onOpen} />)}
-              {short.map((e) => <ShortCard key={e.number} entry={e} onOpen={onOpen} />)}
-              {!compact && list.length > FULL && (
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => { setOpened((s) => { const n = new Set(s); if (!n.delete(d)) n.add(d); return n; }); }}
-                  className="rounded-md border border-brand-300 bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-800 hover:bg-brand-200 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:border-brand-800 dark:bg-brand-950 dark:text-brand-200"
-                >
-                  {open ? tc.weekLess : tc.weekAll}
-                </button>
-              )}
+              {list.map((e) => <FullCard key={e.number} entry={e} rows={rows} flags={flags} keys={keys} members={members} onOpen={onOpen} />)}
             </section>
           );
         })}
@@ -121,40 +83,16 @@ export function PaySums({ sum, note }: { sum: { plan: number; paid: number; rest
   );
 }
 
-/** Shape beside the colour, so the state does not hang on colour alone. */
-const MARK: Record<PayState, string> = { paid: "✓", partly: "½", late: "!", unpaid: "!", expected: "", none: "" };
-
-/** A closed month's customer as one line of a day cell (ADR-0162). */
-export function ClosedLine({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: number) => void }) {
-  const amount = formatDecimal(e.state === "paid" ? e.plan : e.rest);
-  return (
-    <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
-      <button
-        type="button"
-        data-testid="calendar-closed"
-        data-state={e.state}
-        title={e.debt ? undefined : `${e.title}. ${stateText(e)}: ${amount}`}
-        aria-label={`${e.title}. ${stateText(e)}: ${amount}`}
-        onClick={() => { onOpen(e.number); }}
-        className={cn("flex h-[1.375rem] w-full min-w-0 shrink-0 items-center gap-1.5 rounded-md border px-1.5 text-left text-xs font-medium focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none", TONE[e.state].head, TONE[e.state].border)}
-      >
-        <span aria-hidden className="w-2.5 shrink-0 text-center font-bold">{MARK[e.state]}</span>
-        <span className="min-w-0 flex-1 truncate">{e.title}</span>
-        <span className="shrink-0 tabular-nums">{amount}</span>
-      </button>
-    </DebtHint>
-  );
-}
-
 const cardClass = "block w-full min-w-0 shrink-0 cursor-pointer overflow-hidden rounded-lg border text-left hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none";
 
-function FullCard({ entry: e, rows, flags, keys, members, onOpen }: {
-  entry: WeekEntry; rows: readonly FieldDefinition[]; flags: readonly FieldDefinition[]; keys: PayKeys | null; members: ReadonlyMap<string, Member>; onOpen: (n: number) => void;
+/** A customer with the payment and the view's columns. */
+export function FullCard({ entry: e, rows, flags, keys, members, onOpen, testId = "week-card" }: {
+  testId?: string; entry: WeekEntry; rows: readonly FieldDefinition[]; flags: readonly FieldDefinition[]; keys: PayKeys | null; members: ReadonlyMap<string, Member>; onOpen: (n: number) => void;
 }) {
   const values = rows.map((f) => [f.key, f.name, formatFieldValue(f, e.fields[f.key], members)] as const).filter(([, , v]) => v !== "");
   return (
     <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
-      <button type="button" data-testid="week-card" data-state={e.state} onClick={() => { onOpen(e.number); }} className={cn(cardClass, "bg-white dark:bg-zinc-900", TONE[e.state].border)}>
+      <button type="button" data-testid={testId} data-state={e.state} onClick={() => { onOpen(e.number); }} className={cn(cardClass, "bg-white dark:bg-zinc-900", TONE[e.state].border)}>
         <span className={cn("block px-2 py-1", TONE[e.state].head)}>
           <span className="block text-[0.8125rem] leading-tight font-semibold wrap-break-word">{e.title}</span>
           <span className="block text-xs font-medium">{stateText(e)}</span>
@@ -176,7 +114,7 @@ function FullCard({ entry: e, rows, flags, keys, members, onOpen }: {
   );
 }
 
-function Row({ name, value, strong = false }: { name: string; value: string; strong?: boolean }) {
+export function Row({ name, value, strong = false }: { name: string; value: string; strong?: boolean }) {
   return (
     <span className="flex flex-wrap justify-between gap-x-2">
       <span className="text-zinc-600 dark:text-zinc-400">{name}</span>{" "}
@@ -185,30 +123,10 @@ function Row({ name, value, strong = false }: { name: string; value: string; str
   );
 }
 
-function Flag({ name, on }: { name: string; on: boolean }) {
+export function Flag({ name, on }: { name: string; on: boolean }) {
   return (
     <span className={cn("rounded px-1 text-2xs leading-4 font-medium", on ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400")}>
       {name} <span aria-hidden>{on ? "✓" : "–"}</span><span className="sr-only">{on ? tc.weekYes : tc.weekNo}</span>
     </span>
-  );
-}
-
-export function ShortCard({ entry: e, onOpen }: { entry: WeekEntry; onOpen: (n: number) => void }) {
-  return (
-    <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
-      <button type="button" data-testid="week-card" data-state={e.state} onClick={() => { onOpen(e.number); }} className={cn(cardClass, TONE[e.state].border, TONE[e.state].head, "px-2 py-1 text-xs")}>
-        <span title={e.title} className="block truncate font-semibold">{e.title}</span>
-        <span className="flex justify-between gap-2">
-          <span className="min-w-0 truncate">{stateText(e)}</span>
-          {e.state !== "none" && <span className="shrink-0 font-semibold tabular-nums">{formatDecimal(e.state === "paid" ? e.plan : e.rest)}</span>}
-        </span>
-        {e.debt && (
-          <span data-testid="week-debt" className="flex justify-between gap-2">
-            <span className="min-w-0 truncate">{tdb.total}, {tdb.months(e.debt.months.length)}</span>
-            <span className="shrink-0 font-semibold tabular-nums">{formatDecimal(e.debt.total)}</span>
-          </span>
-        )}
-      </button>
-    </DebtHint>
   );
 }
