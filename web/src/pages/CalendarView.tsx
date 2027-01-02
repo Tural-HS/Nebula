@@ -30,7 +30,7 @@ import { formatDate } from "../lib/format";
 import { stateText, TONE } from "../lib/payState";
 import { formatDecimal, formatFieldValue } from "../lib/views";
 import { dayLookup, type DayInfo } from "../lib/workdays";
-import { CalendarWeek, Flag, FullCard, PaySums, Row } from "./CalendarWeek";
+import { CalendarWeek, Flag, PaySums } from "./CalendarWeek";
 import { itemSaveErrorText } from "../lib/approvals";
 
 // ---------------------------------------------------------------------------
@@ -582,7 +582,7 @@ function DayCell({ day, inMonth, today, info, closed: past, items, late, next, t
       data-nonworking={info.working ? undefined : (info.kind ?? undefined)}
       title={info.name ?? undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-1 border-r border-b border-zinc-200 px-1 pt-0.5 pb-1.5 dark:border-zinc-800",
+        "flex min-w-0 flex-col gap-1 border-r border-b border-zinc-200 px-1 pt-0.5 pb-1 dark:border-zinc-800",
         !info.working && "bg-zinc-100/60 dark:bg-zinc-900/60",
         info.kind === "holiday" && "bg-amber-50/80 dark:bg-amber-950/30",
         !inMonth && "bg-zinc-50/70 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-900/40",
@@ -610,10 +610,54 @@ function DayCell({ day, inMonth, today, info, closed: past, items, late, next, t
   );
 }
 
+/** A customer's details side by side, so a card stays short: an amount with
+ *  its name, a column's value alone (its name is in the tooltip). */
+function Facts({ money, values, flags }: {
+  money: readonly (readonly [string, string])[]; values: readonly (readonly [string, string, string])[]; flags: readonly (readonly [string, boolean])[];
+}) {
+  if (money.length + values.length + flags.length === 0) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs leading-4 text-zinc-700 dark:text-zinc-300">
+      {money.map(([name, v]) => <span key={name} className="tabular-nums">{name} <b className="text-zinc-900 dark:text-zinc-100">{v}</b></span>)}
+      {values.map(([k, name, v]) => <span key={k} title={`${name}: ${v}`} className="max-w-full truncate tabular-nums"><span className="sr-only">{name}: </span>{v}</span>)}
+      {flags.map(([name, on]) => <Flag key={name} name={name} on={on} />)}
+    </span>
+  );
+}
+
 /** A customer of a closed month (ADR-0162), with the same details. */
-function ClosedCard({ entry, members, onOpen }: { entry: WeekEntry; members: Map<string, Member>; onOpen: (n: number) => void }) {
+function ClosedCard({ entry: e, members, onOpen }: { entry: WeekEntry; members: Map<string, Member>; onOpen: (n: number) => void }) {
   const detail = use(CardDetail);
-  return <FullCard testId="calendar-closed" entry={entry} keys={detail?.keys ?? null} rows={detail?.rows ?? []} flags={detail?.flags ?? []} members={members} onOpen={onOpen} />;
+  const values = (detail?.rows ?? []).map((f) => [f.key, f.name, formatFieldValue(f, e.fields[f.key], members)] as const).filter(([, , v]) => v !== "");
+  return (
+    <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
+      <button
+        type="button"
+        data-testid="calendar-closed"
+        data-state={e.state}
+        onClick={() => { onOpen(e.number); }}
+        className={cn("block w-full min-w-0 overflow-hidden rounded-md border bg-white text-left text-xs hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none dark:bg-zinc-900", TONE[e.state].border)}
+      >
+        <span className={cn("block px-1.5 py-0.5", TONE[e.state].head)}>
+          <span className="block leading-tight font-semibold wrap-break-word">{e.title}</span>
+          <span className="flex flex-wrap justify-between gap-x-2">
+            <span>{stateText(e)}</span>
+            <span className="font-semibold tabular-nums">{formatDecimal(e.state === "paid" ? e.plan : e.rest)}</span>
+          </span>
+        </span>
+        <span className="block px-1.5 py-1 empty:hidden">
+          <Facts
+            money={[
+              ...(e.state === "partly" ? [[tc.weekPaidOne, formatDecimal(e.paid)] as const] : []),
+              ...(e.debt ? [[tdb.total, formatDecimal(e.debt.total)] as const] : []),
+            ]}
+            values={values}
+            flags={(detail?.flags ?? []).map((f) => [f.name, e.fields[f.key] === true])}
+          />
+        </span>
+      </button>
+    </DebtHint>
+  );
 }
 
 /** One day an unpaid customer has been late. */
@@ -625,11 +669,11 @@ function LateStrip({ late: l, onOpen }: { late: LateDay<Item>; onOpen: (n: numbe
         type="button"
         data-testid="calendar-late"
         data-late={l.level}
-        title={debt ? undefined : `${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
+        title={`${l.item.key} ${l.item.title} · ${t.lateBy(l.days)}`}
         onClick={() => { onOpen(l.item.number); }}
-        className={cn("flex min-h-[1.375rem] w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-xs", LATE_CHIP[l.level])}
+        className={cn("flex h-5 w-full min-w-0 items-center gap-1 rounded px-1 text-left text-2xs", LATE_CHIP[l.level])}
       >
-        <span className="min-w-0 flex-1 wrap-break-word">{l.item.title}</span>
+        <span className="min-w-0 flex-1 truncate">{l.item.title}</span>
         <LateAmount item={l.item} />
         <span className="shrink-0 rounded bg-black/10 px-1 text-2xs tabular-nums dark:bg-white/15">{l.days}</span>
         <span className="sr-only">{t.lateBy(l.days)}</span>
@@ -744,7 +788,7 @@ function CardBody({ item, members, entry: given, ahead = false, level: fixedLeve
       style={accent ? { ...style, "--accent": accent } as CSSProperties : style}
       className={cn(
         "flex min-w-0 rounded-md px-1.5 text-left text-xs shadow-xs transition-shadow hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none",
-        "flex-col justify-center gap-1 py-1",
+        "flex-col justify-center gap-0.5 py-0.5",
         // A late card is filled like the strips of its late days.
         level ? LATE_CHIP[level] : entry?.state === "paid" ? cn("border", TONE.paid.head, TONE.paid.border) : "bg-white ring-1 ring-zinc-200 hover:ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700",
         accent && "border-l-[3px] border-l-(--accent)",
@@ -754,9 +798,9 @@ function CardBody({ item, members, entry: given, ahead = false, level: fixedLeve
     >
       <span className="flex min-w-0 items-start gap-1.5">
         {/* The status colour, or how late the item is (ADR-0057 bands). */}
-        <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("mt-1 size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
+        <span aria-hidden data-testid="calendar-dot" data-late={dot || undefined} title={item.status.name} className={cn("mt-0.5 size-2 shrink-0 rounded-full", dot ? LATE_DOT[dot] : STATUS_DOT[item.status.category])} />
         {!entry && <span className={cn("shrink-0 font-mono text-2xs", !level && "text-zinc-600 dark:text-zinc-300")}>{item.key}</span>}
-        <span className={cn("min-w-0 flex-1 font-medium wrap-break-word", entry && "font-semibold", item.status.category === "done" && !entry && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
+        <span className={cn("min-w-0 flex-1 leading-tight font-medium wrap-break-word", entry && "font-semibold", item.status.category === "done" && !entry && "text-zinc-600 line-through dark:text-zinc-300")}>{item.title}</span>
         <span className="sr-only">{item.status.name}</span>
         {item.overdue && <span className="sr-only">{t.overdue}</span>}
         {name && <Avatar name={name} />}
@@ -768,12 +812,15 @@ function CardBody({ item, members, entry: given, ahead = false, level: fixedLeve
         </span>
       )}
       {entry && (
-        <span className="-mx-1.5 -mb-1 flex flex-col rounded-b-md bg-white px-1.5 py-1 font-normal empty:hidden dark:bg-zinc-900" data-testid="calendar-detail">
-          {entry.state !== "paid" && (debt !== null || entry.paid > 0) && <Row name={tc.weekMonthly} value={formatDecimal(entry.plan)} />}
-          {entry.state !== "paid" && entry.paid > 0 && <Row name={tc.weekPaidOne} value={formatDecimal(entry.paid)} />}
-          {entry.state !== "paid" && (debt !== null || entry.paid > 0) && <Row name={tc.weekRest} value={formatDecimal(entry.rest)} strong />}
-          {values.map(([k, label, v]) => <Row key={k} name={label} value={v} />)}
-          {flags.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{flags.map((f) => <Flag key={f.key} name={f.name} on={item.fields[f.key] === true} />)}</span>}
+        <span className="-mx-1.5 -mb-0.5 block rounded-b-md bg-white px-1.5 py-1 font-normal empty:hidden dark:bg-zinc-900" data-testid="calendar-detail">
+          <Facts
+            money={entry.state === "paid" || (debt === null && entry.paid === 0) ? [] : [
+              ...(entry.plan === entry.rest && debt?.total === entry.rest ? [] : [[tc.weekRest, formatDecimal(entry.rest)] as const]),
+              ...(entry.paid > 0 ? [[tc.weekPaidOne, formatDecimal(entry.paid)] as const] : []),
+            ]}
+            values={values}
+            flags={flags.map((f) => [f.name, item.fields[f.key] === true])}
+          />
         </span>
       )}
       {chips.length > 0 && (

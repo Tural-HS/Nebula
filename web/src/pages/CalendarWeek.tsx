@@ -86,13 +86,13 @@ export function PaySums({ sum, note }: { sum: { plan: number; paid: number; rest
 const cardClass = "block w-full min-w-0 shrink-0 cursor-pointer overflow-hidden rounded-lg border text-left hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none";
 
 /** A customer with the payment and the view's columns. */
-export function FullCard({ entry: e, rows, flags, keys, members, onOpen, testId = "week-card" }: {
-  testId?: string; entry: WeekEntry; rows: readonly FieldDefinition[]; flags: readonly FieldDefinition[]; keys: PayKeys | null; members: ReadonlyMap<string, Member>; onOpen: (n: number) => void;
+function FullCard({ entry: e, rows, flags, keys, members, onOpen }: {
+  entry: WeekEntry; rows: readonly FieldDefinition[]; flags: readonly FieldDefinition[]; keys: PayKeys | null; members: ReadonlyMap<string, Member>; onOpen: (n: number) => void;
 }) {
   const values = rows.map((f) => [f.key, f.name, formatFieldValue(f, e.fields[f.key], members)] as const).filter(([, , v]) => v !== "");
   return (
     <DebtHint debt={e.debt} money={formatDecimal} className="block min-w-0">
-      <button type="button" data-testid={testId} data-state={e.state} onClick={() => { onOpen(e.number); }} className={cn(cardClass, "bg-white dark:bg-zinc-900", TONE[e.state].border)}>
+      <button type="button" data-testid="week-card" data-state={e.state} onClick={() => { onOpen(e.number); }} className={cn(cardClass, "bg-white dark:bg-zinc-900", TONE[e.state].border)}>
         <span className={cn("block px-2 py-1", TONE[e.state].head)}>
           <span className="block text-[0.8125rem] leading-tight font-semibold wrap-break-word">{e.title}</span>
           <span className="block text-xs font-medium">{stateText(e)}</span>
@@ -114,7 +114,7 @@ export function FullCard({ entry: e, rows, flags, keys, members, onOpen, testId 
   );
 }
 
-export function Row({ name, value, strong = false }: { name: string; value: string; strong?: boolean }) {
+function Row({ name, value, strong = false }: { name: string; value: string; strong?: boolean }) {
   return (
     <span className="flex flex-wrap justify-between gap-x-2">
       <span className="text-zinc-600 dark:text-zinc-400">{name}</span>{" "}

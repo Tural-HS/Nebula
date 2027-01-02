@@ -18,6 +18,7 @@ sığması vacib deyil, əsas odur ki, detallı olsun və hamısı görünsün.
 | Həftə ən dolu günü qədər uzanır, ay aşağı sürüşür | Heç kim gizlənmir |
 | "+N" düymələri və günün ayrıca pəncərəsi yoxdur | Göstəriləcək gizli heç nə qalmır |
 | Kartda ad tam, ödəniş vəziyyəti, məbləğ, qalıq, borc və görünüşün sütunları yazılır | Kartı açmadan məlumat görünür |
+| Ayda sütunların dəyərləri yan-yana, adsız yazılır (ad üstünə gələndə çıxır), gecikmə zolağı bir sətirdir | İstifadəçi: detallı olsun, amma çox uzun olmasın |
 | Ayda tarix, formula və uzun mətn sütunları yazılmır, həftədə yazılır | Ay həddən artıq uzanmır |
 | Ödəyən müştərinin kartı cari ayda da yaşıldır | Keçmiş ay və həftə ilə eyni rəng |
 | Gələcək ödəniş kartında bəli/xeyr sütunları yoxdur | Onlar bu ayın işarəsidir |
